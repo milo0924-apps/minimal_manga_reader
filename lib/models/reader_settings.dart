@@ -59,6 +59,8 @@ class ReaderSettings {
     this.rightToLeft = true,
     this.doublePageSpread = false,
     this.brightness = 1.0,
+    this.showBrightnessBar = true,
+    this.showPageBar = true,
     this.webtoonAspectMode = WebtoonAspectMode.fullWidth,
     this.webtoonWidthFraction = 0.78,
     this.bookshelfViewMode = MangaViewMode.mediumGrid,
@@ -79,6 +81,12 @@ class ReaderSettings {
   /// Software brightness multiplier inside Reader UI (0.25 = dimmest, 1.0 = full).
   final double brightness;
 
+  /// Whether the brightness slider bar is expanded in the Reader bottom HUD.
+  final bool showBrightnessBar;
+
+  /// Whether the page progress slider bar is shown in the Reader bottom HUD.
+  final bool showPageBar;
+
   /// Aspect / width mode for Webtoon reading (fullWidth, 4:3, 9:16, or custom fraction).
   final WebtoonAspectMode webtoonAspectMode;
 
@@ -92,7 +100,7 @@ class ReaderSettings {
   /// Number of chapters per row in MangaDetailScreen (1 = detailed list, 2..5 = multi-column grid).
   final int chapterGridColumns;
 
-  /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, mock).
+  /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, manhuaren, mock).
   final Map<String, String> sourceBaseUrls;
 
   /// Currently selected MangaSource id for Search / browsing.
@@ -116,6 +124,8 @@ class ReaderSettings {
     bool? rightToLeft,
     bool? doublePageSpread,
     double? brightness,
+    bool? showBrightnessBar,
+    bool? showPageBar,
     WebtoonAspectMode? webtoonAspectMode,
     double? webtoonWidthFraction,
     MangaViewMode? bookshelfViewMode,
@@ -131,6 +141,8 @@ class ReaderSettings {
       rightToLeft: rightToLeft ?? this.rightToLeft,
       doublePageSpread: doublePageSpread ?? this.doublePageSpread,
       brightness: brightness ?? this.brightness,
+      showBrightnessBar: showBrightnessBar ?? this.showBrightnessBar,
+      showPageBar: showPageBar ?? this.showPageBar,
       webtoonAspectMode: webtoonAspectMode ?? this.webtoonAspectMode,
       webtoonWidthFraction: webtoonWidthFraction ?? this.webtoonWidthFraction,
       bookshelfViewMode: bookshelfViewMode ?? this.bookshelfViewMode,
@@ -154,6 +166,8 @@ class ReaderSettings {
         'rightToLeft': rightToLeft,
         'doublePageSpread': doublePageSpread,
         'brightness': brightness,
+        'showBrightnessBar': showBrightnessBar,
+        'showPageBar': showPageBar,
         'webtoonAspectMode': webtoonAspectMode.name,
         'webtoonWidthFraction': webtoonWidthFraction,
         'bookshelfViewMode': bookshelfViewMode.name,
@@ -196,6 +210,8 @@ class ReaderSettings {
       doublePageSpread: json['doublePageSpread'] as bool? ?? false,
       brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0)
           .clamp(0.25, 1.0),
+      showBrightnessBar: json['showBrightnessBar'] as bool? ?? true,
+      showPageBar: json['showPageBar'] as bool? ?? true,
       webtoonAspectMode: WebtoonAspectMode.values.firstWhere(
         (m) => m.name == json['webtoonAspectMode'],
         orElse: () => WebtoonAspectMode.fullWidth,

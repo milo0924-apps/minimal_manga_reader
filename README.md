@@ -20,12 +20,13 @@
 - **多來源獨立網域與自動路由**：
   - `ReaderSettings` 改為依 `sourceId` 獨立保存各自的 `Base URL`（切換來源時互不覆蓋，且向下相容舊版設定）。
   - 書架頁（含來源小標籤）、詳情頁、閱讀器與下拉檢查更新全部依據漫畫本身的 `sourceId` 自動路由對應的 `MangaSource` 與 `imageHeaders`。
-  - 搜尋頁頂部新增快速來源切換列，可即時切換「拷貝漫畫」、「MangaDex (官方 API)」、「漫畫櫃 (Manhuagui)」與「測試資料來源」。
+  - 搜尋頁頂部新增快速來源切換列，可即時切換「拷貝漫畫」、「MangaDex (官方 API)」、「漫畫櫃 (Manhuagui)」、「漫畫人 (Manhuaren)」與「測試資料來源」。
 - **官方 MangaDex v5 適配器**：[mangadex_source.dart](lib/sources/mangadex_source.dart) 優先篩選繁體中文（`zh-hk`）與簡體中文（`zh`）標題與章節，自動去重（同話優先取 `zh-hk`）並按話數數值排序，透過 `/at-home/server/{chapterId}` 載入原圖。
 
-### 第四步：`ManhuaguiSource`（漫畫櫃）
-- **純 Dart LZString ＋ Packer 解包**：[lz_string_helper.dart](lib/core/crypto/lz_string_helper.dart) 實作零外部依賴的 LZString Base64 解壓縮與 Dean Edwards Packer 解包，支援 `#__VIEWSTATE` 壓縮章節列表與 `SMH.imgData(...)` 圖片陣列還原。
-- **章節排序與防盜鏈**：[manhuagui_source.dart](lib/sources/manhuagui_source.dart) 自動針對每個倒序 `<ul>` 區塊反轉還原完整正序章節、對中文路徑進行 Percent-Encoding 並補上 `e`/`m` 簽章參數，同時為 `i.hamreus.com` 夾帶 `Referer` 與 `User-Agent`。
+### 第四步：`ManhuaguiSource`（漫畫櫃）與 `ManhuarenSource`（漫畫人）
+- **純 Dart LZString ＋ Packer 解包**：[lz_string_helper.dart](lib/core/crypto/lz_string_helper.dart) 實作零外部依賴的 LZString Base64 解壓縮與 Dean Edwards Packer 解包，支援漫畫櫃 `#__VIEWSTATE` 壓縮章節列表、`SMH.imgData(...)` 與漫畫人 `newImgs` 圖片陣列還原。
+- **漫畫櫃（`manhuagui`）**：[manhuagui_source.dart](lib/sources/manhuagui_source.dart) 自動針對每個倒序 `<ul>` 區塊反轉還原完整正序章節、對中文路徑進行 Percent-Encoding 並補上 `e`/`m` 簽章參數，同時為 `i.hamreus.com` 夾帶 `Referer` 與 `User-Agent`。
+- **漫畫人（`manhuaren`）**：[manhuaren_source.dart](lib/sources/manhuaren_source.dart) 對接 `https://www.manhuaren.com`，支援 `dm5.ashx` 原生分類與排序瀏覽、`pagerdata.ashx` 分頁搜尋、全分頁章節（連載／卷／番外）正序還原、Packer `newImgs` 圖片解包與 `*.cdndm5.com` 防盜鏈標頭。
 
 ### 第五步：三大實用閱讀體驗升級 ＋ 可見內建瀏覽器（WebView 閱讀模式）
 - **離線章節下載快取**：[download_service.dart](lib/services/download_service.dart) ＋ [download_provider.dart](lib/providers/download_provider.dart) 支援詳情頁批次勾選下載與單話一鍵下載（依來源 `imageHeaders` 背景佇列下載圖片並儲存至 App 本地目錄）；閱讀器優先讀取本地檔案支援離線閱讀，設定頁可查看佔用空間與一鍵清空。
@@ -46,6 +47,9 @@ python tools/verify_mangadex.py --keyword "One Punch-Man"
 
 # 驗證漫畫櫃來源（搜尋、詳情、章節、LZString 解包與防盜鏈）
 python tools/verify_manhuagui.py --keyword "一拳超人"
+
+# 驗證漫畫人來源（目錄瀏覽、搜尋、多組章節、Packer newImgs 解包與圖片載入）
+python tools/verify_manhuaren.py --keyword "一拳超人"
 ```
 
 ## 在本機編譯與執行（Android APK / 雲端編譯）

@@ -172,6 +172,42 @@ void main() {
         closeTo(717 * 0.70, 0.01),
       );
     });
+
+    test('ReaderScreen.isWebtoonCenterTap only accepts taps near screen center', () {
+      const viewport = Size(400, 800);
+
+      // Center & inner boundary taps succeed
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(200, 400), viewport),
+        isTrue,
+      );
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(120, 240), viewport),
+        isTrue,
+      );
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(280, 560), viewport),
+        isTrue,
+      );
+
+      // Edge / top / bottom / corner taps are ignored
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(60, 400), viewport),
+        isFalse,
+      );
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(340, 400), viewport),
+        isFalse,
+      );
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(200, 100), viewport),
+        isFalse,
+      );
+      expect(
+        ReaderScreen.isWebtoonCenterTap(const Offset(200, 720), viewport),
+        isFalse,
+      );
+    });
   });
 
   group('Bookshelf Sorting, Filtering & JSON Backup/Restore', () {
@@ -206,6 +242,8 @@ void main() {
       const customSettings = ReaderSettings(
         webtoonAspectMode: WebtoonAspectMode.ratio4x3,
         doublePageSpread: true,
+        showBrightnessBar: false,
+        showPageBar: false,
         chapterGridColumns: 4,
         bookshelfViewMode: MangaViewMode.compactGrid,
         searchViewMode: MangaViewMode.mediumGrid,
@@ -223,6 +261,8 @@ void main() {
       expect(restored.importedEntries, 2);
       expect(restored.settings?.webtoonAspectMode, WebtoonAspectMode.ratio4x3);
       expect(restored.settings?.doublePageSpread, isTrue);
+      expect(restored.settings?.showBrightnessBar, isFalse);
+      expect(restored.settings?.showPageBar, isFalse);
       expect(restored.settings?.chapterGridColumns, 4);
       expect(restored.settings?.bookshelfViewMode, MangaViewMode.compactGrid);
     });

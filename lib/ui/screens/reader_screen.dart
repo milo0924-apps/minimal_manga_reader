@@ -57,6 +57,18 @@ class ReaderScreen extends StatefulWidget {
     }
   }
 
+  /// Returns true only when a single tap lands in the center zone
+  /// (middle 40% horizontally and vertically: 30%..70% of width & height)
+  /// so scrolling/holding near edges in Webtoon mode never triggers the HUD.
+  static bool isWebtoonCenterTap(Offset position, Size viewport) {
+    if (viewport.width <= 0 || viewport.height <= 0) return false;
+    final inHorizontalCenter = position.dx >= viewport.width * 0.3 &&
+        position.dx <= viewport.width * 0.7;
+    final inVerticalCenter = position.dy >= viewport.height * 0.3 &&
+        position.dy <= viewport.height * 0.7;
+    return inHorizontalCenter && inVerticalCenter;
+  }
+
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
 }
@@ -371,20 +383,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _handleReaderTapUp(TapUpDetails details, ReaderSettings settings) {
-    final width = MediaQuery.of(context).size.width;
-    final dx = details.globalPosition.dx;
+    final viewport = MediaQuery.of(context).size;
 
-    if (settings.readingMode == ReadingMode.webtoon || _showOverlay) {
+    if (_showOverlay) {
       _toggleOverlay();
       return;
     }
 
+    if (settings.readingMode == ReadingMode.webtoon) {
+      if (ReaderScreen.isWebtoonCenterTap(details.globalPosition, viewport)) {
+        _toggleOverlay();
+      }
+      return;
+    }
+
+    final dx = details.globalPosition.dx;
     if (!_isCurrentPageZoomed) {
-      if (dx < width * 0.3) {
+      if (dx < viewport.width * 0.3) {
         final delta = settings.rightToLeft ? 1 : -1;
         _stepSlot(delta, settings.doublePageSpread);
         return;
-      } else if (dx > width * 0.7) {
+      } else if (dx > viewport.width * 0.7) {
         final delta = settings.rightToLeft ? -1 : 1;
         _stepSlot(delta, settings.doublePageSpread);
         return;
@@ -995,107 +1014,163 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ReaderSettings settings,
     SettingsProvider settingsProvider,
   ) {
-    return Container(
-      color: const Color(0xDF121318),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.manga.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      _isOfflineChapter
-                          ? '${_currentChapter.title} · 離線快取'
-                          : _currentChapter.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (settings.readingMode == ReadingMode.webtoon)
-                TextButton.icon(
-                  onPressed: _openDisplaySettingsSheet,
-                  icon: const Icon(
-                    Icons.aspect_ratio_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: Text(
-                    aspectModeShortLabel(settings),
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ),
-              if (settings.readingMode == ReadingMode.manga)
-                TextButton.icon(
-                  onPressed: _toggleDoublePageSpread,
-                  icon: Icon(
-                    settings.doublePageSpread
-                        ? Icons.auto_stories_rounded
-                        : Icons.crop_portrait_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: Text(
-                    settings.doublePageSpread ? '雙頁' : '單頁',
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ),
-              TextButton.icon(
-                onPressed: () {
-                  final nextMode = settings.readingMode == ReadingMode.webtoon
-                      ? ReadingMode.manga
-                      : ReadingMode.webtoon;
-                  _switchReadingMode(nextMode);
-                },
-                icon: Icon(
-                  settings.readingMode == ReadingMode.webtoon
-                      ? Icons.view_day_outlined
-                      : Icons.menu_book_outlined,
-                  color: Colors.white,
-                  size: 18,
-                ),
-                label: Text(
-                  settings.readingMode == ReadingMode.webtoon ? '條漫' : '日漫',
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
-                ),
-              ),
-              if (settings.readingMode == ReadingMode.manga)
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Container(
+        color: const Color(0xDF121318),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
                 IconButton(
-                  tooltip: settings.rightToLeft ? '目前：右至左翻頁' : '目前：左至右翻頁',
-                  icon: Icon(
-                    settings.rightToLeft
-                        ? Icons.format_textdirection_r_to_l_rounded
-                        : Icons.format_textdirection_l_to_r_rounded,
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
                     color: Colors.white,
                   ),
-                  onPressed: () =>
-                      settingsProvider.setRightToLeft(!settings.rightToLeft),
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
-            ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.manga.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        _isOfflineChapter
+                            ? '${_currentChapter.title} · 離線快取'
+                            : _currentChapter.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (settings.readingMode == ReadingMode.webtoon)
+                  TextButton.icon(
+                    onPressed: _openDisplaySettingsSheet,
+                    icon: const Icon(
+                      Icons.aspect_ratio_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    label: Text(
+                      aspectModeShortLabel(settings),
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                if (settings.readingMode == ReadingMode.manga)
+                  TextButton.icon(
+                    onPressed: _toggleDoublePageSpread,
+                    icon: Icon(
+                      settings.doublePageSpread
+                          ? Icons.auto_stories_rounded
+                          : Icons.crop_portrait_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    label: Text(
+                      settings.doublePageSpread ? '雙頁' : '單頁',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: () {
+                    final nextMode = settings.readingMode == ReadingMode.webtoon
+                        ? ReadingMode.manga
+                        : ReadingMode.webtoon;
+                    _switchReadingMode(nextMode);
+                  },
+                  icon: Icon(
+                    settings.readingMode == ReadingMode.webtoon
+                        ? Icons.view_day_outlined
+                        : Icons.menu_book_outlined,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  label: Text(
+                    settings.readingMode == ReadingMode.webtoon ? '條漫' : '日漫',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+                if (settings.readingMode == ReadingMode.manga)
+                  IconButton(
+                    tooltip: settings.rightToLeft ? '目前：右至左翻頁' : '目前：左至右翻頁',
+                    icon: Icon(
+                      settings.rightToLeft
+                          ? Icons.format_textdirection_r_to_l_rounded
+                          : Icons.format_textdirection_l_to_r_rounded,
+                      color: Colors.white,
+                    ),
+                    onPressed: () =>
+                        settingsProvider.setRightToLeft(!settings.rightToLeft),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBarTogglePill({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? accent.withAlpha(60) : Colors.white.withAlpha(20),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: active ? accent.withAlpha(190) : Colors.white24,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: active ? Colors.white : Colors.white70,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? Colors.white : Colors.white70,
+                    fontSize: 11,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1110,132 +1185,205 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final sliderValue = _isDraggingSlider
         ? _sliderDraftValue.clamp(0, maxPageIndex.toDouble()).toDouble()
         : _currentPageIndex.clamp(0, maxPageIndex).toDouble();
+    final brightnessPercent = (settings.brightness * 100).round();
+    final pageCountSummary = _pages.isEmpty
+        ? '頁數條'
+        : '頁數 ${sliderValue.round() + 1}/${_pages.length}';
 
-    return Container(
-      color: const Color(0xDF121318),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Progress Slider
-              Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      _pages.isEmpty ? '0' : '${sliderValue.round() + 1}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Container(
+        color: const Color(0xDF121318),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 1. Brightness Row (with independent toggles for both bars)
+                if (settings.showBrightnessBar)
+                  Row(
+                    children: [
+                      Tooltip(
+                        message: '隱藏光暗度條',
+                        child: Material(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withAlpha(60),
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () =>
+                                settingsProvider.setShowBrightnessBar(false),
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.brightness_6_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: settings.brightness,
+                          min: 0.25,
+                          max: 1.0,
+                          onChanged: settingsProvider.setBrightness,
+                        ),
+                      ),
+                      SizedBox(
+                        width: 38,
+                        child: Text(
+                          '$brightnessPercent%',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildBarTogglePill(
+                        icon: settings.showPageBar
+                            ? Icons.visibility_rounded
+                            : Icons.visibility_off_outlined,
+                        label: '頁數',
+                        active: settings.showPageBar,
+                        tooltip: settings.showPageBar ? '隱藏頁數條' : '顯示頁數條',
+                        onTap: () => settingsProvider
+                            .setShowPageBar(!settings.showPageBar),
+                      ),
+                    ],
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        _buildBarTogglePill(
+                          icon: Icons.brightness_6_outlined,
+                          label: '光暗 $brightnessPercent%',
+                          active: false,
+                          tooltip: '顯示光暗度條',
+                          onTap: () =>
+                              settingsProvider.setShowBrightnessBar(true),
+                        ),
+                        const Spacer(),
+                        _buildBarTogglePill(
+                          icon: settings.showPageBar
+                              ? Icons.visibility_rounded
+                              : Icons.visibility_off_outlined,
+                          label: pageCountSummary,
+                          active: settings.showPageBar,
+                          tooltip: settings.showPageBar ? '隱藏頁數條' : '顯示頁數條',
+                          onTap: () => settingsProvider
+                              .setShowPageBar(!settings.showPageBar),
+                        ),
+                      ],
                     ),
                   ),
-                  Expanded(
-                    child: Slider(
-                      value: sliderValue,
-                      min: 0,
-                      max: maxPageIndex > 0 ? maxPageIndex.toDouble() : 1,
-                      divisions: maxPageIndex > 0 ? maxPageIndex : null,
-                      onChanged: _pages.length <= 1
-                          ? null
-                          : (val) {
-                              setState(() {
-                                _isDraggingSlider = true;
-                                _sliderDraftValue = val;
-                              });
-                            },
-                      onChangeEnd: _pages.length <= 1
-                          ? null
-                          : (val) {
-                              setState(() => _isDraggingSlider = false);
-                              _jumpToPage(val.round());
-                            },
-                    ),
-                  ),
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${_pages.length}',
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
 
-              // Brightness Slider
-              Row(
-                children: [
-                  const SizedBox(width: 10),
-                  const Icon(
-                    Icons.brightness_6_outlined,
-                    color: Colors.white70,
-                    size: 18,
+                // 2. Page Progress Slider (placed BELOW brightness, toggleable)
+                if (settings.showPageBar)
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          _pages.isEmpty ? '0' : '${sliderValue.round() + 1}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: sliderValue,
+                          min: 0,
+                          max: maxPageIndex > 0 ? maxPageIndex.toDouble() : 1,
+                          divisions: maxPageIndex > 0 ? maxPageIndex : null,
+                          onChanged: _pages.length <= 1
+                              ? null
+                              : (val) {
+                                  setState(() {
+                                    _isDraggingSlider = true;
+                                    _sliderDraftValue = val;
+                                  });
+                                },
+                          onChangeEnd: _pages.length <= 1
+                              ? null
+                              : (val) {
+                                  setState(() => _isDraggingSlider = false);
+                                  _jumpToPage(val.round());
+                                },
+                        ),
+                      ),
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          '${_pages.length}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: Slider(
-                      value: settings.brightness,
-                      min: 0.25,
-                      max: 1.0,
-                      onChanged: settingsProvider.setBrightness,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${(settings.brightness * 100).round()}%',
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 11),
-                    ),
-                  ),
-                ],
-              ),
 
-              // Chapter & Webtoon Quick Controls
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton.icon(
-                    onPressed: _hasPrevChapter
-                        ? () => _loadChapter(_chapterIndex - 1)
-                        : null,
-                    icon: const Icon(Icons.skip_previous_rounded),
-                    label: const Text('上一話'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white30,
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: _openChapterSheet,
-                    icon: const Icon(Icons.list_rounded),
-                    label: const Text('目錄'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  ),
-                  if (settings.readingMode == ReadingMode.webtoon)
+                // 3. Chapter & Webtoon Quick Controls
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     TextButton.icon(
-                      onPressed: _openDisplaySettingsSheet,
-                      icon: const Icon(Icons.aspect_ratio_rounded, size: 18),
-                      label: const Text('比例/捲動'),
+                      onPressed: _hasPrevChapter
+                          ? () => _loadChapter(_chapterIndex - 1)
+                          : null,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                      label: const Text('上一話'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Colors.white30,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _openChapterSheet,
+                      icon: const Icon(Icons.list_rounded),
+                      label: const Text('目錄'),
                       style: TextButton.styleFrom(foregroundColor: Colors.white),
                     ),
-                  TextButton.icon(
-                    onPressed: _hasNextChapter
-                        ? () => _loadChapter(_chapterIndex + 1)
-                        : null,
-                    icon: const Icon(Icons.skip_next_rounded),
-                    label: const Text('下一話'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white30,
+                    if (settings.readingMode == ReadingMode.webtoon)
+                      TextButton.icon(
+                        onPressed: _openDisplaySettingsSheet,
+                        icon: const Icon(Icons.aspect_ratio_rounded, size: 18),
+                        label: const Text('比例/捲動'),
+                        style:
+                            TextButton.styleFrom(foregroundColor: Colors.white),
+                      ),
+                    TextButton.icon(
+                      onPressed: _hasNextChapter
+                          ? () => _loadChapter(_chapterIndex + 1)
+                          : null,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      label: const Text('下一話'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Colors.white30,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

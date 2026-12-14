@@ -17,7 +17,7 @@
 ## 2. 已完成的完整功能清單
 
 ### A. 多來源架構與資料來源（`lib/sources/`）
-- `SourceRegistry`（[source_registry.dart](../lib/sources/source_registry.dart)）管理四個來源，每個來源各自獨立保存 `Base URL` 於 `ReaderSettings.sourceBaseUrls`（切換來源互不覆蓋），書架、詳情、閱讀器與下拉檢查更新皆自動依漫畫的 `sourceId` 路由：
+- `SourceRegistry`（[source_registry.dart](../lib/sources/source_registry.dart)）管理五個來源，每個來源各自獨立保存 `Base URL` 於 `ReaderSettings.sourceBaseUrls`（切換來源互不覆蓋），書架、詳情、閱讀器與下拉檢查更新皆自動依漫畫的 `sourceId` 路由：
   1. **拷貝漫畫（`mangacopy`，預設來源）** — [mangacopy_source.dart](../lib/sources/mangacopy_source.dart)
      - 網域自動映射：`www.mangacopy.com` → `api.mangacopy.com`（`Referer` 維持 `https://www.mangacopy.com/`）。
      - 雙重提取：H5 REST API（`platform=1`, `version=2026.10.16`，含 `ordered[words[i]] = contents[i]` 頁序還原）＋ 桌面網頁版動態 AES-128-CBC 解密（動態讀取 `ccz`/`cct` 與 `#dnt`，[aes_cbc_helper.dart](../lib/core/crypto/aes_cbc_helper.dart)）。
@@ -33,7 +33,12 @@
      - 純 Dart LZString Base64 ＋ Dean Edwards Packer 解包（[lz_string_helper.dart](../lib/core/crypto/lz_string_helper.dart)），同時支援 `#__VIEWSTATE` 壓縮章節與 `SMH.imgData(...)` 圖片還原。
      - **重要避雷**：章節列表中每個 `<ul>` 內部為倒序（60→1、144→61），須逐一反轉每個 `<ul>` 還原正序；`i.hamreus.com` 圖片必須帶 `Referer: <baseUrl>/` 否則 HTTP 403；路徑中的中文目錄須分段 Percent-Encoding。
      - 支援原生 `/list/{genre}/{sort}_p{page}.html` 排序與分類瀏覽。
-  4. **測試來源（`mock`）** — [mock_manga_source.dart](../lib/sources/mock_manga_source.dart)，供離線介面測試與單元測試使用。
+  4. **漫畫人（`manhuaren`）** — [manhuaren_source.dart](../lib/sources/manhuaren_source.dart)
+     - 預設 `https://www.manhuaren.com`（免 WebView、免 CAPTCHA 繞過）。
+     - 目錄瀏覽使用 `POST /dm5.ashx`（`action=getclasscomics`），支援原生排序（人氣最高 `10`、最新更新 `2`、最新上架 `18`）與分類／狀態篩選（`tagid`／`status`）；搜尋優先使用 `POST /pagerdata.ashx`（`t=7`）JSON 分頁並內建 HTML `/search` 備援（封面優先取直式 `BigPic`）。
+     - 章節頁透過 [lz_string_helper.dart](../lib/core/crypto/lz_string_helper.dart) 的 `extractAllPackedScripts()` 解包 Dean Edwards Packer `eval(...)` 取得 `var newImgs=[...]`；所有 `*.cdndm5.com` 封面與漫畫圖皆帶 `Referer: <baseUrl>/`。
+     - **重要避雷**：詳情頁包含多個倒序章節分頁（`detail-list-select-1` 連載、`-2` 卷／單行本、`-3` 番外，且舊章節以 `display:none` 隱藏於 DOM），需解析全部 `<ul>` 並逐一反轉還原正序；部分受版權限制作品（如《葬送的芙莉蓮》）站方會導向「第三方搜索引擎－搜漫」，已於程式內偵測並顯示友善切換來源提示。
+  5. **測試來源（`mock`）** — [mock_manga_source.dart](../lib/sources/mock_manga_source.dart)，供離線介面測試與單元測試使用。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
@@ -42,9 +47,9 @@
 - **離線章節下載快取**：[download_service.dart](../lib/services/download_service.dart) ＋ [download_provider.dart](../lib/providers/download_provider.dart)，圖片帶防盜鏈標頭存於 App 文件目錄，閱讀器離線優先讀取。
 - **Z Fold 6 專屬閱讀器體驗（[reader_screen.dart](../lib/ui/screens/reader_screen.dart)）**：
   - 條漫畫面比例：滿版 / **4:3 比例** / 9:16 比例 / 自訂寬度滑桿（45%～100%）。
-  - 條漫自動捲動（慢／中／快三段速度，輕觸螢幕自動暫停）。
+  - 條漫自動捲動（慢／中／快三段速度，輕觸螢幕自動暫停）；條漫模式改為僅單點畫面中央（寬高各 30%～70%）才喚出控制列，避免捲動或握持邊緣誤觸。
   - 日漫雙頁跨頁模式（支援 RTL 右至左順序，適合 Z Fold 6 展開大螢幕）。
-  - 夜間軟體亮度遮罩、沉浸式上下工具列、圖片快取與預載入下 3 頁。
+  - 底部沉浸式工具列將**光暗度置於頁數條上方**，且兩條拉桿皆可透過光暗度列上的獨立按鈕各自切換顯示／隱藏（設定持久化於 `ReaderSettings.showBrightnessBar`／`showPageBar`），並保留夜間軟體亮度遮罩、圖片快取與預載入下 3 頁。
 - **獨立閱讀歷史**：[history_screen.dart](../lib/ui/screens/history_screen.dart) 獨立紀錄所有已讀漫畫（含未收藏），清除歷史不影響書架收藏。
 - **可見互動式內建瀏覽器（WebView 閱讀模式）**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart)，支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤，以及右下角「提取本頁圖片閱讀」一鍵轉入原生閱讀器。
 - **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入）。
@@ -60,14 +65,15 @@
 
 ## 4. 測試與 APK 編譯方式
 
-### 驗證測試（目前 30/30 全數通過）
+### 驗證測試
 ```bash
 flutter test
 ```
-另有免 Flutter SDK 的三支 Python 3 獨立連線驗證腳本：
+另有免 Flutter SDK 的四支 Python 3 獨立連線驗證腳本：
 - `python tools/verify_mangacopy.py --keyword "葬送的芙莉蓮"`
 - `python tools/verify_mangadex.py --keyword "One Punch-Man"`
 - `python tools/verify_manhuagui.py --keyword "一拳超人"`
+- `python tools/verify_manhuaren.py --keyword "一拳超人"`
 
 ### 編譯 Android APK
 - **雲端自動編譯（最省事）**：推送到 `main` 分支即自動觸發 [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml)，約 3～4 分鐘可從 Actions Artifacts 下載 `minimal-manga-reader-arm64-v8a.apk`（Z Fold 6 推薦）與通用版 APK。

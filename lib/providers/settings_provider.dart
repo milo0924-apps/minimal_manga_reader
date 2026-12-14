@@ -70,6 +70,16 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(brightness: clamped));
   }
 
+  Future<void> setShowBrightnessBar(bool value) async {
+    if (_settings.showBrightnessBar == value) return;
+    await _update(_settings.copyWith(showBrightnessBar: value));
+  }
+
+  Future<void> setShowPageBar(bool value) async {
+    if (_settings.showPageBar == value) return;
+    await _update(_settings.copyWith(showPageBar: value));
+  }
+
   Future<void> setWebtoonAspectMode(WebtoonAspectMode mode) async {
     if (_settings.webtoonAspectMode == mode) return;
     await _update(_settings.copyWith(webtoonAspectMode: mode));

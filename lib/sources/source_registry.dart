@@ -3,6 +3,7 @@ import 'manga_source.dart';
 import 'mangacopy_source.dart';
 import 'mangadex_source.dart';
 import 'manhuagui_source.dart';
+import 'manhuaren_source.dart';
 import 'mock_manga_source.dart';
 
 /// Central registry for available [MangaSource] adapters.
@@ -32,6 +33,9 @@ class SourceRegistry {
       ),
       'manhuagui': ManhuaguiSource(
         baseUrl: mergedUrls['manhuagui'] ?? AppConstants.defaultManhuaguiBaseUrl,
+      ),
+      'manhuaren': ManhuarenSource(
+        baseUrl: mergedUrls['manhuaren'] ?? AppConstants.defaultManhuarenBaseUrl,
       ),
       'mock': MockMangaSource(
         baseUrl: mergedUrls['mock'] ?? AppConstants.defaultSourceBaseUrl,
@@ -70,6 +74,8 @@ class SourceRegistry {
         return 'MangaDex';
       case 'manhuagui':
         return '漫畫櫃';
+      case 'manhuaren':
+        return '漫畫人';
       case 'mock':
         return '測試';
       default:

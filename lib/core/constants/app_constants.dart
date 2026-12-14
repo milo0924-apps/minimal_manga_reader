@@ -7,6 +7,7 @@ class AppConstants {
   static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';
   static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
   static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
+  static const String defaultManhuarenBaseUrl = 'https://www.manhuaren.com';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
@@ -16,6 +17,7 @@ class AppConstants {
     'mangacopy': defaultMangaCopyBaseUrl,
     'mangadex': defaultMangaDexBaseUrl,
     'manhuagui': defaultManhuaguiBaseUrl,
+    'manhuaren': defaultManhuarenBaseUrl,
     'mock': defaultMangaCopyBaseUrl,
   };
 

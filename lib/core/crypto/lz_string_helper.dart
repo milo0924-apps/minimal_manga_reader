@@ -2,8 +2,8 @@
 /// 1. Pieroxy LZString `decompressFromBase64`
 /// 2. Dean Edwards Packer `eval(function(p,a,c,k,e,d)...)` unpacker
 ///
-/// Used by [ManhuaguiSource] to decompress `__VIEWSTATE` chapter lists
-/// and unpack chapter `SMH.imgData(...)` image payloads without WebView.
+/// Used by [ManhuaguiSource] (LZString `__VIEWSTATE` + `SMH.imgData`) and
+/// [ManhuarenSource] (plain `.split('|')` `newImgs` payloads) without WebView.
 class LzStringHelper {
   LzStringHelper._();
 
@@ -200,5 +200,34 @@ class LzStringHelper {
     }
 
     return null;
+  }
+
+  /// Extracts and unpacks all standard Dean Edwards Packer blocks using a
+  /// plain `.split('|')` dictionary from [html].
+  ///
+  /// Used by [ManhuarenSource] where chapter pages embed `var newImgs=[...]`
+  /// inside `eval(function(p,a,c,k,e,d){...}('...',a,c,'...'.split('|'),0,{}))`.
+  static List<String> extractAllPackedScripts(String html) {
+    final plainPattern = RegExp(
+      r"""\}\('(.*?)',(\d+),(\d+),'([^']+)'\.split\('\|'\)""",
+      dotAll: true,
+    );
+    final unpackedList = <String>[];
+    for (final match in plainPattern.allMatches(html)) {
+      final payload = match.group(1)!.replaceAll(r"\'", "'");
+      final radix = int.tryParse(match.group(2) ?? '');
+      final count = int.tryParse(match.group(3) ?? '');
+      if (radix == null || count == null || radix < 2 || count < 0) continue;
+      final keywords = match.group(4)!.split('|');
+      unpackedList.add(
+        unpackPacker(
+          payload: payload,
+          radix: radix,
+          count: count,
+          keywords: keywords,
+        ),
+      );
+    }
+    return unpackedList;
   }
 }

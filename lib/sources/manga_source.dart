@@ -6,7 +6,7 @@ import '../models/source_browse.dart';
 /// Source Adapter Pattern interface decoupling the UI & local bookshelf
 /// from any specific website's HTML/API structure.
 abstract class MangaSource {
-  /// Unique stable identifier for this source (e.g. 'mangacopy', 'mangadex', 'manhuagui', 'mock').
+  /// Unique stable identifier for this source (e.g. 'mangacopy', 'mangadex', 'manhuagui', 'manhuaren', 'mock').
   String get id;
 
   /// Human-readable display name shown in Settings & Search.
