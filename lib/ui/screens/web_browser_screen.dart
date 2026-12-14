@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/web/web_image_extractor.dart';
+import '../../models/chapter.dart';
+import '../../models/manga.dart';
+import '../../providers/web_bookmark_provider.dart';
+import 'reader_screen.dart';
+
+/// Visible interactive in-app WebView browser for sites that require normal
+/// user interaction in a browser (e.g. https://www.baozimh.com or any custom site).
+///
+/// Features:
+/// - Editable address bar, Back / Forward / Reload navigation controls
+/// - Optional user-toggled cosmetic CSS filter to hide floating ad banners
+/// - Hive-backed web bookmarks shortcut sheet
+/// - User-triggered FloatingActionButton ("提取本頁圖片閱讀") that reads
+///   already-rendered `<img>` URLs from the active page and opens them in [ReaderScreen]
+class WebBrowserScreen extends StatefulWidget {
+  const WebBrowserScreen({
+    super.key,
+    this.initialUrl = AppConstants.defaultWebBrowserUrl,
+  });
+
+  final String initialUrl;
+
+  @override
+  State<WebBrowserScreen> createState() => _WebBrowserScreenState();
+}
+
+class _WebBrowserScreenState extends State<WebBrowserScreen> {
+  late final WebViewController _controller;
+  late final TextEditingController _urlController;
+
+  String _currentUrl = '';
+  String _pageTitle = '';
+  int _loadingProgress = 0;
+  bool _canGoBack = false;
+  bool _canGoForward = false;
+  bool _adFilterEnabled = false;
+  bool _isExtracting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentUrl = _normalizeInputUrl(widget.initialUrl);
+    _urlController = TextEditingController(text: _currentUrl);
+
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (progress) {
+            if (!mounted) return;
+            setState(() => _loadingProgress = progress);
+          },
+          onPageStarted: (url) {
+            if (!mounted) return;
+            setState(() {
+              _currentUrl = url;
+              _urlController.text = url;
+            });
+          },
+          onPageFinished: (url) async {
+            await _syncNavigationState(url);
+            if (_adFilterEnabled) {
+              await _controller.runJavaScript(
+                WebImageExtractor.applyAdFilterCssJs,
+              );
+            }
+          },
+          onUrlChange: (change) {
+            final url = change.url;
+            if (url != null && mounted) {
+              setState(() {
+                _currentUrl = url;
+                _urlController.text = url;
+              });
+            }
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(_currentUrl));
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  static String _normalizeInputUrl(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return AppConstants.defaultWebBrowserUrl;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return 'https://$trimmed';
+  }
+
+  Future<void> _syncNavigationState(String url) async {
+    final canBack = await _controller.canGoBack();
+    final canFwd = await _controller.canGoForward();
+    final title = await _controller.getTitle();
+    if (!mounted) return;
+    setState(() {
+      _currentUrl = url;
+      _urlController.text = url;
+      _pageTitle = title?.trim() ?? '';
+      _canGoBack = canBack;
+      _canGoForward = canFwd;
+    });
+  }
+
+  Future<void> _navigateTo(String rawUrl) async {
+    final normalized = _normalizeInputUrl(rawUrl);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !uri.hasAuthority) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('請輸入有效的網址')),
+      );
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _currentUrl = normalized;
+      _urlController.text = normalized;
+    });
+    await _controller.loadRequest(uri);
+  }
+
+  Future<void> _toggleAdFilter() async {
+    final next = !_adFilterEnabled;
+    setState(() => _adFilterEnabled = next);
+    try {
+      await _controller.runJavaScript(
+        next
+            ? WebImageExtractor.applyAdFilterCssJs
+            : WebImageExtractor.removeAdFilterCssJs,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(next ? '已開啟懸浮廣告橫幅過濾 (CSS)' : '已關閉懸浮廣告橫幅過濾'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _extractAndOpenReader() async {
+    if (_isExtracting) return;
+    setState(() => _isExtracting = true);
+
+    try {
+      final rawResult = await _controller.runJavaScriptReturningResult(
+        WebImageExtractor.extractImagesJs,
+      );
+      final extracted = WebImageExtractor.parseExtractionResult(rawResult);
+
+      if (!mounted) return;
+      if (extracted.pages.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('目前畫面未偵測到漫畫圖片，請先進入章節閱讀頁並確認圖片已載入'),
+          ),
+        );
+        return;
+      }
+
+      final pageUrl =
+          extracted.pageUrl.isNotEmpty ? extracted.pageUrl : _currentUrl;
+      final pageTitle =
+          extracted.title.isNotEmpty ? extracted.title : '網頁提取章節';
+
+      final virtualManga = Manga(
+        id: pageUrl,
+        sourceId: 'web_browser',
+        title: pageTitle,
+        url: pageUrl,
+        coverUrl: extracted.pages.first.imageUrl,
+      );
+      final virtualChapter = Chapter(
+        id: pageUrl,
+        title: '網頁模式（共 ${extracted.pages.length} 頁）',
+        url: pageUrl,
+        index: 0,
+      );
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ReaderScreen(
+            manga: virtualManga,
+            chapters: [virtualChapter],
+            initialChapterIndex: 0,
+            preloadedPages: extracted.pages,
+            saveProgress: false,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('提取圖片失敗：$e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isExtracting = false);
+      }
+    }
+  }
+
+  void _openBookmarksSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        return Consumer<WebBookmarkProvider>(
+          builder: (context, provider, _) {
+            final items = provider.bookmarks;
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(
+                      children: [
+                        const Text(
+                          '網頁書籤',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await provider.toggleBookmark(
+                              title: _pageTitle.isNotEmpty
+                                  ? _pageTitle
+                                  : _currentUrl,
+                              url: _currentUrl,
+                            );
+                          },
+                          icon: Icon(
+                            provider.isBookmarked(_currentUrl)
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            provider.isBookmarked(_currentUrl)
+                                ? '移除目前頁面'
+                                : '收藏目前頁面',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (items.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('尚無網頁書籤'),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        itemBuilder: (context, idx) {
+                          final bm = items[idx];
+                          return ListTile(
+                            leading: const Icon(Icons.public_rounded),
+                            title: Text(
+                              bm.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              bm.url,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            trailing: IconButton(
+                              tooltip: '刪除書籤',
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              onPressed: () =>
+                                  provider.removeBookmarkById(bm.id),
+                            ),
+                            onTap: () {
+                              Navigator.of(sheetCtx).pop();
+                              _navigateTo(bm.url);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookmarkProvider = context.watch<WebBookmarkProvider>();
+    final isBookmarked = bookmarkProvider.isBookmarked(_currentUrl);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 4,
+        title: SizedBox(
+          height: 40,
+          child: TextField(
+            controller: _urlController,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+              hintText: '輸入漫畫網站網址...',
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            onSubmitted: _navigateTo,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: isBookmarked ? '移除書籤' : '加入書籤',
+            icon: Icon(
+              isBookmarked ? Icons.star_rounded : Icons.star_border_rounded,
+              color: isBookmarked ? Colors.amber : null,
+            ),
+            onPressed: () async {
+              final added = await bookmarkProvider.toggleBookmark(
+                title: _pageTitle.isNotEmpty ? _pageTitle : _currentUrl,
+                url: _currentUrl,
+              );
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(added ? '已加入網頁書籤' : '已從網頁書籤移除'),
+                  duration: const Duration(seconds: 1),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            tooltip: '書籤列表',
+            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: _openBookmarksSheet,
+          ),
+        ],
+        bottom: _loadingProgress > 0 && _loadingProgress < 100
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(3),
+                child: LinearProgressIndicator(
+                  value: _loadingProgress / 100.0,
+                  minHeight: 3,
+                ),
+              )
+            : null,
+      ),
+      body: WebViewWidget(controller: _controller),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _isExtracting ? null : _extractAndOpenReader,
+        icon: _isExtracting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.auto_stories_rounded),
+        label: Text(_isExtracting ? '提取中...' : '提取本頁圖片閱讀'),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          height: 52,
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainer,
+            border: Border(
+              top: BorderSide(color: colorScheme.outlineVariant),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(
+                tooltip: '上一頁',
+                onPressed: _canGoBack ? () => _controller.goBack() : null,
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+              ),
+              IconButton(
+                tooltip: '下一頁',
+                onPressed: _canGoForward ? () => _controller.goForward() : null,
+                icon: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
+              ),
+              IconButton(
+                tooltip: '重新整理',
+                onPressed: () => _controller.reload(),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+              IconButton(
+                tooltip: _adFilterEnabled ? '已開啟廣告橫幅過濾' : '開啟懸浮廣告橫幅過濾',
+                onPressed: _toggleAdFilter,
+                icon: Icon(
+                  _adFilterEnabled
+                      ? Icons.layers_clear_rounded
+                      : Icons.layers_clear_outlined,
+                  color: _adFilterEnabled ? colorScheme.primary : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

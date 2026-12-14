@@ -1,0 +1,630 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import '../core/constants/app_constants.dart';
+import '../core/crypto/lz_string_helper.dart';
+import '../models/chapter.dart';
+import '../models/manga.dart';
+import '../models/manga_page.dart';
+import '../models/source_browse.dart';
+import 'manga_source.dart';
+
+/// Public HTML + LZString Packer adapter for Manhuagui (`https://www.manhuagui.com`
+/// and mirror domains such as `https://tw.manhuagui.com`).
+///
+/// Technical highlights:
+/// - Pure Dart HTML parsing & LZString/Packer unpacking (no WebView required).
+/// - Handles both plain HTML chapter lists and `__VIEWSTATE` LZString-compressed
+///   chapter lists, preserving true ascending order across descending `<ul>` chunks.
+/// - Unpacks `SMH.imgData({...}).preInit()` (and mobile `SMH.reader(...)` fallback),
+///   properly percent-encoding Chinese path segments and attaching `e` / `m` tokens.
+/// - Sends `User-Agent` + `Referer: <baseUrl>/` on all cover and chapter images
+///   to satisfy `i.hamreus.com` hotlink checks.
+class ManhuaguiSource implements MangaSource {
+  ManhuaguiSource({
+    String baseUrl = AppConstants.defaultManhuaguiBaseUrl,
+    Dio? dio,
+  }) : _baseUrl = _normalizeBaseUrl(baseUrl) {
+    _dio = dio ??
+        Dio(
+          BaseOptions(
+            connectTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 20),
+            sendTimeout: const Duration(seconds: 15),
+            followRedirects: true,
+            validateStatus: (status) => status != null && status < 500,
+          ),
+        );
+  }
+
+  static const String imageCdnHost = 'https://i.hamreus.com';
+  static const String _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+
+  late final Dio _dio;
+  String _baseUrl;
+
+  @override
+  String get id => 'manhuagui';
+
+  @override
+  String get name => '漫畫櫃 (Manhuagui)';
+
+  @override
+  String get baseUrl => _baseUrl;
+
+  @override
+  set baseUrl(String value) {
+    _baseUrl = _normalizeBaseUrl(value);
+  }
+
+  @override
+  Map<String, String> get imageHeaders => {
+        'User-Agent': _desktopUserAgent,
+        'Referer': '$_baseUrl/',
+      };
+
+  @override
+  SourceBrowseOptions get browseOptions => const SourceBrowseOptions(
+        sortOptions: [
+          SourceFilterOption(key: 'view', label: '人氣最高'),
+          SourceFilterOption(key: 'update', label: '最新更新'),
+          SourceFilterOption(key: 'rate', label: '最高評分'),
+          SourceFilterOption(key: 'index', label: '最新上架'),
+        ],
+        genreOptions: [
+          SourceFilterOption(key: '', label: '全部'),
+          SourceFilterOption(key: 'rexue', label: '熱血'),
+          SourceFilterOption(key: 'maoxian', label: '冒險'),
+          SourceFilterOption(key: 'mohuan', label: '魔幻'),
+          SourceFilterOption(key: 'shengui', label: '神鬼'),
+          SourceFilterOption(key: 'gaoxiao', label: '搞笑'),
+          SourceFilterOption(key: 'aiqing', label: '愛情'),
+          SourceFilterOption(key: 'kehuan', label: '科幻'),
+          SourceFilterOption(key: 'xuanyi', label: '懸疑'),
+          SourceFilterOption(key: 'tuili', label: '推理'),
+          SourceFilterOption(key: 'xiaoyuan', label: '校園'),
+          SourceFilterOption(key: 'jingji', label: '競技'),
+          SourceFilterOption(key: 'wanjie', label: '已完結'),
+        ],
+      );
+
+  /// Builds Manhuagui native list URL, e.g.:
+  /// `/list/view.html`, `/list/update_p2.html`, `/list/rexue/view.html`, `/list/rexue/update_p2.html`.
+  static String buildBrowseUrl({
+    required String baseUrl,
+    required SourceBrowseFilter filter,
+    int page = 1,
+  }) {
+    final normalized = _normalizeBaseUrl(baseUrl);
+    final sort = filter.sortKey.isNotEmpty ? filter.sortKey : 'view';
+    final pageSuffix = page <= 1 ? '' : '_p$page';
+    if (filter.genreKey.isNotEmpty) {
+      return '$normalized/list/${filter.genreKey}/$sort$pageSuffix.html';
+    }
+    return '$normalized/list/$sort$pageSuffix.html';
+  }
+
+  @override
+  Future<List<Manga>> browseManga({
+    SourceBrowseFilter filter = const SourceBrowseFilter(),
+    int page = 1,
+  }) async {
+    final url = buildBrowseUrl(baseUrl: _baseUrl, filter: filter, page: page);
+    final html = await _getHtml(url);
+    return _parseListPageHtml(html);
+  }
+
+  Map<String, String> _pageHeaders({String? referer}) => {
+        'User-Agent': _desktopUserAgent,
+        'Accept':
+            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Referer': referer ?? '$_baseUrl/',
+      };
+
+  // ---------------------------------------------------------------------------
+  // Static parsing helpers (unit-testable offline)
+  // ---------------------------------------------------------------------------
+
+  static String extractComicId(String urlOrId) {
+    final trimmed = urlOrId.trim();
+    final match = RegExp(r'/comic/(\d+)').firstMatch(trimmed);
+    if (match != null) return match.group(1)!;
+    return trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  static String normalizeImageUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('//')) return 'https:$trimmed';
+    return trimmed;
+  }
+
+  /// Percent-encodes each path segment (e.g. Chinese chapter directory names)
+  /// while preserving `/` separators, then appends `e` and `m` query parameters.
+  static String buildPageImageUrl({
+    required String path,
+    required String fileName,
+    Map<String, dynamic>? sl,
+    String cdnHost = imageCdnHost,
+  }) {
+    final combined = '$path$fileName';
+    final encodedPath = combined
+        .split('/')
+        .map((seg) => seg.isEmpty ? '' : Uri.encodeComponent(seg))
+        .join('/');
+    final normalizedPath =
+        encodedPath.startsWith('/') ? encodedPath : '/$encodedPath';
+
+    final e = sl?['e']?.toString();
+    final m = sl?['m']?.toString();
+    if (e != null && e.isNotEmpty && m != null && m.isNotEmpty) {
+      return '$cdnHost$normalizedPath?e=${Uri.encodeQueryComponent(e)}&m=${Uri.encodeQueryComponent(m)}';
+    }
+    return '$cdnHost$normalizedPath';
+  }
+
+  /// Parses chapter HTML (either directly from `/comic/{id}/` or decompressed from
+  /// `<input id="__VIEWSTATE" value="...">`) into ascending [Chapter] objects.
+  ///
+  /// Manhuagui renders each group's chapters across ascending `<ul>` chunks where
+  /// each individual `<ul>` lists chapters in descending order (e.g. 60..1, 144..61).
+  /// Reversing each `<ul>` individually restores true ascending order (1..60, 61..144).
+  static List<Chapter> parseChaptersFromHtml({
+    required String html,
+    required String baseUrl,
+  }) {
+    final normalizedBase = _normalizeBaseUrl(baseUrl);
+
+    // If chapters are compressed inside #__VIEWSTATE, decompress first.
+    var chapterAreaHtml = html;
+    final viewStateMatch = RegExp(
+      r'''id=["']__VIEWSTATE["'][^>]*value=["']([^"']+)["']''',
+    ).firstMatch(html);
+    if (viewStateMatch != null) {
+      final decompressed =
+          LzStringHelper.decompressFromBase64(viewStateMatch.group(1)!);
+      if (decompressed.isNotEmpty) {
+        chapterAreaHtml = decompressed;
+      }
+    }
+
+    final chapters = <Chapter>[];
+    final seenIds = <String>{};
+
+    // Match group heading + its chapter-list container.
+    final sectionPattern = RegExp(
+      r'''<h4[^>]*>\s*<span>([^<]+)</span>\s*</h4>[\s\S]*?<div[^>]*class=["']chapter-list[^"']*["'][^>]*>([\s\S]*?)</div>''',
+    );
+    final sectionMatches = sectionPattern.allMatches(chapterAreaHtml).toList();
+
+    if (sectionMatches.isNotEmpty) {
+      for (var sIdx = 0; sIdx < sectionMatches.length; sIdx++) {
+        final groupName = _decodeHtmlEntities(sectionMatches[sIdx].group(1)!.trim());
+        final sectionBody = sectionMatches[sIdx].group(2)!;
+        final isPrimaryGroup = sIdx == 0 || groupName == '单话' || groupName == '單話';
+        _appendChaptersFromSection(
+          sectionBody: sectionBody,
+          baseUrl: normalizedBase,
+          groupPrefix: isPrimaryGroup ? '' : '[$groupName] ',
+          chapters: chapters,
+          seenIds: seenIds,
+        );
+      }
+    } else {
+      // Fallback: scan any chapter-list div directly.
+      final listDivs = RegExp(
+        r'''<div[^>]*class=["']chapter-list[^"']*["'][^>]*>([\s\S]*?)</div>''',
+      ).allMatches(chapterAreaHtml);
+      for (final div in listDivs) {
+        _appendChaptersFromSection(
+          sectionBody: div.group(1)!,
+          baseUrl: normalizedBase,
+          groupPrefix: '',
+          chapters: chapters,
+          seenIds: seenIds,
+        );
+      }
+    }
+
+    return chapters;
+  }
+
+  static void _appendChaptersFromSection({
+    required String sectionBody,
+    required String baseUrl,
+    required String groupPrefix,
+    required List<Chapter> chapters,
+    required Set<String> seenIds,
+  }) {
+    final ulMatches = RegExp(r'<ul[^>]*>([\s\S]*?)</ul>').allMatches(sectionBody);
+    final linkPattern = RegExp(
+      r'''<a[^>]*href=["'](/comic/\d+/(\d+)\.html)["'][^>]*title=["']([^"']+)["']''',
+    );
+
+    for (final ul in ulMatches) {
+      final chunkLinks = linkPattern.allMatches(ul.group(1)!).toList();
+      // Reverse each UL chunk individually to convert 60..1 -> 1..60.
+      for (final link in chunkLinks.reversed) {
+        final relPath = link.group(1)!;
+        final chapterId = link.group(2)!;
+        final rawTitle = _decodeHtmlEntities(link.group(3)!.trim());
+        if (seenIds.contains(chapterId)) continue;
+        seenIds.add(chapterId);
+
+        chapters.add(
+          Chapter(
+            id: chapterId,
+            title: '$groupPrefix$rawTitle',
+            url: '$baseUrl$relPath',
+            index: chapters.length,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Parses page image URLs from unpacked `SMH.imgData({...})` or `SMH.reader({...})`.
+  static List<String> parseImageUrlsFromUnpackedScript(String unpackedScript) {
+    // Format 1: Desktop SMH.imgData({...}).preInit()
+    final imgDataMatch =
+        RegExp(r'SMH\.imgData\((\{[\s\S]*?\})\)').firstMatch(unpackedScript);
+    if (imgDataMatch != null) {
+      final data = jsonDecode(imgDataMatch.group(1)!) as Map<String, dynamic>;
+      final path = data['path']?.toString() ?? '';
+      final files = data['files'] as List<dynamic>? ?? const [];
+      final sl = data['sl'] is Map
+          ? Map<String, dynamic>.from(data['sl'] as Map)
+          : null;
+
+      return files
+          .map((f) => f.toString())
+          .where((f) => f.isNotEmpty)
+          .map((f) => buildPageImageUrl(path: path, fileName: f, sl: sl))
+          .toList();
+    }
+
+    // Format 2: Mobile SMH.reader({...}).preInit()
+    final readerMatch =
+        RegExp(r'SMH\.reader\((\{[\s\S]*?\})\)').firstMatch(unpackedScript);
+    if (readerMatch != null) {
+      final data = jsonDecode(readerMatch.group(1)!) as Map<String, dynamic>;
+      final images = data['images'] as List<dynamic>? ?? const [];
+      final sl = data['sl'] is Map
+          ? Map<String, dynamic>.from(data['sl'] as Map)
+          : null;
+
+      return images
+          .map((img) => img.toString())
+          .where((img) => img.isNotEmpty)
+          .map((img) {
+            if (img.startsWith('http://') || img.startsWith('https://')) {
+              return img;
+            }
+            return buildPageImageUrl(path: '', fileName: img, sl: sl);
+          })
+          .toList();
+    }
+
+    return const [];
+  }
+
+  // ---------------------------------------------------------------------------
+  // MangaSource interface implementation
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<Manga>> searchManga(String keyword, {int page = 1}) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) {
+      return browseManga(page: page);
+    }
+
+    final encoded = Uri.encodeComponent(trimmed);
+    final url = '$_baseUrl/s/${encoded}_p$page.html';
+    final html = await _getHtml(url);
+
+    return _parseSearchResultHtml(html);
+  }
+
+  @override
+  Future<Manga> getMangaDetail(String url) async {
+    final comicId = extractComicId(url);
+    final detailUrl = '$_baseUrl/comic/$comicId/';
+    final html = await _getHtml(detailUrl);
+
+    final title = _decodeHtmlEntities(
+      RegExp(r'''<div[^>]*class=["']book-title["'][^>]*>\s*<h1[^>]*>([^<]+)</h1>''')
+              .firstMatch(html)
+              ?.group(1)
+              ?.trim() ??
+          comicId,
+    );
+
+    final coverRaw = RegExp(
+      r'''<p[^>]*class=["']hcover["'][^>]*>[\s\S]*?<img[^>]*(?:data-src|src)=["']([^"']+)["']''',
+    ).firstMatch(html)?.group(1) ??
+        '';
+
+    final latestChapter = _decodeHtmlEntities(
+      RegExp(r'''<p[^>]*class=["']hcover["'][^>]*>[\s\S]*?<span[^>]*class=["']text["'][^>]*>([^<]+)</span>''')
+              .firstMatch(html)
+              ?.group(1)
+              ?.replaceFirst(RegExp(r'^更新至[：:]\s*'), '')
+              .trim() ??
+          '',
+    );
+
+    final authorSection = RegExp(
+      r'''<strong>漫画作者[：:]</strong>([\s\S]*?)</span>''',
+    ).firstMatch(html)?.group(1) ??
+        '';
+    final authors = RegExp(r'<a[^>]*>([^<]+)</a>')
+        .allMatches(authorSection)
+        .map((m) => _decodeHtmlEntities(m.group(1)!.trim()))
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final tagSection = RegExp(
+      r'''<strong>漫画剧情[：:]</strong>([\s\S]*?)</span>''',
+    ).firstMatch(html)?.group(1) ??
+        '';
+    final tags = RegExp(r'<a[^>]*>([^<]+)</a>')
+        .allMatches(tagSection)
+        .map((m) => _decodeHtmlEntities(m.group(1)!.trim()))
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final isFinished = html.contains('<span class="finish">') ||
+        html.contains('已完结') ||
+        html.contains('已完結');
+
+    final introRaw = RegExp(r'''<div[^>]*id=["']intro-all["'][^>]*>([\s\S]*?)</div>\s*</div>''')
+            .firstMatch(html)
+            ?.group(1) ??
+        RegExp(r'''<div[^>]*id=["']intro-cut["'][^>]*>([\s\S]*?)</div>''')
+            .firstMatch(html)
+            ?.group(1) ??
+        '';
+    final description = _stripHtml(introRaw);
+
+    return Manga(
+      id: comicId,
+      sourceId: id,
+      title: title,
+      url: detailUrl,
+      coverUrl: normalizeImageUrl(coverRaw),
+      author: authors.isNotEmpty ? authors.join(' / ') : '未知作者',
+      description: description,
+      status: isFinished ? '已完結' : '連載中',
+      tags: tags,
+      latestChapterTitle: latestChapter.isNotEmpty ? latestChapter : null,
+    );
+  }
+
+  @override
+  Future<List<Chapter>> getChapterList(String url) async {
+    final comicId = extractComicId(url);
+    final detailUrl = '$_baseUrl/comic/$comicId/';
+    final html = await _getHtml(detailUrl);
+
+    return parseChaptersFromHtml(html: html, baseUrl: _baseUrl);
+  }
+
+  @override
+  Future<List<MangaPage>> getPageImages(String chapterUrl) async {
+    final comicId = extractComicId(chapterUrl);
+    final html = await _getHtml(
+      chapterUrl,
+      referer: comicId.isNotEmpty ? '$_baseUrl/comic/$comicId/' : '$_baseUrl/',
+    );
+
+    final unpacked = LzStringHelper.extractAndUnpackManhuaguiScript(html);
+    if (unpacked == null || unpacked.isEmpty) {
+      throw StateError('無法從漫畫櫃章節頁面解析圖片腳本');
+    }
+
+    final urls = parseImageUrlsFromUnpackedScript(unpacked);
+    return List<MangaPage>.generate(
+      urls.length,
+      (i) => MangaPage(
+        index: i,
+        imageUrl: urls[i],
+        headers: imageHeaders,
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internal helpers
+  // ---------------------------------------------------------------------------
+
+  List<Manga> _parseListPageHtml(String html) {
+    final listMatch =
+        RegExp(r'''id=["']contList["'][^>]*>([\s\S]*?)</ul>''').firstMatch(html);
+    final area = listMatch?.group(1) ?? html;
+
+    final results = <Manga>[];
+    final liPattern = RegExp(r'<li[^>]*>([\s\S]*?)</li>');
+    for (final li in liPattern.allMatches(area)) {
+      final block = li.group(1)!;
+      final hrefMatch = RegExp(
+        r'''<a[^>]*class=["']bcover["'][^>]*href=["'](/comic/(\d+)/?)["'][^>]*title=["']([^"']+)["']''',
+      ).firstMatch(block);
+      if (hrefMatch == null) continue;
+
+      final comicId = hrefMatch.group(2)!;
+      final title = _decodeHtmlEntities(hrefMatch.group(3)!.trim());
+      final coverRaw = RegExp(r'''<img[^>]*data-src=["']([^"']+)["']''')
+              .firstMatch(block)
+              ?.group(1) ??
+          RegExp(r'''<img[^>]*src=["']([^"']+)["']''')
+              .firstMatch(block)
+              ?.group(1) ??
+          '';
+      final tt = _decodeHtmlEntities(
+        RegExp(r'''<span[^>]*class=["']tt["'][^>]*>([^<]+)</span>''')
+                .firstMatch(block)
+                ?.group(1)
+                ?.trim() ??
+            '',
+      );
+      final finished = block.contains('class="fd"') || tt.contains('[完]');
+
+      results.add(
+        Manga(
+          id: comicId,
+          sourceId: id,
+          title: title,
+          url: '$_baseUrl/comic/$comicId/',
+          coverUrl: normalizeImageUrl(coverRaw),
+          status: finished ? '已完結' : '連載中',
+          latestChapterTitle: tt.isNotEmpty ? tt : null,
+        ),
+      );
+    }
+
+    return results;
+  }
+
+  List<Manga> _parseSearchResultHtml(String html) {
+    final boxMatch = RegExp(
+      r'''class=["']book-result["'][^>]*>\s*<ul[^>]*>([\s\S]*?)</ul>''',
+    ).firstMatch(html);
+    if (boxMatch == null) return const [];
+
+    final results = <Manga>[];
+    final items = RegExp(r'''<li[^>]*class=["']cf["'][^>]*>([\s\S]*?)</li>''')
+        .allMatches(boxMatch.group(1)!);
+
+    for (final item in items) {
+      final block = item.group(1)!;
+      final coverLink = RegExp(
+        r'''<a[^>]*class=["']bcover["'][^>]*href=["'](/comic/(\d+)/?)["'][^>]*title=["']([^"']+)["']''',
+      ).firstMatch(block);
+      if (coverLink == null) continue;
+
+      final comicId = coverLink.group(2)!;
+      final title = _decodeHtmlEntities(coverLink.group(3)!.trim());
+
+      final coverRaw = RegExp(r'''<img[^>]*data-src=["']([^"']+)["']''')
+              .firstMatch(block)
+              ?.group(1) ??
+          RegExp(r'''<img[^>]*src=["']([^"']+)["']''')
+              .firstMatch(block)
+              ?.group(1) ??
+          '';
+
+      final tt = _decodeHtmlEntities(
+        RegExp(r'''<span[^>]*class=["']tt["'][^>]*>([^<]+)</span>''')
+                .firstMatch(block)
+                ?.group(1)
+                ?.trim() ??
+            '',
+      );
+
+      final statusText = RegExp(
+        r'''<strong>状态[：:]</strong>\s*<span[^>]*>([^<]+)</span>''',
+      ).firstMatch(block)?.group(1)?.trim() ??
+          '';
+      final status = statusText.contains('完') ? '已完結' : '連載中';
+
+      final authorSection =
+          RegExp(r'<strong>作者[：:]</strong>([\s\S]*?)</span>')
+              .firstMatch(block)
+              ?.group(1) ??
+              '';
+      final authors = RegExp(r'<a[^>]*>([^<]+)</a>')
+          .allMatches(authorSection)
+          .map((m) => _decodeHtmlEntities(m.group(1)!.trim()))
+          .where((s) => s.isNotEmpty)
+          .toList();
+
+      final tagSection =
+          RegExp(r'<strong>类型[：:]</strong>([\s\S]*?)</span>')
+              .firstMatch(block)
+              ?.group(1) ??
+              '';
+      final tags = RegExp(r'<a[^>]*>([^<]+)</a>')
+          .allMatches(tagSection)
+          .map((m) => _decodeHtmlEntities(m.group(1)!.trim()))
+          .where((s) => s.isNotEmpty)
+          .toList();
+
+      final introRaw = RegExp(r'''<dd[^>]*class=["']intro["'][^>]*>([\s\S]*?)</dd>''')
+              .firstMatch(block)
+              ?.group(1) ??
+          '';
+      final intro = _stripHtml(introRaw)
+          .replaceFirst(RegExp(r'^简介[：:]\s*'), '')
+          .replaceAll(RegExp(r'\[详情\]$'), '')
+          .trim();
+
+      results.add(
+        Manga(
+          id: comicId,
+          sourceId: id,
+          title: title,
+          url: '$_baseUrl/comic/$comicId/',
+          coverUrl: normalizeImageUrl(coverRaw),
+          author: authors.isNotEmpty ? authors.join(' / ') : '未知作者',
+          description: intro,
+          status: status,
+          tags: tags,
+          latestChapterTitle: tt.isNotEmpty ? tt : null,
+        ),
+      );
+    }
+
+    return results;
+  }
+
+  Future<String> _getHtml(String url, {String? referer}) async {
+    final response = await _dio.get<String>(
+      url,
+      options: Options(
+        headers: _pageHeaders(referer: referer),
+        responseType: ResponseType.plain,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw StateError('漫畫櫃伺服器回應異常（HTTP ${response.statusCode}）');
+    }
+    return response.data ?? '';
+  }
+
+  static String _stripHtml(String input) {
+    return _decodeHtmlEntities(
+      input
+          .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+          .replaceAll(RegExp(r'</p>|</div>', caseSensitive: false), '\n')
+          .replaceAll(RegExp(r'<[^>]+>'), '')
+          .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+          .trim(),
+    );
+  }
+
+  static String _decodeHtmlEntities(String input) {
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&ldquo;', '「')
+        .replaceAll('&rdquo;', '」');
+  }
+
+  static String _normalizeBaseUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return AppConstants.defaultManhuaguiBaseUrl;
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+}

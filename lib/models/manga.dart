@@ -1,0 +1,82 @@
+class Manga {
+  const Manga({
+    required this.id,
+    required this.sourceId,
+    required this.title,
+    required this.url,
+    required this.coverUrl,
+    this.author = '未知作者',
+    this.description = '',
+    this.status = '連載中',
+    this.tags = const [],
+    this.latestChapterTitle,
+  });
+
+  final String id;
+  final String sourceId;
+  final String title;
+  final String url;
+  final String coverUrl;
+  final String author;
+  final String description;
+  final String status;
+  final List<String> tags;
+  final String? latestChapterTitle;
+
+  Manga copyWith({
+    String? id,
+    String? sourceId,
+    String? title,
+    String? url,
+    String? coverUrl,
+    String? author,
+    String? description,
+    String? status,
+    List<String>? tags,
+    String? latestChapterTitle,
+  }) {
+    return Manga(
+      id: id ?? this.id,
+      sourceId: sourceId ?? this.sourceId,
+      title: title ?? this.title,
+      url: url ?? this.url,
+      coverUrl: coverUrl ?? this.coverUrl,
+      author: author ?? this.author,
+      description: description ?? this.description,
+      status: status ?? this.status,
+      tags: tags ?? this.tags,
+      latestChapterTitle: latestChapterTitle ?? this.latestChapterTitle,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sourceId': sourceId,
+        'title': title,
+        'url': url,
+        'coverUrl': coverUrl,
+        'author': author,
+        'description': description,
+        'status': status,
+        'tags': tags,
+        'latestChapterTitle': latestChapterTitle,
+      };
+
+  factory Manga.fromJson(Map<String, dynamic> json) {
+    return Manga(
+      id: json['id'] as String? ?? '',
+      sourceId: json['sourceId'] as String? ?? 'mock',
+      title: json['title'] as String? ?? '',
+      url: json['url'] as String? ?? '',
+      coverUrl: json['coverUrl'] as String? ?? '',
+      author: json['author'] as String? ?? '未知作者',
+      description: json['description'] as String? ?? '',
+      status: json['status'] as String? ?? '連載中',
+      tags: (json['tags'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      latestChapterTitle: json['latestChapterTitle'] as String?,
+    );
+  }
+}

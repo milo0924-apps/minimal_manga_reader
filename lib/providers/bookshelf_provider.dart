@@ -1,0 +1,317 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/chapter.dart';
+import '../models/manga.dart';
+import '../models/reader_settings.dart';
+import '../models/reading_progress.dart';
+import '../services/local_storage_service.dart';
+import '../sources/mock_manga_source.dart';
+import '../sources/source_registry.dart';
+
+class BookshelfProvider extends ChangeNotifier {
+  BookshelfProvider({
+    required LocalStorageService storage,
+    required SourceRegistry sourceRegistry,
+  })  : _storage = storage,
+        _sourceRegistry = sourceRegistry {
+    _reload();
+  }
+
+  final LocalStorageService _storage;
+  final SourceRegistry _sourceRegistry;
+
+  List<ReadingProgress> _allEntries = [];
+  bool _isCheckingUpdates = false;
+  String? _lastRefreshMessage;
+
+  List<ReadingProgress> get favorites =>
+      _allEntries.where((e) => e.isFavorite).toList(growable: false);
+
+  /// Returns favorited manga filtered by optional [sourceFilter] / [onlyUpdated]
+  /// and sorted according to [sortOrder].
+  List<ReadingProgress> sortedFavorites({
+    required BookshelfSortOrder sortOrder,
+    String? sourceFilter,
+    bool onlyUpdated = false,
+  }) {
+    var list = _allEntries.where((e) => e.isFavorite);
+    if (sourceFilter != null && sourceFilter.isNotEmpty) {
+      list = list.where((e) => e.manga.sourceId == sourceFilter);
+    }
+    if (onlyUpdated) {
+      list = list.where((e) => e.hasNewChapters);
+    }
+    final result = list.toList();
+
+    result.sort((a, b) {
+      switch (sortOrder) {
+        case BookshelfSortOrder.recentlyRead:
+          final ra = a.lastReadAt ?? a.updatedAt;
+          final rb = b.lastReadAt ?? b.updatedAt;
+          return rb.compareTo(ra);
+        case BookshelfSortOrder.latestUpdate:
+          if (a.hasNewChapters != b.hasNewChapters) {
+            return a.hasNewChapters ? -1 : 1;
+          }
+          return b.updatedAt.compareTo(a.updatedAt);
+        case BookshelfSortOrder.addedAt:
+          final aa = a.addedAt ?? a.updatedAt;
+          final ab = b.addedAt ?? b.updatedAt;
+          return ab.compareTo(aa);
+        case BookshelfSortOrder.titleAsc:
+          return a.manga.title
+              .toLowerCase()
+              .compareTo(b.manga.title.toLowerCase());
+      }
+    });
+    return result;
+  }
+
+  List<ReadingProgress> get readingHistory {
+    final list = _allEntries.where((e) => e.isInHistory).toList();
+    list.sort((a, b) => b.lastReadAt!.compareTo(a.lastReadAt!));
+    return List.unmodifiable(list);
+  }
+
+  List<ReadingProgress> get recentHistory => readingHistory;
+
+  bool get isCheckingUpdates => _isCheckingUpdates;
+  String? get lastRefreshMessage => _lastRefreshMessage;
+
+  String _keyOf(Manga manga) =>
+      HiveLocalStorageService.storageKey(manga.sourceId, manga.id);
+
+  ReadingProgress? getProgress(Manga manga) {
+    final key = _keyOf(manga);
+    for (final item in _allEntries) {
+      if (_keyOf(item.manga) == key) return item;
+    }
+    return null;
+  }
+
+  bool isFavorite(Manga manga) => getProgress(manga)?.isFavorite ?? false;
+
+  void _reload() {
+    _allEntries = _storage.loadAllProgress();
+  }
+
+  /// Seed initial mock favorites on first launch so the bookshelf isn't empty during Step 1 testing.
+  Future<void> seedDemoBookshelfIfEmpty() async {
+    if (_allEntries.isNotEmpty) return;
+    final source = _sourceRegistry.activeSource;
+    if (source is! MockMangaSource) return;
+
+    final demoManga = await source.searchManga('');
+    for (final manga in demoManga.take(3)) {
+      final chapters = await source.getChapterList(manga.url);
+      final entry = ReadingProgress(
+        manga: manga,
+        isFavorite: true,
+        knownChapterCount: chapters.length,
+        latestChapterTitle: chapters.isNotEmpty ? chapters.last.title : null,
+        updatedAt: DateTime.now(),
+      );
+      await _storage.saveProgress(entry);
+    }
+    _reload();
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite(
+    Manga manga, {
+    List<Chapter>? knownChapters,
+  }) async {
+    final existing = getProgress(manga);
+    final nextFavorite = !(existing?.isFavorite ?? false);
+
+    final now = DateTime.now();
+    final updated = ReadingProgress(
+      manga: manga,
+      isFavorite: nextFavorite,
+      lastChapterId: existing?.lastChapterId,
+      lastChapterTitle: existing?.lastChapterTitle,
+      lastChapterUrl: existing?.lastChapterUrl,
+      lastPageIndex: existing?.lastPageIndex ?? 0,
+      totalPages: existing?.totalPages ?? 0,
+      knownChapterCount: knownChapters?.length ?? existing?.knownChapterCount ?? 0,
+      latestChapterTitle: (knownChapters != null && knownChapters.isNotEmpty)
+          ? knownChapters.last.title
+          : existing?.latestChapterTitle ?? manga.latestChapterTitle,
+      hasNewChapters: false,
+      addedAt: nextFavorite ? (existing?.addedAt ?? now) : null,
+      lastReadAt: existing?.lastReadAt,
+      updatedAt: now,
+    );
+
+    if (!updated.isFavorite && !updated.isInHistory) {
+      await _storage.deleteProgress(_keyOf(manga));
+    } else {
+      await _storage.saveProgress(updated);
+    }
+    _reload();
+    notifyListeners();
+  }
+
+  Future<void> updateReadingProgress({
+    required Manga manga,
+    required Chapter chapter,
+    required int pageIndex,
+    required int totalPages,
+    int? totalChapterCount,
+    String? latestChapterTitle,
+  }) async {
+    final now = DateTime.now();
+    final existing = getProgress(manga);
+    final updated = ReadingProgress(
+      manga: manga,
+      isFavorite: existing?.isFavorite ?? false,
+      lastChapterId: chapter.id,
+      lastChapterTitle: chapter.title,
+      lastChapterUrl: chapter.url,
+      lastPageIndex: pageIndex,
+      totalPages: totalPages,
+      knownChapterCount: totalChapterCount ?? existing?.knownChapterCount ?? 0,
+      latestChapterTitle:
+          latestChapterTitle ?? existing?.latestChapterTitle ?? chapter.title,
+      hasNewChapters: false,
+      addedAt: existing?.addedAt,
+      lastReadAt: now,
+      updatedAt: now,
+    );
+
+    await _storage.saveProgress(updated);
+    _reload();
+    notifyListeners();
+  }
+
+  /// Removes a single manga from Reading History without removing it from Bookshelf.
+  Future<void> removeFromHistory(Manga manga) async {
+    final existing = getProgress(manga);
+    if (existing == null) return;
+
+    if (existing.isFavorite) {
+      await _storage.saveProgress(existing.copyWith(clearLastReadAt: true));
+    } else {
+      await _storage.deleteProgress(_keyOf(manga));
+    }
+    _reload();
+    notifyListeners();
+  }
+
+  /// Clears all entries from Reading History while preserving favorited Bookshelf items.
+  Future<void> clearReadingHistory() async {
+    for (final entry in readingHistory) {
+      if (entry.isFavorite) {
+        await _storage.saveProgress(entry.copyWith(clearLastReadAt: true));
+      } else {
+        await _storage.deleteProgress(_keyOf(entry.manga));
+      }
+    }
+    _reload();
+    notifyListeners();
+  }
+
+  Future<void> clearNewBadge(Manga manga) async {
+    final existing = getProgress(manga);
+    if (existing == null || !existing.hasNewChapters) return;
+    await _storage.saveProgress(existing.copyWith(hasNewChapters: false));
+    _reload();
+    notifyListeners();
+  }
+
+  /// Pull-to-refresh update checker for all favorited manga.
+  Future<int> checkForUpdates() async {
+    if (_isCheckingUpdates) return 0;
+    _isCheckingUpdates = true;
+    _lastRefreshMessage = null;
+    notifyListeners();
+
+    int updatedCount = 0;
+    try {
+      final activeSource = _sourceRegistry.activeSource;
+      if (activeSource is MockMangaSource) {
+        activeSource.simulateNewReleaseTick();
+      }
+
+      for (final entry in favorites) {
+        final source =
+            _sourceRegistry.getById(entry.manga.sourceId) ?? activeSource;
+        try {
+          final chapters = await source.getChapterList(entry.manga.url);
+          if (chapters.isNotEmpty) {
+            final hasNew = entry.knownChapterCount > 0 &&
+                chapters.length > entry.knownChapterCount;
+            if (hasNew) {
+              updatedCount++;
+            }
+
+            await _storage.saveProgress(
+              entry.copyWith(
+                knownChapterCount: chapters.length,
+                latestChapterTitle: chapters.last.title,
+                hasNewChapters: entry.hasNewChapters || hasNew,
+                updatedAt: hasNew ? DateTime.now() : entry.updatedAt,
+              ),
+            );
+          }
+        } catch (_) {
+          // Ignore single-item network failure so other favorites still refresh.
+        }
+        // Polite delay between requests to avoid server-side rate limiting.
+        if (source is! MockMangaSource) {
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+        }
+      }
+
+      _reload();
+      _lastRefreshMessage = updatedCount > 0
+          ? '發現 $updatedCount 部漫畫有新章節'
+          : '已是最新，暫無新章節';
+    } finally {
+      _isCheckingUpdates = false;
+      notifyListeners();
+    }
+
+    return updatedCount;
+  }
+
+  /// Exports all bookshelf & history entries as JSON for backup/migration.
+  String exportBackupJson({required ReaderSettings settings}) {
+    final payload = {
+      'version': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'settings': settings.toJson(),
+      'entries': _allEntries.map((e) => e.toJson()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Imports entries from a backup JSON string and returns the parsed [ReaderSettings] if present.
+  Future<({int importedEntries, ReaderSettings? settings})> importBackupJson(
+    String rawJson,
+  ) async {
+    final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+    final rawEntries = decoded['entries'] as List<dynamic>? ?? const [];
+    var count = 0;
+    for (final item in rawEntries) {
+      if (item is! Map) continue;
+      final entry = ReadingProgress.fromJson(Map<String, dynamic>.from(item));
+      if (entry.manga.id.isNotEmpty) {
+        await _storage.saveProgress(entry);
+        count++;
+      }
+    }
+    _reload();
+    notifyListeners();
+
+    ReaderSettings? restoredSettings;
+    if (decoded['settings'] is Map) {
+      restoredSettings = ReaderSettings.fromJson(
+        Map<String, dynamic>.from(decoded['settings'] as Map),
+      );
+    }
+    return (importedEntries: count, settings: restoredSettings);
+  }
+}

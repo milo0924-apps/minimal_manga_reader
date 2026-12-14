@@ -1,0 +1,98 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-android:
+    name: Analyze, Test & Build Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android scaffolding if missing
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create . --platforms=android
+          fi
+
+      - name: Patch AndroidManifest.xml & ensure minSdk >= 21
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          # 1. Patch AndroidManifest.xml
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in xml:
+              xml = re.sub(
+                  r"(<manifest[^>]*>)",
+                  r'\1\n    <uses-permission android:name="android.permission.INTERNET" />',
+                  xml,
+                  count=1,
+              )
+          if "android:usesCleartextTraffic" not in xml:
+              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          xml = xml.replace('android:label="minimal_manga_reader"', 'android:label="極簡漫畫"')
+          manifest.write_text(xml, encoding="utf-8")
+          print("Patched AndroidManifest.xml successfully.")
+
+          # 2. Ensure minSdk >= 21 in build.gradle(.kts) for webview_flutter
+          for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+              p = pathlib.Path(name)
+              if not p.exists():
+                  continue
+              txt = p.read_text(encoding="utf-8")
+              updated = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", txt)
+              updated = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", updated)
+              if updated != txt:
+                  p.write_text(updated, encoding="utf-8")
+                  print(f"Updated minSdk to 21 in {name}")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run unit & widget tests
+        run: flutter test
+
+      - name: Build universal Release APK & stage artifact
+        run: |
+          mkdir -p dist-apks
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk dist-apks/minimal-manga-reader-universal.apk
+
+      - name: Build split-per-ABI Release APKs (smaller arm64-v8a)
+        run: |
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist-apks/minimal-manga-reader-arm64-v8a.apk
+          if [ -f build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist-apks/minimal-manga-reader-armeabi-v7a.apk
+          fi
+          ls -lh dist-apks/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: minimal-manga-reader-apk
+          path: dist-apks/*.apk
+          retention-days: 14

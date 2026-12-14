@@ -1,0 +1,614 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/reader_settings.dart';
+import '../../models/reading_progress.dart';
+import '../../providers/bookshelf_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../widgets/manga_cover_image.dart';
+import 'manga_detail_screen.dart';
+import 'web_browser_screen.dart';
+
+class BookshelfScreen extends StatefulWidget {
+  const BookshelfScreen({super.key});
+
+  @override
+  State<BookshelfScreen> createState() => _BookshelfScreenState();
+}
+
+class _BookshelfScreenState extends State<BookshelfScreen> {
+  String? _sourceFilter;
+  bool _onlyUpdated = false;
+
+  Future<void> _handleRefresh(BuildContext context) async {
+    final provider = context.read<BookshelfProvider>();
+    await provider.checkForUpdates();
+    if (!context.mounted) return;
+    final message = provider.lastRefreshMessage;
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  static String _viewModeLabel(MangaViewMode mode) {
+    switch (mode) {
+      case MangaViewMode.compactGrid:
+        return '小圖示';
+      case MangaViewMode.mediumGrid:
+        return '中圖示';
+      case MangaViewMode.detailedList:
+        return '詳細資料';
+    }
+  }
+
+  static IconData _viewModeIcon(MangaViewMode mode) {
+    switch (mode) {
+      case MangaViewMode.compactGrid:
+        return Icons.apps_rounded;
+      case MangaViewMode.mediumGrid:
+        return Icons.grid_view_rounded;
+      case MangaViewMode.detailedList:
+        return Icons.view_list_rounded;
+    }
+  }
+
+  static String _sortLabel(BookshelfSortOrder order) {
+    switch (order) {
+      case BookshelfSortOrder.recentlyRead:
+        return '最近閱讀';
+      case BookshelfSortOrder.latestUpdate:
+        return '最新更新';
+      case BookshelfSortOrder.addedAt:
+        return '加入書架時間';
+      case BookshelfSortOrder.titleAsc:
+        return '書名排序';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookshelf = context.watch<BookshelfProvider>();
+    final settingsProvider = context.watch<SettingsProvider>();
+    final settings = settingsProvider.settings;
+    final registry = settingsProvider.sourceRegistry;
+    final allFavorites = bookshelf.favorites;
+    final filteredFavorites = bookshelf.sortedFavorites(
+      sortOrder: settings.bookshelfSortOrder,
+      sourceFilter: _sourceFilter,
+      onlyUpdated: _onlyUpdated,
+    );
+
+    final availableSourceIds = allFavorites
+        .map((e) => e.manga.sourceId)
+        .toSet()
+        .toList();
+    final updatedCount = allFavorites.where((e) => e.hasNewChapters).length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('我的書架'),
+        actions: [
+          PopupMenuButton<MangaViewMode>(
+            tooltip: '檢視方式',
+            icon: Icon(_viewModeIcon(settings.bookshelfViewMode)),
+            onSelected: settingsProvider.setBookshelfViewMode,
+            itemBuilder: (context) => MangaViewMode.values
+                .map(
+                  (mode) => CheckedPopupMenuItem<MangaViewMode>(
+                    value: mode,
+                    checked: settings.bookshelfViewMode == mode,
+                    child: Text(_viewModeLabel(mode)),
+                  ),
+                )
+                .toList(),
+          ),
+          PopupMenuButton<BookshelfSortOrder>(
+            tooltip: '排序方式',
+            icon: const Icon(Icons.sort_rounded),
+            onSelected: settingsProvider.setBookshelfSortOrder,
+            itemBuilder: (context) => BookshelfSortOrder.values
+                .map(
+                  (order) => CheckedPopupMenuItem<BookshelfSortOrder>(
+                    value: order,
+                    checked: settings.bookshelfSortOrder == order,
+                    child: Text(_sortLabel(order)),
+                  ),
+                )
+                .toList(),
+          ),
+          IconButton(
+            tooltip: '網頁模式（WebView 閱讀）',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const WebBrowserScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.language_rounded),
+          ),
+          IconButton(
+            tooltip: '檢查更新',
+            onPressed: bookshelf.isCheckingUpdates
+                ? null
+                : () => _handleRefresh(context),
+            icon: bookshelf.isCheckingUpdates
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (allFavorites.isNotEmpty &&
+              (availableSourceIds.length > 1 || updatedCount > 0))
+            SizedBox(
+              height: 42,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ChoiceChip(
+                    label: Text('全部 (${allFavorites.length})'),
+                    selected: _sourceFilter == null && !_onlyUpdated,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() {
+                      _sourceFilter = null;
+                      _onlyUpdated = false;
+                    }),
+                  ),
+                  if (updatedCount > 0) ...[
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text('有更新 ($updatedCount)'),
+                      selected: _onlyUpdated,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (sel) => setState(() {
+                        _onlyUpdated = sel;
+                        if (sel) _sourceFilter = null;
+                      }),
+                    ),
+                  ],
+                  for (final sid in availableSourceIds) ...[
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(registry.shortLabelFor(sid)),
+                      selected: _sourceFilter == sid && !_onlyUpdated,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (sel) => setState(() {
+                        _sourceFilter = sel ? sid : null;
+                        _onlyUpdated = false;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _handleRefresh(context),
+              child: _buildBookshelfContent(
+                context: context,
+                favorites: filteredFavorites,
+                isTotalEmpty: allFavorites.isEmpty,
+                viewMode: settings.bookshelfViewMode,
+                settingsProvider: settingsProvider,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBookshelfContent({
+    required BuildContext context,
+    required List<ReadingProgress> favorites,
+    required bool isTotalEmpty,
+    required MangaViewMode viewMode,
+    required SettingsProvider settingsProvider,
+  }) {
+    if (favorites.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 150),
+          const Icon(Icons.menu_book_outlined, size: 56, color: Colors.grey),
+          const SizedBox(height: 12),
+          Center(
+            child: Text(
+              isTotalEmpty ? '書架目前是空的' : '此篩選條件下尚無漫畫',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: Text(
+              isTotalEmpty ? '前往「搜尋」分頁找尋漫畫並加入收藏' : '切換上方篩選標籤以檢視其他收藏',
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final registry = settingsProvider.sourceRegistry;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isLargeScreen = screenWidth >= 600; // Z Fold 6 unfolded / tablet
+
+    if (viewMode == MangaViewMode.detailedList) {
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: favorites.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final entry = favorites[index];
+          final source = registry.resolve(entry.manga.sourceId);
+          return _BookshelfDetailTile(
+            entry: entry,
+            headers: source.imageHeaders,
+            sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
+          );
+        },
+      );
+    }
+
+    final isCompact = viewMode == MangaViewMode.compactGrid;
+    final crossAxisCount = isCompact
+        ? (isLargeScreen ? 6 : 4)
+        : (isLargeScreen ? 4 : 3);
+
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+      physics: const AlwaysScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: isCompact ? 10 : 14,
+        crossAxisSpacing: isCompact ? 8 : 12,
+        childAspectRatio: isCompact ? 0.58 : 0.56,
+      ),
+      itemCount: favorites.length,
+      itemBuilder: (context, index) {
+        final entry = favorites[index];
+        final source = registry.resolve(entry.manga.sourceId);
+        return _BookshelfGridCard(
+          entry: entry,
+          headers: source.imageHeaders,
+          sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
+          compact: isCompact,
+        );
+      },
+    );
+  }
+}
+
+class _BookshelfGridCard extends StatelessWidget {
+  const _BookshelfGridCard({
+    required this.entry,
+    required this.headers,
+    required this.sourceBadge,
+    required this.compact,
+  });
+
+  final ReadingProgress entry;
+  final Map<String, String> headers;
+  final String sourceBadge;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        context.read<BookshelfProvider>().clearNewBadge(entry.manga);
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MangaDetailScreen(manga: entry.manga),
+          ),
+        );
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                MangaCoverImage(
+                  imageUrl: entry.manga.coverUrl,
+                  headers: headers,
+                ),
+                Positioned(
+                  top: 5,
+                  left: 5,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      sourceBadge,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 8 : 9,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                if (entry.hasNewChapters)
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.error,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Text(
+                        'NEW',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (entry.lastChapterTitle != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 3,
+                      ),
+                      decoration: const BoxDecoration(
+                        borderRadius: BorderRadius.vertical(
+                          bottom: Radius.circular(10),
+                        ),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black87],
+                        ),
+                      ),
+                      child: Text(
+                        entry.progressSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: compact ? 9 : 10,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            entry.manga.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: compact ? 11.5 : 13,
+            ),
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 2),
+            Text(
+              entry.latestChapterTitle ?? entry.manga.latestChapterTitle ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BookshelfDetailTile extends StatelessWidget {
+  const _BookshelfDetailTile({
+    required this.entry,
+    required this.headers,
+    required this.sourceBadge,
+  });
+
+  final ReadingProgress entry;
+  final Map<String, String> headers;
+  final String sourceBadge;
+
+  static String _formatDate(DateTime? dt) {
+    if (dt == null) return '';
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final addedStr = _formatDate(entry.addedAt ?? entry.updatedAt);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        context.read<BookshelfProvider>().clearNewBadge(entry.manga);
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MangaDetailScreen(manga: entry.manga),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 76,
+              height: 106,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  MangaCoverImage(
+                    imageUrl: entry.manga.coverUrl,
+                    headers: headers,
+                    borderRadius: 8,
+                  ),
+                  if (entry.hasNewChapters)
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.error,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: const Text(
+                          'NEW',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          sourceBadge,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        entry.manga.status,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (addedStr.isNotEmpty)
+                        Text(
+                          '收藏 $addedStr',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    entry.manga.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    entry.manga.author,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '閱讀進度：${entry.progressSummary}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if ((entry.latestChapterTitle ??
+                          entry.manga.latestChapterTitle) !=
+                      null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '最新章節：${entry.latestChapterTitle ?? entry.manga.latestChapterTitle}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

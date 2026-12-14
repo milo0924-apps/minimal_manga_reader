@@ -1,0 +1,640 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import '../core/constants/app_constants.dart';
+import '../core/crypto/aes_cbc_helper.dart';
+import '../core/network/http_client.dart';
+import '../models/chapter.dart';
+import '../models/manga.dart';
+import '../models/manga_page.dart';
+import '../models/source_browse.dart';
+import 'manga_source.dart';
+
+/// Real [MangaSource] adapter for `https://www.mangacopy.com` (and mirrors).
+///
+/// Combines two verified public mechanisms from the target site:
+/// 1. **H5 REST API** (`/api/v3/...`, `platform=1`):
+///    - Search: `/api/v3/search/comic` (and `/api/v3/comics` for hot/popular when query is empty)
+///    - Detail: `/api/v3/comic2/{path_word}`
+///    - Chapters: `/api/v3/comic/{path_word}/group/{group}/chapters` (paginated)
+///    - Chapter pages fallback: `/api/v3/comic/{path_word}/chapter2/{uuid}` with `words` permutation reordering
+/// 2. **Desktop Web AES-128-CBC extraction** (`/comic/{path_word}` & `/comic/{path_word}/chapter/{uuid}`):
+///    - Dynamically extracts the server-provided AES key (`ccz` / `cct`) & `#dnt` header
+///    - Decrypts full chapter lists and full `contentKey` page image lists (avoiding H5 5-page preview truncation)
+/// 3. **Hotlink Protection Handling**:
+///    - Every cover and chapter image carries `User-Agent` and `Referer: <webBaseUrl>/` headers.
+class MangaCopySource implements MangaSource {
+  MangaCopySource({
+    String baseUrl = AppConstants.defaultSourceBaseUrl,
+    Dio? dio,
+  }) : _baseUrl = _normalizeBaseUrl(baseUrl) {
+    _httpClient = AppHttpClient(baseUrl: _baseUrl);
+    _dio = dio ?? _httpClient.dio;
+  }
+
+  static const String _h5ApiVersion = '2026.10.16';
+  static const String _desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+  static const int _pageSize = 20;
+  static const int _chapterPageSize = 100;
+
+  late final AppHttpClient _httpClient;
+  late final Dio _dio;
+  String _baseUrl;
+
+  @override
+  String get id => 'mangacopy';
+
+  @override
+  String get name => '拷貝漫畫 (MangaCopy)';
+
+  @override
+  String get baseUrl => _baseUrl;
+
+  @override
+  set baseUrl(String value) {
+    _baseUrl = _normalizeBaseUrl(value);
+    _httpClient.updateBaseUrl(_baseUrl);
+  }
+
+  /// Resolves the API origin from the configurable web [baseUrl].
+  /// Example: `https://www.mangacopy.com` -> `https://api.mangacopy.com`.
+  /// If the user already configured an `api.*` host (e.g. `https://api.copy4000.com`),
+  /// it is returned unchanged.
+  static String resolveApiBaseUrl(String baseUrl) {
+    final normalized = _normalizeBaseUrl(baseUrl);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) return normalized;
+
+    if (uri.host.startsWith('www.')) {
+      final apiHost = 'api.${uri.host.substring(4)}';
+      return uri.replace(host: apiHost).toString();
+    }
+    return normalized;
+  }
+
+  String get apiBaseUrl => resolveApiBaseUrl(_baseUrl);
+
+  @override
+  Map<String, String> get imageHeaders => {
+        'User-Agent': AppConstants.mobileUserAgent,
+        'Referer': '$_baseUrl/',
+      };
+
+  @override
+  SourceBrowseOptions get browseOptions => const SourceBrowseOptions(
+        sortOptions: [
+          SourceFilterOption(key: '-popular', label: '人氣最高'),
+          SourceFilterOption(key: '-datetime_updated', label: '最新更新'),
+        ],
+        genreOptions: [
+          SourceFilterOption(key: '', label: '全部'),
+          SourceFilterOption(key: 'aiqing', label: '愛情'),
+          SourceFilterOption(key: 'huanlexiang', label: '歡樂向'),
+          SourceFilterOption(key: 'maoxian', label: '冒險'),
+          SourceFilterOption(key: 'qihuan', label: '奇幻'),
+          SourceFilterOption(key: 'rexue', label: '熱血'),
+          SourceFilterOption(key: 'xiaoyuan', label: '校園'),
+          SourceFilterOption(key: 'kehuan', label: '科幻'),
+          SourceFilterOption(key: 'xuanyi', label: '懸疑'),
+          SourceFilterOption(key: 'kongbu', label: '恐怖'),
+          SourceFilterOption(key: 'baihe', label: '百合'),
+          SourceFilterOption(key: 'meishi', label: '美食'),
+        ],
+      );
+
+  @override
+  Future<List<Manga>> browseManga({
+    SourceBrowseFilter filter = const SourceBrowseFilter(),
+    int page = 1,
+  }) async {
+    final offset = ((page - 1).clamp(0, 9999)) * _pageSize;
+    final ordering =
+        filter.sortKey.isNotEmpty ? filter.sortKey : '-popular';
+    final query = <String, dynamic>{
+      'platform': '1',
+      'ordering': ordering,
+      'limit': _pageSize,
+      'offset': offset,
+      if (filter.genreKey.isNotEmpty) 'theme': filter.genreKey,
+    };
+
+    final payload = await _getJsonApi(
+      '$apiBaseUrl/api/v3/comics',
+      queryParameters: query,
+    );
+    return _parseComicList(payload);
+  }
+
+  Map<String, String> get _h5ApiHeaders => {
+        'User-Agent': AppConstants.mobileUserAgent,
+        'Accept': 'application/json',
+        'Referer': '$_baseUrl/',
+        'Origin': _baseUrl,
+        'platform': '1',
+        'version': _h5ApiVersion,
+        'webp': '1',
+        'region': '0',
+      };
+
+  Map<String, String> _webHtmlHeaders({String? referer}) => {
+        'User-Agent': _desktopUserAgent,
+        'Accept':
+            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Referer': referer ?? '$_baseUrl/',
+      };
+
+  /// Reconstructs the real page order from MangaCopy H5 `chapter2` response.
+  /// Per the live H5 JS bundle: `ordered[words[i]] = contents[i]`.
+  static List<String> reorderChapterImages({
+    required List<dynamic> contents,
+    required List<dynamic> words,
+  }) {
+    if (contents.isEmpty) return const [];
+
+    if (words.isNotEmpty && words.length == contents.length) {
+      final ordered = List<String?>.filled(contents.length, null);
+      for (var i = 0; i < words.length; i++) {
+        final targetIndex = (words[i] as num).toInt();
+        final item = contents[i];
+        final url = item is Map ? (item['url']?.toString() ?? '') : '';
+        if (targetIndex >= 0 && targetIndex < ordered.length && url.isNotEmpty) {
+          ordered[targetIndex] = url;
+        }
+      }
+      final compacted = ordered.whereType<String>().toList();
+      if (compacted.isNotEmpty) return compacted;
+    }
+
+    return contents
+        .whereType<Map<dynamic, dynamic>>()
+        .map((item) => item['url']?.toString() ?? '')
+        .where((url) => url.isNotEmpty)
+        .toList();
+  }
+
+  /// Extracts a comic's `path_word` from either a full URL or a bare path_word.
+  static String extractPathWord(String urlOrPathWord) {
+    final trimmed = urlOrPathWord.trim();
+    final match = RegExp(r'/comic/([^/?#]+)').firstMatch(trimmed);
+    if (match != null) return match.group(1)!;
+    return trimmed;
+  }
+
+  /// Extracts `(pathWord, chapterUuid)` from a chapter URL like
+  /// `https://www.mangacopy.com/comic/{pathWord}/chapter/{uuid}`.
+  static ({String pathWord, String uuid}) extractChapterIds(String chapterUrl) {
+    final match =
+        RegExp(r'/comic/([^/?#]+)/chapter/([^/?#]+)').firstMatch(chapterUrl);
+    if (match == null) {
+      throw FormatException('Invalid MangaCopy chapter URL: $chapterUrl');
+    }
+    return (pathWord: match.group(1)!, uuid: match.group(2)!);
+  }
+
+  @override
+  Future<List<Manga>> searchManga(String keyword, {int page = 1}) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) {
+      return browseManga(page: page);
+    }
+
+    final offset = ((page - 1).clamp(0, 9999)) * _pageSize;
+    final payload = await _getJsonApi(
+      '$apiBaseUrl/api/v3/search/comic',
+      fallbackUrl: '$_baseUrl/api/v3/search/comic',
+      queryParameters: {
+        'platform': '1',
+        'q': trimmed,
+        'limit': _pageSize,
+        'offset': offset,
+      },
+    );
+    return _parseComicList(payload);
+  }
+
+  List<Manga> _parseComicList(Map<String, dynamic> payload) {
+    final results = _extractResultsMap(payload);
+    final rawList = results['list'] as List<dynamic>? ?? const [];
+
+    return rawList.whereType<Map<dynamic, dynamic>>().map((raw) {
+      final pathWord = raw['path_word']?.toString() ?? '';
+      final authors = _joinNames(raw['author']);
+      final themes = _extractNames(raw['theme']);
+
+      return Manga(
+        id: pathWord,
+        sourceId: id,
+        title: raw['name']?.toString() ?? '',
+        url: '$_baseUrl/comic/$pathWord',
+        coverUrl: raw['cover']?.toString() ?? '',
+        author: authors.isNotEmpty ? authors : '未知作者',
+        tags: themes,
+        status: _parseStatus(raw['status']),
+        latestChapterTitle: (raw['last_chapter'] is Map)
+            ? raw['last_chapter']['name']?.toString()
+            : null,
+      );
+    }).where((m) => m.id.isNotEmpty).toList();
+  }
+
+  @override
+  Future<Manga> getMangaDetail(String url) async {
+    final pathWord = extractPathWord(url);
+
+    try {
+      final payload = await _getJsonApi(
+        '$apiBaseUrl/api/v3/comic2/$pathWord',
+        queryParameters: {'platform': '1'},
+      );
+      final results = _extractResultsMap(payload);
+      final comic = results['comic'] as Map<dynamic, dynamic>?;
+      if (comic == null) {
+        throw StateError('API 未回傳漫畫詳情資料');
+      }
+
+      final authors = _joinNames(comic['author']);
+      final tags = _extractNames(comic['theme']);
+      final lastChapter = comic['last_chapter'];
+
+      return Manga(
+        id: pathWord,
+        sourceId: id,
+        title: comic['name']?.toString() ?? pathWord,
+        url: '$_baseUrl/comic/$pathWord',
+        coverUrl: comic['cover']?.toString() ?? '',
+        author: authors.isNotEmpty ? authors : '未知作者',
+        description: comic['brief']?.toString().trim() ?? '',
+        status: _parseStatus(comic['status']),
+        tags: tags,
+        latestChapterTitle:
+            lastChapter is Map ? lastChapter['name']?.toString() : null,
+      );
+    } catch (_) {
+      // Fallback: parse metadata directly from desktop HTML page.
+      return _parseDetailFromWebHtml(pathWord);
+    }
+  }
+
+  @override
+  Future<List<Chapter>> getChapterList(String url) async {
+    final pathWord = extractPathWord(url);
+
+    // Strategy 1: H5 REST API (clean JSON, paginated)
+    try {
+      final apiChapters = await _fetchChaptersFromH5Api(pathWord);
+      if (apiChapters.isNotEmpty) return apiChapters;
+    } catch (_) {
+      // Fall through to Web AES endpoint.
+    }
+
+    // Strategy 2: Desktop Web encrypted chapters endpoint (`/comicdetail/<pw>/chapters`)
+    return _fetchChaptersFromWebAes(pathWord);
+  }
+
+  @override
+  Future<List<MangaPage>> getPageImages(String chapterUrl) async {
+    final ids = extractChapterIds(chapterUrl);
+
+    // Strategy 1: Desktop Web HTML (`contentKey` AES-128-CBC) -> returns ALL pages
+    try {
+      final webUrls = await _fetchPagesFromWebAes(ids.pathWord, ids.uuid);
+      if (webUrls.isNotEmpty) {
+        return List<MangaPage>.generate(
+          webUrls.length,
+          (i) => MangaPage(
+            index: i,
+            imageUrl: webUrls[i],
+            headers: imageHeaders,
+          ),
+        );
+      }
+    } catch (_) {
+      // Fall through to H5 API.
+    }
+
+    // Strategy 2: H5 REST API (`chapter2`) + `words` permutation reordering
+    final payload = await _getJsonApi(
+      '$apiBaseUrl/api/v3/comic/${ids.pathWord}/chapter2/${ids.uuid}',
+      queryParameters: {'platform': '1'},
+    );
+    final results = _extractResultsMap(payload);
+    final chapter = results['chapter'] as Map<dynamic, dynamic>?;
+    if (chapter == null) {
+      throw StateError('無法取得章節圖片資料');
+    }
+
+    final contents = chapter['contents'] as List<dynamic>? ?? const [];
+    final words = chapter['words'] as List<dynamic>? ?? const [];
+    final orderedUrls = reorderChapterImages(contents: contents, words: words);
+
+    return List<MangaPage>.generate(
+      orderedUrls.length,
+      (i) => MangaPage(
+        index: i,
+        imageUrl: orderedUrls[i],
+        headers: imageHeaders,
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internal helpers
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> _getJsonApi(
+    String url, {
+    String? fallbackUrl,
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    Response<dynamic> response;
+    try {
+      response = await _dio.get<dynamic>(
+        url,
+        queryParameters: queryParameters,
+        options: Options(headers: _h5ApiHeaders),
+      );
+      if (response.statusCode == 404 && fallbackUrl != null) {
+        response = await _dio.get<dynamic>(
+          fallbackUrl,
+          queryParameters: queryParameters,
+          options: Options(headers: _h5ApiHeaders),
+        );
+      }
+    } on DioException {
+      if (fallbackUrl == null) rethrow;
+      response = await _dio.get<dynamic>(
+        fallbackUrl,
+        queryParameters: queryParameters,
+        options: Options(headers: _h5ApiHeaders),
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw StateError('伺服器回應異常（HTTP ${response.statusCode}）');
+    }
+
+    final raw = response.data;
+    final Map<String, dynamic> data;
+    if (raw is Map<String, dynamic>) {
+      data = raw;
+    } else if (raw is Map) {
+      data = Map<String, dynamic>.from(raw);
+    } else if (raw is String) {
+      data = jsonDecode(raw) as Map<String, dynamic>;
+    } else {
+      throw const FormatException('無法解析 API JSON 回應');
+    }
+
+    final apiCode = (data['code'] as num?)?.toInt();
+    if (apiCode != null && apiCode != 200) {
+      final msg = data['message']?.toString() ?? 'API 錯誤 ($apiCode)';
+      throw StateError('API 錯誤 ($apiCode)：$msg');
+    }
+    return data;
+  }
+
+  Future<List<Chapter>> _fetchChaptersFromH5Api(String pathWord) async {
+    // Determine default group key (usually 'default', fallback to first group from comic2)
+    var groupKey = 'default';
+    try {
+      final detailPayload = await _getJsonApi(
+        '$apiBaseUrl/api/v3/comic2/$pathWord',
+        queryParameters: {'platform': '1'},
+      );
+      final groups = _extractResultsMap(detailPayload)['groups'];
+      if (groups is Map && groups.isNotEmpty && !groups.containsKey('default')) {
+        groupKey = groups.keys.first.toString();
+      }
+    } catch (_) {
+      // Keep 'default'.
+    }
+
+    final allChapters = <Chapter>[];
+    var offset = 0;
+    var total = 1;
+
+    while (offset < total) {
+      final payload = await _getJsonApi(
+        '$apiBaseUrl/api/v3/comic/$pathWord/group/$groupKey/chapters',
+        queryParameters: {
+          'limit': _chapterPageSize,
+          'offset': offset,
+          'platform': '1',
+        },
+      );
+      final results = _extractResultsMap(payload);
+      total = (results['total'] as num?)?.toInt() ?? 0;
+      final list = results['list'] as List<dynamic>? ?? const [];
+      if (list.isEmpty) break;
+
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final uuid = raw['uuid']?.toString() ?? '';
+        if (uuid.isEmpty) continue;
+        allChapters.add(
+          Chapter(
+            id: uuid,
+            title: raw['name']?.toString() ?? '第 ${allChapters.length + 1} 話',
+            url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
+            index: (raw['index'] as num?)?.toInt() ?? allChapters.length,
+            publishedAt: raw['datetime_created']?.toString(),
+          ),
+        );
+      }
+
+      offset += list.length;
+      if (list.length < _chapterPageSize) break;
+    }
+
+    return allChapters;
+  }
+
+  Future<List<Chapter>> _fetchChaptersFromWebAes(String pathWord) async {
+    final detailUrl = '$_baseUrl/comic/$pathWord';
+    final detailResp = await _dio.get<String>(
+      detailUrl,
+      options: Options(
+        headers: _webHtmlHeaders(),
+        responseType: ResponseType.plain,
+      ),
+    );
+    final html = detailResp.data ?? '';
+    final key = _extractJsVar(html, const ['ccz', 'dio', 'ccy']);
+    if (key == null || key.length != 16) {
+      throw StateError('無法從詳情頁提取章節解密金鑰');
+    }
+
+    final dnt = RegExp(r'''id=["']dnt["'][^>]*value=["']([^"']+)["']''')
+            .firstMatch(html)
+            ?.group(1) ??
+        '1';
+
+    final chResp = await _dio.get<dynamic>(
+      '$_baseUrl/comicdetail/$pathWord/chapters',
+      options: Options(
+        headers: {
+          ..._webHtmlHeaders(referer: detailUrl),
+          'Accept': 'application/json',
+          'dnts': dnt,
+        },
+      ),
+    );
+
+    final raw = chResp.data;
+    final map = raw is String
+        ? jsonDecode(raw) as Map<String, dynamic>
+        : Map<String, dynamic>.from(raw as Map);
+    final encrypted = map['results']?.toString() ?? '';
+    if (encrypted.length <= 16) {
+      return const [];
+    }
+
+    final decryptedJson = jsonDecode(
+      AesCbcHelper.decryptMangaCopyPayload(encrypted, key),
+    ) as Map<String, dynamic>;
+
+    final groups = decryptedJson['groups'] as Map<dynamic, dynamic>? ?? const {};
+    final groupData = (groups['default'] ??
+        (groups.isNotEmpty ? groups.values.first : null)) as Map?;
+    final rawChapters = groupData?['chapters'] as List<dynamic>? ?? const [];
+
+    return List<Chapter>.generate(rawChapters.length, (i) {
+      final item = rawChapters[i] as Map<dynamic, dynamic>;
+      final uuid = item['id']?.toString() ?? item['uuid']?.toString() ?? '';
+      return Chapter(
+        id: uuid,
+        title: item['name']?.toString() ?? '第 ${i + 1} 話',
+        url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
+        index: i,
+      );
+    }).where((c) => c.id.isNotEmpty).toList();
+  }
+
+  Future<List<String>> _fetchPagesFromWebAes(
+    String pathWord,
+    String chapterUuid,
+  ) async {
+    final chapterUrl = '$_baseUrl/comic/$pathWord/chapter/$chapterUuid';
+    final resp = await _dio.get<String>(
+      chapterUrl,
+      options: Options(
+        headers: _webHtmlHeaders(referer: '$_baseUrl/comic/$pathWord'),
+        responseType: ResponseType.plain,
+      ),
+    );
+    final html = resp.data ?? '';
+
+    final key = _extractJsVar(html, const ['cct', 'ccz', 'dio', 'ccy']);
+    final contentKey = _extractJsVar(html, const ['contentKey']) ??
+        RegExp(r'''class=["']imageData["'][^>]*contentKey=["']([^"']+)["']''')
+            .firstMatch(html)
+            ?.group(1);
+
+    if (key == null ||
+        key.length != 16 ||
+        contentKey == null ||
+        contentKey.length <= 16) {
+      return const [];
+    }
+
+    final decrypted = jsonDecode(
+      AesCbcHelper.decryptMangaCopyPayload(contentKey, key),
+    ) as List<dynamic>;
+
+    return decrypted
+        .whereType<Map<dynamic, dynamic>>()
+        .map((e) => e['url']?.toString() ?? '')
+        .where((u) => u.isNotEmpty)
+        .toList();
+  }
+
+  Future<Manga> _parseDetailFromWebHtml(String pathWord) async {
+    final detailUrl = '$_baseUrl/comic/$pathWord';
+    final resp = await _dio.get<String>(
+      detailUrl,
+      options: Options(
+        headers: _webHtmlHeaders(),
+        responseType: ResponseType.plain,
+      ),
+    );
+    final html = resp.data ?? '';
+
+    final title = RegExp(r'''<h6[^>]*title=["']([^"']+)["']''')
+            .firstMatch(html)
+            ?.group(1) ??
+        pathWord;
+    final cover = RegExp(
+      r'''class=["']lazyload["'][^>]*data-src=["']([^"']+)["']''',
+    ).firstMatch(html)?.group(1) ??
+        '';
+    final intro = RegExp(r'''<p[^>]*class=["']intro["'][^>]*>([\s\S]*?)</p>''')
+            .firstMatch(html)
+            ?.group(1)
+            ?.replaceAll(RegExp(r'<[^>]+>'), '')
+            .trim() ??
+        '';
+
+    return Manga(
+      id: pathWord,
+      sourceId: id,
+      title: title,
+      url: detailUrl,
+      coverUrl: cover,
+      description: intro,
+    );
+  }
+
+  static String? _extractJsVar(String html, List<String> names) {
+    for (final name in names) {
+      final m = RegExp(
+        r'var\s+' + name + r'''\s*=\s*['"]([^'"]+)['"]''',
+      ).firstMatch(html);
+      if (m != null && (m.group(1)?.isNotEmpty ?? false)) {
+        return m.group(1);
+      }
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _extractResultsMap(Map<String, dynamic> payload) {
+    final results = payload['results'];
+    if (results is Map<String, dynamic>) return results;
+    if (results is Map) return Map<String, dynamic>.from(results);
+    return const {};
+  }
+
+  static String _joinNames(dynamic list) {
+    return _extractNames(list).join(' / ');
+  }
+
+  static List<String> _extractNames(dynamic list) {
+    if (list is! List) return const [];
+    return list
+        .whereType<Map<dynamic, dynamic>>()
+        .map((e) => e['name']?.toString().trim() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  static String _parseStatus(dynamic status) {
+    if (status is Map && status['display'] != null) {
+      return status['display'].toString();
+    }
+    if (status is num) {
+      return status == 1 ? '已完結' : '連載中';
+    }
+    return '連載中';
+  }
+
+  static String _normalizeBaseUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return AppConstants.defaultSourceBaseUrl;
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+}

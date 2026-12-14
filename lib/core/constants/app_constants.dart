@@ -1,0 +1,52 @@
+class AppConstants {
+  AppConstants._();
+
+  static const String appName = '極簡漫畫';
+
+  /// Default base URLs per manga source (independently configurable in Settings).
+  static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';
+  static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
+  static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
+  static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
+
+  /// Default starting URL for the visible interactive in-app web browser.
+  static const String defaultWebBrowserUrl = 'https://www.baozimh.com';
+
+  static const Map<String, String> defaultSourceBaseUrls = {
+    'mangacopy': defaultMangaCopyBaseUrl,
+    'mangadex': defaultMangaDexBaseUrl,
+    'manhuagui': defaultManhuaguiBaseUrl,
+    'mock': defaultMangaCopyBaseUrl,
+  };
+
+  /// Mobile browser User-Agent used for web-based sources and image loading.
+  static const String mobileUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+
+  /// Descriptive User-Agent recommended by the official MangaDex REST API.
+  static const String mangaDexUserAgent =
+      'MinimalMangaReader/0.1 (personal-use)';
+
+  /// Number of upcoming pages to pre-fetch in the Reader.
+  static const int prefetchAheadCount = 3;
+
+  /// Hive box names.
+  static const String bookshelfBoxName = 'bookshelf_box';
+  static const String settingsBoxName = 'settings_box';
+  static const String searchHistoryBoxName = 'search_history_box';
+  static const String downloadsBoxName = 'downloads_box';
+  static const String webBookmarksBoxName = 'web_bookmarks_box';
+
+  /// Helper to generate default headers with Referer matching the active base URL.
+  static Map<String, String> buildDefaultHeaders(String baseUrl) {
+    final normalized = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
+    return {
+      'User-Agent': mobileUserAgent,
+      'Referer': normalized,
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+    };
+  }
+}

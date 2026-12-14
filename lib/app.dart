@@ -1,0 +1,84 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'core/constants/app_constants.dart';
+import 'core/theme/app_theme.dart';
+import 'providers/bookshelf_provider.dart';
+import 'providers/download_provider.dart';
+import 'providers/search_provider.dart';
+import 'providers/settings_provider.dart';
+import 'providers/web_bookmark_provider.dart';
+import 'services/download_service.dart';
+import 'services/local_storage_service.dart';
+import 'sources/source_registry.dart';
+import 'ui/screens/home_screen.dart';
+
+class MangaReaderApp extends StatelessWidget {
+  const MangaReaderApp({
+    super.key,
+    required this.storage,
+    required this.sourceRegistry,
+    this.downloadService,
+    this.seedDemoOnLaunch = true,
+  });
+
+  final LocalStorageService storage;
+  final SourceRegistry sourceRegistry;
+  final DownloadService? downloadService;
+  final bool seedDemoOnLaunch;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveDownloadService = downloadService ?? MemoryDownloadService();
+
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (_) => SettingsProvider(
+            storage: storage,
+            sourceRegistry: sourceRegistry,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) {
+            final provider = BookshelfProvider(
+              storage: storage,
+              sourceRegistry: sourceRegistry,
+            );
+            if (seedDemoOnLaunch) {
+              provider.seedDemoBookshelfIfEmpty();
+            }
+            return provider;
+          },
+        ),
+        ChangeNotifierProvider(
+          create: (_) => SearchProvider(
+            storage: storage,
+            sourceRegistry: sourceRegistry,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => DownloadProvider(
+            downloadService: effectiveDownloadService,
+            sourceRegistry: sourceRegistry,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => WebBookmarkProvider(storage: storage),
+        ),
+      ],
+      child: Consumer<SettingsProvider>(
+        builder: (context, settings, _) {
+          return MaterialApp(
+            title: AppConstants.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: settings.themeMode,
+            home: const HomeScreen(),
+          );
+        },
+      ),
+    );
+  }
+}
