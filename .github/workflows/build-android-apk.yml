@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -75,10 +75,26 @@ jobs:
       - name: Run unit & widget tests
         run: flutter test
 
+      - name: Free disk space on runner for Android NDK/APK build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          df -h
+
       - name: Build universal Release APK & stage artifact
         run: |
           mkdir -p dist-apks
-          flutter build apk --release
+          for attempt in 1 2 3; do
+            if flutter build apk --release; then
+              break
+            fi
+            echo "Build attempt $attempt failed; cleaning partial SDK/NDK temp files and retrying..."
+            SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+            rm -rf "$SDK_DIR/.temp" "$SDK_DIR/.downloadIntermediates" || true
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 5
+          done
           cp build/app/outputs/flutter-apk/app-release.apk dist-apks/minimal-manga-reader-universal.apk
 
       - name: Build split-per-ABI Release APKs (smaller arm64-v8a)
