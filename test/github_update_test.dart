@@ -52,20 +52,20 @@ void main() {
     test('normalizes GitHub repo slugs and parses Release JSON picking arm64 APK', () {
       expect(
         GitHubUpdateService.normalizeRepoSlug(
-          'https://github.com/tobychau/minimal_manga_reader.git',
+          'https://github.com/milo0924-apps/minimal_manga_reader.git',
         ),
-        'tobychau/minimal_manga_reader',
+        'milo0924-apps/minimal_manga_reader',
       );
 
       final info = GitHubUpdateService.parseReleaseJson(
-        repoSlug: 'tobychau/minimal_manga_reader',
+        repoSlug: 'milo0924-apps/minimal_manga_reader',
         current: AppSemanticVersion.tryParse('1.1.0+2'),
         json: {
           'tag_name': 'v1.2.0',
           'name': 'v1.2.0 (Build 3)',
           'body': '- 新增 GitHub 自動更新檢查\n- 修正封面載入',
           'published_at': '2026-12-16T08:00:00Z',
-          'html_url': 'https://github.com/tobychau/minimal_manga_reader/releases/tag/v1.2.0',
+          'html_url': 'https://github.com/milo0924-apps/minimal_manga_reader/releases/tag/v1.2.0',
           'assets': [
             {
               'name': 'minimal-manga-reader-universal.apk',
@@ -88,12 +88,12 @@ void main() {
 
     test('ReaderSettings.toBackupJson excludes sensitive githubToken', () {
       const settings = ReaderSettings(
-        githubRepo: 'tobychau/minimal_manga_reader',
+        githubRepo: 'milo0924-apps/minimal_manga_reader',
         githubToken: 'github_pat_secret_value',
       );
       final backup = settings.toBackupJson();
       expect(backup.containsKey('githubToken'), isFalse);
-      expect(backup['githubRepo'], 'tobychau/minimal_manga_reader');
+      expect(backup['githubRepo'], 'milo0924-apps/minimal_manga_reader');
     });
   });
 
@@ -117,7 +117,7 @@ void main() {
           hasUpdate: true,
           releaseTitle: 'v1.2.0 重大更新',
           releaseNotes: '• 支援自動更新提醒\n• 強化輕小說閱讀體驗',
-          releaseUrl: 'https://github.com/tobychau/minimal_manga_reader/releases/tag/v1.2.0',
+          releaseUrl: 'https://github.com/milo0924-apps/minimal_manga_reader/releases/tag/v1.2.0',
           apkDownloadUrl: 'https://example.com/arm64.apk',
           publishedDate: '2026-12-16',
           checkedAt: DateTime(2026, 12, 16),

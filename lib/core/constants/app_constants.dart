@@ -9,7 +9,7 @@ class AppConstants {
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
-  static const String defaultGitHubRepo = 'tobychau/minimal_manga_reader';
+  static const String defaultGitHubRepo = 'milo0924-apps/minimal_manga_reader';
 
   /// Default base URLs per manga source (independently configurable in Settings).
   static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';
