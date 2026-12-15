@@ -10,6 +10,7 @@ import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
+import '../widgets/pill_chip.dart';
 import '../widgets/web_share_qr_card.dart';
 import 'user_guide_screen.dart';
 import 'web_browser_screen.dart';
@@ -156,46 +157,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已登出 Google 帳號（本機書架與紀錄仍會保留）')),
     );
-  }
-
-  Future<void> _selectContentMode(
-    SettingsProvider settingsProvider,
-    AppContentMode nextMode,
-  ) async {
-    if (nextMode == AppContentMode.darkManga &&
-        !settingsProvider.settings.acceptedDarkMangaWarning) {
-      final accepted = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          icon: Icon(
-            Icons.warning_amber_rounded,
-            size: 36,
-            color: Theme.of(ctx).colorScheme.error,
-          ),
-          title: const Text('成人內容提醒（18+）'),
-          content: const Text(
-            '此為 18 禁（成人限定）頁面，包含僅限成年人閱讀之內容。\n\n'
-            '如您未滿 18 歲或沒有興趣，請直接返回；若點擊「已滿 18 歲，接受並進入」，之後將不再跳出此通知。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('直接返回'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('已滿 18 歲，接受並進入'),
-            ),
-          ],
-        ),
-      );
-      if (accepted != true || !mounted) return;
-      await settingsProvider.setAcceptedDarkMangaWarning(true);
-    }
-    await settingsProvider.setContentMode(nextMode);
-    if (!mounted) return;
-    _baseUrlController.text = settingsProvider.settings.sourceBaseUrl;
   }
 
   @override
@@ -572,55 +533,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const _SectionHeader(title: '閱讀體驗與顯示設定'),
         const SizedBox(height: 10),
         const Text(
-          '目前內容模式（漫畫 / 輕小說 / 暗黑漫）',
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        SegmentedButton<AppContentMode>(
-          segments: const [
-            ButtonSegment(
-              value: AppContentMode.manga,
-              icon: Icon(Icons.menu_book_rounded, size: 17),
-              label: Text('漫畫'),
-            ),
-            ButtonSegment(
-              value: AppContentMode.novel,
-              icon: Icon(Icons.auto_stories_rounded, size: 17),
-              label: Text('輕小說'),
-            ),
-            ButtonSegment(
-              value: AppContentMode.darkManga,
-              icon: Icon(Icons.dark_mode_rounded, size: 17),
-              label: Text('暗黑漫'),
-            ),
-          ],
-          selected: {settings.contentMode},
-          onSelectionChanged: (sel) =>
-              _selectContentMode(settingsProvider, sel.first),
-        ),
-        const SizedBox(height: 14),
-        const Text(
           '預設漫畫閱讀模式（皆支援雙指縮放）',
           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 6),
-        SegmentedButton<ReadingMode>(
-          segments: const [
-            ButtonSegment(
-              value: ReadingMode.webtoon,
-              icon: Icon(Icons.view_day_outlined),
-              label: Text('條漫模式'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            PillChip(
+              label: '條漫模式',
+              leadingIcon: Icons.view_day_outlined,
+              selected: settings.readingMode == ReadingMode.webtoon,
+              showCheckmark: true,
+              fontSize: 13,
+              horizontalPadding: 14,
+              verticalPadding: 8,
+              onTap: () => settingsProvider.setReadingMode(ReadingMode.webtoon),
             ),
-            ButtonSegment(
-              value: ReadingMode.manga,
-              icon: Icon(Icons.menu_book_outlined),
-              label: Text('日漫模式'),
+            PillChip(
+              label: '日漫模式',
+              leadingIcon: Icons.menu_book_outlined,
+              selected: settings.readingMode == ReadingMode.manga,
+              showCheckmark: true,
+              fontSize: 13,
+              horizontalPadding: 14,
+              verticalPadding: 8,
+              onTap: () => settingsProvider.setReadingMode(ReadingMode.manga),
             ),
           ],
-          selected: {settings.readingMode},
-          onSelectionChanged: (selection) {
-            settingsProvider.setReadingMode(selection.first);
-          },
         ),
         const SizedBox(height: 8),
         SwitchListTile(
@@ -651,28 +592,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
-        SegmentedButton<WebtoonAspectMode>(
-          segments: const [
-            ButtonSegment(
-              value: WebtoonAspectMode.fullWidth,
-              label: Text('滿版'),
-            ),
-            ButtonSegment(
-              value: WebtoonAspectMode.ratio4x3,
-              label: Text('4:3'),
-            ),
-            ButtonSegment(
-              value: WebtoonAspectMode.ratio9x16,
-              label: Text('9:16'),
-            ),
-            ButtonSegment(
-              value: WebtoonAspectMode.custom,
-              label: Text('自訂'),
-            ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final entry in const [
+              (WebtoonAspectMode.fullWidth, '滿版'),
+              (WebtoonAspectMode.ratio4x3, '4:3'),
+              (WebtoonAspectMode.ratio9x16, '9:16'),
+              (WebtoonAspectMode.custom, '自訂'),
+            ])
+              PillChip(
+                label: entry.$2,
+                selected: settings.webtoonAspectMode == entry.$1,
+                showCheckmark: true,
+                fontSize: 13,
+                horizontalPadding: 14,
+                verticalPadding: 8,
+                onTap: () => settingsProvider.setWebtoonAspectMode(entry.$1),
+              ),
           ],
-          selected: {settings.webtoonAspectMode},
-          onSelectionChanged: (sel) =>
-              settingsProvider.setWebtoonAspectMode(sel.first),
         ),
         if (settings.webtoonAspectMode == WebtoonAspectMode.custom)
           Row(
@@ -707,25 +646,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         const _SectionHeader(title: '外觀主題與輕小說設定'),
         const SizedBox(height: 10),
-        SegmentedButton<AppThemePreference>(
-          segments: const [
-            ButtonSegment(
-              value: AppThemePreference.system,
-              label: Text('跟隨系統'),
-            ),
-            ButtonSegment(
-              value: AppThemePreference.light,
-              label: Text('淺色'),
-            ),
-            ButtonSegment(
-              value: AppThemePreference.dark,
-              label: Text('深色'),
-            ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final entry in const [
+              (AppThemePreference.system, '跟隨系統'),
+              (AppThemePreference.light, '淺色'),
+              (AppThemePreference.dark, '深色'),
+            ])
+              PillChip(
+                label: entry.$2,
+                selected: settings.themePreference == entry.$1,
+                showCheckmark: true,
+                fontSize: 13,
+                horizontalPadding: 14,
+                verticalPadding: 8,
+                onTap: () => settingsProvider.setThemePreference(entry.$1),
+              ),
           ],
-          selected: {settings.themePreference},
-          onSelectionChanged: (selection) {
-            settingsProvider.setThemePreference(selection.first);
-          },
         ),
         const SizedBox(height: 12),
         Container(
@@ -793,20 +732,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 6),
-              SegmentedButton<NovelReaderTheme>(
-                segments: const [
-                  ButtonSegment(
-                      value: NovelReaderTheme.dark, label: Text('深色')),
-                  ButtonSegment(
-                      value: NovelReaderTheme.sepia, label: Text('米黃')),
-                  ButtonSegment(
-                      value: NovelReaderTheme.light, label: Text('淺色')),
-                  ButtonSegment(
-                      value: NovelReaderTheme.sage, label: Text('護眼綠')),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final entry in const [
+                    (NovelReaderTheme.dark, '深色'),
+                    (NovelReaderTheme.sepia, '米黃'),
+                    (NovelReaderTheme.light, '淺色'),
+                    (NovelReaderTheme.sage, '護眼綠'),
+                  ])
+                    PillChip(
+                      label: entry.$2,
+                      selected: settings.novelReaderTheme == entry.$1,
+                      showCheckmark: true,
+                      fontSize: 12.5,
+                      horizontalPadding: 12,
+                      verticalPadding: 7,
+                      onTap: () =>
+                          settingsProvider.setNovelReaderTheme(entry.$1),
+                    ),
                 ],
-                selected: {settings.novelReaderTheme},
-                onSelectionChanged: (sel) =>
-                    settingsProvider.setNovelReaderTheme(sel.first),
               ),
             ],
           ),

@@ -345,12 +345,23 @@ class FirebaseCloudSyncService implements CloudSyncService {
 
     if (kIsWeb) {
       try {
+        await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+      } catch (_) {}
+      try {
         final cred = await FirebaseAuth.instance.signInWithPopup(provider);
-        return _mapUser(cred.user);
+        return _mapUser(cred.user ?? FirebaseAuth.instance.currentUser);
       } on FirebaseAuthException catch (e) {
-        // iOS Safari Home Screen PWA sometimes blocks popups -> fall back to redirect.
-        if (e.code == 'popup-blocked' ||
-            e.code == 'operation-not-supported-in-this-environment') {
+        if (e.code == 'popup-blocked') {
+          throw StateError(
+            '瀏覽器封鎖了 Google 登入視窗，請在網址列允許此網站開啟「彈出式視窗」後再點擊登入一次。',
+          );
+        }
+        if (e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled-popup-request') {
+          return _mapUser(FirebaseAuth.instance.currentUser);
+        }
+        // Only fall back to redirect when environment explicitly disallows popups (e.g. iOS standalone PWA).
+        if (e.code == 'operation-not-supported-in-this-environment') {
           await FirebaseAuth.instance.signInWithRedirect(provider);
           return null;
         }
