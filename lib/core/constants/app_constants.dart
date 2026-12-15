@@ -4,12 +4,14 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.3.0';
-  static const int appBuildNumber = 6;
+  static const String appVersion = '1.3.2';
+  static const int appBuildNumber = 8;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
   static const String defaultGitHubRepo = 'milo0924-apps/minimal_manga_reader';
+  static const String contactDiscordHandle = '108_milo';
+  static const String contactHelpMessage = '有什麼需要協助可以搵我';
 
   /// Default base URLs per source (independently configurable in Settings).
   static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';

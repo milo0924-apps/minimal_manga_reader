@@ -79,13 +79,18 @@ class BookshelfProvider extends ChangeNotifier {
           final rb = b.lastReadAt ?? b.updatedAt;
           return rb.compareTo(ra);
         case BookshelfSortOrder.latestUpdate:
+          // Sort strictly by newest normalized release date (YYYY-MM-DD) descending.
+          // Items with a known date always appear above items without a date;
+          // tie-break same-day items by unread NEW badge, then most recent update timestamp.
+          final da = a.effectiveLastUpdatedDate;
+          final db = b.effectiveLastUpdatedDate;
+          if (da != db) {
+            if (da == null) return 1;
+            if (db == null) return -1;
+            return db.compareTo(da);
+          }
           if (a.hasNewChapters != b.hasNewChapters) {
             return a.hasNewChapters ? -1 : 1;
-          }
-          final da = a.effectiveLastUpdatedDate ?? '';
-          final db = b.effectiveLastUpdatedDate ?? '';
-          if (da != db) {
-            return db.compareTo(da);
           }
           return b.updatedAt.compareTo(a.updatedAt);
         case BookshelfSortOrder.addedAt:
@@ -184,8 +189,11 @@ class BookshelfProvider extends ChangeNotifier {
     final chapterDate = knownChapters != null
         ? ChapterClassifier.extractLatestDate(knownChapters)
         : null;
-    final resolvedDate =
-        chapterDate ?? manga.normalizedUpdatedDate ?? existing?.latestChapterDate;
+    final resolvedDate = ChapterClassifier.maxDate([
+      chapterDate,
+      manga.normalizedUpdatedDate,
+      existing?.latestChapterDate,
+    ]);
 
     final updated = ReadingProgress(
       manga: resolvedDate != null && manga.lastUpdatedAt == null
@@ -231,9 +239,11 @@ class BookshelfProvider extends ChangeNotifier {
     final remainingNewIds = (existing?.newChapterIds ?? const <String>[])
         .where((id) => id != chapter.id)
         .toList();
-    final resolvedDate = ChapterClassifier.normalizeDate(chapter.publishedAt) ??
-        manga.normalizedUpdatedDate ??
-        existing?.latestChapterDate;
+    final resolvedDate = ChapterClassifier.maxDate([
+      existing?.latestChapterDate,
+      manga.normalizedUpdatedDate,
+      chapter.publishedAt,
+    ]);
 
     final updated = ReadingProgress(
       manga: resolvedDate != null && manga.lastUpdatedAt == null
@@ -320,8 +330,11 @@ class BookshelfProvider extends ChangeNotifier {
 
     final primaryLatest = ChapterClassifier.pickLatestPrimaryChapter(chapters);
     final chapterDate = ChapterClassifier.extractLatestDate(chapters);
-    final resolvedDate =
-        manga.normalizedUpdatedDate ?? chapterDate ?? existing.latestChapterDate;
+    final resolvedDate = ChapterClassifier.maxDate([
+      manga.normalizedUpdatedDate,
+      chapterDate,
+      existing.latestChapterDate,
+    ]);
 
     var nextNewIds = List<String>.from(existing.newChapterIds);
     var hasNew = existing.hasNewChapters;
@@ -401,13 +414,23 @@ class BookshelfProvider extends ChangeNotifier {
 
             final primaryLatest =
                 ChapterClassifier.pickLatestPrimaryChapter(chapters);
-            final chapterDate = ChapterClassifier.extractLatestDate(chapters);
+            var chapterDate = ChapterClassifier.extractLatestDate(chapters);
+            if (chapterDate == null && entry.effectiveLastUpdatedDate == null) {
+              // Backfill missing update date from detail page for sources that only
+              // expose release dates on the detail page.
+              try {
+                final detail = await source.getMangaDetail(entry.manga.url);
+                chapterDate = detail.normalizedUpdatedDate;
+              } catch (_) {}
+            }
             final todayStr = ChapterClassifier.normalizeDate(
               DateTime.now().toIso8601String(),
             );
-            final resolvedDate = chapterDate ??
-                (hasNew ? todayStr : null) ??
-                entry.effectiveLastUpdatedDate;
+            final resolvedDate = ChapterClassifier.maxDate([
+              chapterDate,
+              hasNew ? todayStr : null,
+              entry.effectiveLastUpdatedDate,
+            ]);
 
             await _storage.saveProgress(
               entry.copyWith(

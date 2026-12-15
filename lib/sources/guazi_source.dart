@@ -324,13 +324,90 @@ class GuaziSource extends MangaSource {
     );
   }
 
-  /// Parses ordered chapters (ascending) from JSON-LD `ItemList` on `/comic.php?id={id}`,
-  /// falling back to HTML chapter links when JSON-LD is absent.
+  /// Parses the complete ordered chapter list (ascending) from `/comic.php?id={id}`.
+  /// Note: Guazi's JSON-LD `ItemList` caps at 50 items for SEO, whereas the full
+  /// HTML DOM (`data-mobile-chapter-list` / chapter `<a>` grid) holds every chapter.
   static List<Chapter> parseChapterListHtml(
     String html, {
     required String baseUrl,
   }) {
-    // 1. Primary: JSON-LD ItemList (already sorted ascending from ch 0/1 -> latest).
+    // 1. Primary: full mobile/desktop chapter grid (`data-mobile-chapter-list` or all HTML chapter links).
+    final mobileGridMatch = RegExp(
+      r'<div[^>]*data-mobile-chapter-list[^>]*>([\s\S]*?)</div>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    final htmlScope = mobileGridMatch?.group(1) ?? html;
+
+    final htmlChapters = _parseHtmlChapterLinks(htmlScope, baseUrl: baseUrl);
+    final allHtmlChapters = htmlChapters.isNotEmpty
+        ? htmlChapters
+        : _parseHtmlChapterLinks(html, baseUrl: baseUrl);
+
+    // 2. Fallback: JSON-LD ItemList (only used if HTML list is empty or smaller).
+    final ldChapters = _parseJsonLdChapters(html, baseUrl: baseUrl);
+
+    if (allHtmlChapters.length >= ldChapters.length &&
+        allHtmlChapters.isNotEmpty) {
+      return allHtmlChapters;
+    }
+    return ldChapters;
+  }
+
+  static List<Chapter> _parseHtmlChapterLinks(
+    String html, {
+    required String baseUrl,
+  }) {
+    final linkRegex = RegExp(
+      r'<a[^>]+href="([^"]*chapter\.php\?id=(\d+)[^"]*)"[^>]*>([\s\S]*?)</a>',
+      caseSensitive: false,
+    );
+    final rawDesc = <Chapter>[];
+    final seen = <String>{};
+    for (final m in linkRegex.allMatches(html)) {
+      final inner = m.group(3) ?? '';
+      final spanMatch =
+          RegExp(r'<span[^>]*>([\s\S]*?)</span>', caseSensitive: false)
+              .firstMatch(inner);
+      var label = spanMatch != null
+          ? _stripHtml(spanMatch.group(1)!)
+          : _stripHtml(inner.replaceAll(RegExp(r'<em[^>]*>[\s\S]*?</em>', caseSensitive: false), ''));
+      label = label.trim();
+      if (label.isEmpty ||
+          label.contains('开始阅读') ||
+          label.contains('開始閱讀') ||
+          label.contains('从第一章') ||
+          label.contains('從第一章')) {
+        continue;
+      }
+      final cid = m.group(2)!;
+      if (!seen.add(cid)) continue;
+      rawDesc.add(
+        Chapter(
+          id: 'guazi_ch_$cid',
+          title: label,
+          url: _resolveUrl(_decodeHtmlEntities(m.group(1)!), baseUrl),
+          index: rawDesc.length,
+        ),
+      );
+    }
+
+    // Guazi renders chapters newest -> oldest; reverse to ascending order.
+    final asc = rawDesc.reversed.toList();
+    return List<Chapter>.generate(
+      asc.length,
+      (i) => Chapter(
+        id: asc[i].id,
+        title: asc[i].title,
+        url: asc[i].url,
+        index: i,
+      ),
+    );
+  }
+
+  static List<Chapter> _parseJsonLdChapters(
+    String html, {
+    required String baseUrl,
+  }) {
     final ldRegex = RegExp(
       r'<script[^>]*type="application/ld\+json"[^>]*>([\s\S]*?)</script>',
       caseSensitive: false,
@@ -363,53 +440,10 @@ class GuaziSource extends MangaSource {
           if (chapters.isNotEmpty) return chapters;
         }
       } catch (_) {
-        // Ignore malformed JSON-LD block and try next / HTML fallback.
+        // Ignore malformed JSON-LD block.
       }
     }
-
-    // 2. Fallback: HTML `<a href="/chapter.php?id=..."><span>Title</span>...</a>`
-    final linkRegex = RegExp(
-      r'<a[^>]+href="([^"]*chapter\.php\?id=(\d+)[^"]*)"[^>]*>([\s\S]*?)</a>',
-      caseSensitive: false,
-    );
-    final rawDesc = <Chapter>[];
-    final seen = <String>{};
-    for (final m in linkRegex.allMatches(html)) {
-      final inner = m.group(3) ?? '';
-      final spanMatch = RegExp(r'<span[^>]*>([\s\S]*?)</span>', caseSensitive: false)
-          .firstMatch(inner);
-      final label = spanMatch != null
-          ? _stripHtml(spanMatch.group(1)!)
-          : _stripHtml(inner);
-      if (label.isEmpty ||
-          label.contains('开始阅读') ||
-          label.contains('開始閱讀') ||
-          label.contains('从第一章') ||
-          label.contains('從第一章')) {
-        continue;
-      }
-      final cid = m.group(2)!;
-      if (!seen.add(cid)) continue;
-      rawDesc.add(
-        Chapter(
-          id: 'guazi_ch_$cid',
-          title: label,
-          url: _resolveUrl(_decodeHtmlEntities(m.group(1)!), baseUrl),
-          index: rawDesc.length,
-        ),
-      );
-    }
-
-    final asc = rawDesc.reversed.toList();
-    return List<Chapter>.generate(
-      asc.length,
-      (i) => Chapter(
-        id: asc[i].id,
-        title: asc[i].title,
-        url: asc[i].url,
-        index: i,
-      ),
-    );
+    return const [];
   }
 
   static List<Map<String, dynamic>> _findChapterListElements(dynamic node) {

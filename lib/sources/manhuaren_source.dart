@@ -207,11 +207,13 @@ class ManhuarenSource extends MangaSource {
       final statusCode = item['Status'];
       final isFinished = statusCode == 1 || statusCode?.toString() == '1';
 
-      final updatedDate = ChapterClassifier.normalizeDate(
-        item['LastUpdateTime']?.toString() ??
-            item['UpdateTime']?.toString() ??
-            item['ShowLastPartTime']?.toString(),
-      );
+      final updatedDate = ChapterClassifier.maxDate([
+        item['LastUpdateTime']?.toString(),
+        item['ShelvesTime']?.toString(),
+        item['LastPartTime']?.toString(),
+        item['UpdateTime']?.toString(),
+        item['ShowLastPartTime']?.toString(),
+      ]);
 
       results.add(
         Manga(
@@ -269,11 +271,12 @@ class ManhuarenSource extends MangaSource {
       final statusStr = item['Status']?.toString() ?? '';
       final isFinished = statusStr.contains('完');
 
-      final updatedDate = ChapterClassifier.normalizeDate(
-        item['LastUpdateTime']?.toString() ??
-            item['UpdateTime']?.toString() ??
-            item['LastUpdateInfo']?.toString(),
-      );
+      final updatedDate = ChapterClassifier.maxDate([
+        item['LastPartTime']?.toString(),
+        item['LastUpdateTime']?.toString(),
+        item['UpdateTime']?.toString(),
+        item['LastUpdateInfo']?.toString(),
+      ]);
 
       results.add(
         Manga(
@@ -323,6 +326,14 @@ class ManhuarenSource extends MangaSource {
     final chapters = <Chapter>[];
     final seenIds = <String>{};
 
+    // Extract the comic's latest update date from the detail header (`detail-list-title-3`),
+    // e.g. `13分钟前`, `12月03号`, or `2023-02-10`, so Bookshelf refresh always gets it.
+    final detailLatestDate = ChapterClassifier.normalizeDate(
+      RegExp(r'''class=["']detail-list-title-3["'][^>]*>([^<]+)<''')
+          .firstMatch(html)
+          ?.group(1),
+    );
+
     final ulPattern = RegExp(
       r'''<ul[^>]*id=["'](detail-list-select-\d+)["'][^>]*>([\s\S]*?)</ul>''',
     );
@@ -344,7 +355,9 @@ class ManhuarenSource extends MangaSource {
       ).allMatches(ulBody).toList();
 
       // Reverse descending list -> ascending order (oldest -> newest).
-      for (final match in anchorMatches.reversed) {
+      final reversedAnchors = anchorMatches.reversed.toList();
+      for (var i = 0; i < reversedAnchors.length; i++) {
+        final match = reversedAnchors[i];
         final attrs = match.group(1) ?? '';
         final chapterId = match.group(2)!;
         final innerText = _stripHtml(match.group(3) ?? '').trim();
@@ -372,6 +385,9 @@ class ManhuarenSource extends MangaSource {
           displayTitle = '第${chapters.length + 1}話';
         }
 
+        final isNewestChapter =
+            (isPrimaryGroup || ulIndex == 0) && i == reversedAnchors.length - 1;
+
         chapters.add(
           Chapter(
             id: chapterId,
@@ -379,6 +395,7 @@ class ManhuarenSource extends MangaSource {
             url: '$normalizedBase/m$chapterId/',
             index: chapters.length,
             group: isPrimaryGroup ? null : groupLabel,
+            publishedAt: isNewestChapter ? detailLatestDate : null,
           ),
         );
       }

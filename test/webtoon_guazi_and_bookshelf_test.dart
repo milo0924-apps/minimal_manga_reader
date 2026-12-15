@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minimal_manga_reader/app.dart';
+import 'package:minimal_manga_reader/core/chapters/chapter_classifier.dart';
+import 'package:minimal_manga_reader/models/chapter.dart';
 import 'package:minimal_manga_reader/models/manga.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
 import 'package:minimal_manga_reader/models/reading_progress.dart';
+import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
 import 'package:minimal_manga_reader/sources/guazi_source.dart';
 import 'package:minimal_manga_reader/sources/line_webtoon_source.dart';
+import 'package:minimal_manga_reader/sources/manhuaren_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 
 void main() {
@@ -179,6 +183,29 @@ void main() {
       expect(pages[0].imageUrl, 'https://img.guazicdn.com/th/comics/chapters/1/2_1.webp');
       expect(pages[1].imageUrl, 'https://img.guazicdn.com/th/comics/chapters/1/2_2.webp');
     });
+
+    test('prefers full HTML data-mobile-chapter-list over 50-item JSON-LD cap', () {
+      const htmlWithFullList = '''
+      <div class="mobile-chapter-grid is-collapsed" data-mobile-chapter-list>
+        <a class="new" href="/chapter.php?id=203">第155话</a>
+        <a class="new" href="/chapter.php?id=202">第154话</a>
+        <a href="/chapter.php?id=201">第1话</a>
+      </div>
+      <script type="application/ld+json">
+      {"@type":"ItemList","itemListElement":[
+        {"@type":"ListItem","position":1,"url":"https://www.guazimanhua.com/chapter.php?id=201","name":"第1话"}
+      ]}
+      </script>
+      ''';
+      final chapters = GuaziSource.parseChapterListHtml(
+        htmlWithFullList,
+        baseUrl: 'https://www.guazimanhua.com',
+      );
+      expect(chapters.length, 3);
+      expect(chapters[0].title, '第1话');
+      expect(chapters[2].title, '第155话');
+      expect(chapters[2].id, 'guazi_ch_203');
+    });
   });
 
   group('SourceRegistry & Bookshelf source classification in Light Novel and Dark Manga modes', () {
@@ -294,6 +321,153 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('紳士漫畫測試本'), findsOneWidget);
       expect(find.text('nhentai測試本'), findsNothing);
+    });
+  });
+
+  group('Manhuaren date extraction & Bookshelf latestUpdate sorting accuracy', () {
+    test('normalizes Manhuaren Chinese relative dates and year-less 12月03号 dates', () {
+      final ref = DateTime(2026, 12, 15, 18, 0);
+      expect(
+        ChapterClassifier.normalizeDate('13分钟前更新', now: ref),
+        '2026-12-15',
+      );
+      expect(
+        ChapterClassifier.normalizeDate('今天 15:11发布', now: ref),
+        '2026-12-15',
+      );
+      expect(
+        ChapterClassifier.normalizeDate('昨天 20:00', now: ref),
+        '2026-12-14',
+      );
+      expect(
+        ChapterClassifier.normalizeDate('3天前', now: ref),
+        '2026-12-12',
+      );
+      expect(
+        ChapterClassifier.normalizeDate('12月03号 ', now: ref),
+        '2026-12-03',
+      );
+      // Year roll-over: in January, `12月28号` resolves to previous year.
+      expect(
+        ChapterClassifier.normalizeDate('12月28号', now: DateTime(2027, 1, 5)),
+        '2026-12-28',
+      );
+    });
+
+    test('extracts LastPartTime in Manhuaren search JSON and detail-list-title-3 on chapters', () {
+      final searchItems = ManhuarenSource.parseSearchJson(
+        [
+          {
+            'Url': '/manhua-yiquanchaoren/',
+            'Title': '一拳超人',
+            'BigPic': 'https://img.example.com/opm.jpg',
+            'LastPartTime': '2026-12-03',
+            'LastPartShowName': '重制版290',
+            'Status': '连载中',
+          },
+        ],
+        baseUrl: 'https://www.manhuaren.com',
+      );
+      expect(searchItems.length, 1);
+      expect(searchItems.first.lastUpdatedAt, '2026-12-03');
+
+      const detailHtml = '''
+      <span class="detail-list-title-3">2026-12-04</span>
+      <ul id="detail-list-select-1">
+        <li><a href="/m200/">第2話</a></li>
+        <li><a href="/m100/">第1話</a></li>
+      </ul>
+      ''';
+      final chapters = ManhuarenSource.parseChaptersFromHtml(
+        html: detailHtml,
+        baseUrl: 'https://www.manhuaren.com',
+      );
+      expect(chapters.length, 2);
+      expect(chapters.last.publishedAt, '2026-12-04');
+      expect(ChapterClassifier.extractLatestDate(chapters), '2026-12-04');
+    });
+
+    test('Bookshelf latestUpdate sorts strictly by newest date and reading old chapter never overwrites latestChapterDate', () async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      final newest = ReadingProgress(
+        manga: const Manga(
+          id: 'a',
+          sourceId: 'manhuaren',
+          title: '最新漫畫',
+          url: 'https://www.manhuaren.com/a/',
+          coverUrl: '',
+          lastUpdatedAt: '2026-12-15',
+        ),
+        isFavorite: true,
+        latestChapterDate: '2026-12-15',
+        hasNewChapters: false,
+        updatedAt: DateTime(2026, 12, 10),
+      );
+      final olderWithNewFlag = ReadingProgress(
+        manga: const Manga(
+          id: 'b',
+          sourceId: 'mangacopy',
+          title: '較舊但有NEW標籤',
+          url: 'https://www.mangacopy.com/b/',
+          coverUrl: '',
+          lastUpdatedAt: '2026-12-01',
+        ),
+        isFavorite: true,
+        latestChapterDate: '2026-12-01',
+        hasNewChapters: true,
+        updatedAt: DateTime(2026, 12, 15),
+      );
+      final noDate = ReadingProgress(
+        manga: const Manga(
+          id: 'c',
+          sourceId: 'mangacopy',
+          title: '無日期漫畫',
+          url: 'https://www.mangacopy.com/c/',
+          coverUrl: '',
+        ),
+        isFavorite: true,
+        hasNewChapters: false,
+        updatedAt: DateTime(2026, 12, 15, 23, 59),
+      );
+
+      await storage.saveProgress(noDate);
+      await storage.saveProgress(olderWithNewFlag);
+      await storage.saveProgress(newest);
+
+      // Reload provider from storage
+      final reloaded = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final sorted = reloaded.sortedFavorites(
+        sortOrder: BookshelfSortOrder.latestUpdate,
+        contentMode: AppContentMode.manga,
+      );
+      expect(sorted.map((e) => e.manga.id).toList(), ['a', 'b', 'c']);
+
+      // Reading an old chapter (published 2021-01-01) must NOT downgrade latestChapterDate!
+      await reloaded.updateReadingProgress(
+        manga: newest.manga,
+        chapter: const Chapter(
+          id: 'ch1',
+          title: '第1話',
+          url: 'https://www.manhuaren.com/m1/',
+          index: 0,
+          publishedAt: '2021-01-01',
+        ),
+        pageIndex: 0,
+        totalPages: 10,
+      );
+      expect(
+        reloaded.getProgress(newest.manga)!.effectiveLastUpdatedDate,
+        '2026-12-15',
+      );
     });
   });
 }

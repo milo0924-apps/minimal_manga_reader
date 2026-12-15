@@ -84,12 +84,23 @@ class ChapterClassifier {
   }
 
   /// Normalizes common date strings (ISO 8601, `YYYY/MM/DD`, `YYYY-MM-DD HH:mm`,
-  /// `2026年12月15日`) into `YYYY-MM-DD`, or returns null if unrecognized.
-  static String? normalizeDate(String? raw) {
+  /// `2026年12月15日`, year-less `12月03号`/`12月03日`, and Chinese relative dates
+  /// like `13分钟前更新`/`今天 15:11`/`昨天`/`前天`/`2天前`) into `YYYY-MM-DD`,
+  /// or returns null if unrecognized.
+  static String? normalizeDate(String? raw, {DateTime? now}) {
     if (raw == null) return null;
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
 
+    String fmt(DateTime dt) =>
+        '${dt.year.toString().padLeft(4, '0')}-'
+        '${dt.month.toString().padLeft(2, '0')}-'
+        '${dt.day.toString().padLeft(2, '0')}';
+
+    final ref = now ?? DateTime.now();
+    final today = DateTime(ref.year, ref.month, ref.day);
+
+    // 1. Explicit YYYY-MM-DD / YYYY年MM月DD日 / YYYY/MM/DD / YYYY.MM.DD
     final ymd = RegExp(
       r'(20\d{2})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})',
     ).firstMatch(trimmed);
@@ -97,21 +108,79 @@ class ChapterClassifier {
       final y = int.tryParse(ymd.group(1)!);
       final m = int.tryParse(ymd.group(2)!);
       final d = int.tryParse(ymd.group(3)!);
-      if (y != null && m != null && d != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      if (y != null &&
+          m != null &&
+          d != null &&
+          m >= 1 &&
+          m <= 12 &&
+          d >= 1 &&
+          d <= 31) {
         return '${y.toString().padLeft(4, '0')}-'
             '${m.toString().padLeft(2, '0')}-'
             '${d.toString().padLeft(2, '0')}';
       }
     }
 
+    // 2. Chinese relative dates (common on Manhuaren, e.g. `13分钟前更新`, `今天 15:11`, `昨天`, `2天前`).
+    if (RegExp(r'刚刚|剛剛|今天|今日|\d+\s*(?:秒|分钟|分鐘|小时|小時)前')
+        .hasMatch(trimmed)) {
+      return fmt(today);
+    }
+    if (trimmed.contains('昨天') || trimmed.contains('昨日')) {
+      return fmt(today.subtract(const Duration(days: 1)));
+    }
+    if (trimmed.contains('前天')) {
+      return fmt(today.subtract(const Duration(days: 2)));
+    }
+    final daysAgo = RegExp(r'(\d+)\s*天前').firstMatch(trimmed);
+    if (daysAgo != null) {
+      final n = int.tryParse(daysAgo.group(1)!) ?? 0;
+      return fmt(today.subtract(Duration(days: n)));
+    }
+    final weeksAgo = RegExp(r'(\d+)\s*(?:周|週|星期)前').firstMatch(trimmed);
+    if (weeksAgo != null) {
+      final n = int.tryParse(weeksAgo.group(1)!) ?? 0;
+      return fmt(today.subtract(Duration(days: n * 7)));
+    }
+
+    // 3. Year-less Month/Day (e.g. Manhuaren `12月03号`, `12月04日`, or `12-03`).
+    final md = RegExp(r'(\d{1,2})\s*月\s*(\d{1,2})\s*[日号號]').firstMatch(trimmed) ??
+        RegExp(r'^(\d{1,2})[-/](\d{1,2})$').firstMatch(trimmed);
+    if (md != null) {
+      final m = int.tryParse(md.group(1)!);
+      final d = int.tryParse(md.group(2)!);
+      if (m != null && d != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        var year = today.year;
+        final candidate = DateTime(year, m, d);
+        // If month/day is more than 2 days ahead of today (e.g. Jan seeing Dec 28), use previous year.
+        if (candidate.difference(today).inDays > 2) {
+          year -= 1;
+        }
+        return '${year.toString().padLeft(4, '0')}-'
+            '${m.toString().padLeft(2, '0')}-'
+            '${d.toString().padLeft(2, '0')}';
+      }
+    }
+
+    // 4. Generic ISO-8601 fallback.
     final parsed = DateTime.tryParse(trimmed);
     if (parsed != null) {
-      final local = parsed.toLocal();
-      return '${local.year.toString().padLeft(4, '0')}-'
-          '${local.month.toString().padLeft(2, '0')}-'
-          '${local.day.toString().padLeft(2, '0')}';
+      return fmt(parsed.toLocal());
     }
     return null;
+  }
+
+  /// Returns the newest normalized `YYYY-MM-DD` date among [candidates], or null if none valid.
+  static String? maxDate(Iterable<String?> candidates, {DateTime? now}) {
+    String? best;
+    for (final raw in candidates) {
+      final normalized = normalizeDate(raw, now: now);
+      if (normalized != null &&
+          (best == null || normalized.compareTo(best) > 0)) {
+        best = normalized;
+      }
+    }
+    return best;
   }
 
   /// Formats a normalized `YYYY-MM-DD` date compactly (`MM-DD` for current year,
