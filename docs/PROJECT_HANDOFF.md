@@ -105,6 +105,7 @@ flutter test
 - `python tools/verify_copynovel.py`
 - `python tools/verify_bilinovel_esj.py`
 - `python tools/verify_dark_manga.py`
+- `python tools/verify_webtoon_guazi.py`
 
 ### 編譯 Android APK 與永久固定簽章
 - **固定 Release 簽章（避免每次更新顯示「未安裝應用程式」）**：`android/app/build.gradle.kts` 已支援讀取 `ANDROID_KEYSTORE_PATH`／`ANDROID_KEYSTORE_PASSWORD`／`ANDROID_KEY_ALIAS`／`ANDROID_KEY_PASSWORD` 環境變數（供 GitHub Actions）或本機被 `.gitignore` 排除的 `android/key.properties`。只要在 GitHub Repository Secrets 設定一次 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，之後每次雲端與本機編譯的 APK 皆為相同簽章，可直接覆蓋更新無須解除安裝。

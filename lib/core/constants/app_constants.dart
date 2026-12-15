@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.2.1';
-  static const int appBuildNumber = 5;
+  static const String appVersion = '1.3.0';
+  static const int appBuildNumber = 6;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
@@ -16,6 +16,8 @@ class AppConstants {
   static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
   static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
   static const String defaultManhuarenBaseUrl = 'https://www.manhuaren.com';
+  static const String defaultLineWebtoonBaseUrl = 'https://www.webtoons.com';
+  static const String defaultGuaziBaseUrl = 'https://www.guazimanhua.com';
   static const String defaultBilinovelBaseUrl = 'https://www.bilinovel.com';
   static const String defaultEsjZoneBaseUrl = 'https://www.esjzone.cc';
   static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
@@ -37,6 +39,8 @@ class AppConstants {
     'mangadex': defaultMangaDexBaseUrl,
     'manhuagui': defaultManhuaguiBaseUrl,
     'manhuaren': defaultManhuarenBaseUrl,
+    'linewebtoon': defaultLineWebtoonBaseUrl,
+    'guazi': defaultGuaziBaseUrl,
     'mock': defaultMangaCopyBaseUrl,
     'bilinovel': defaultBilinovelBaseUrl,
     'esjzone': defaultEsjZoneBaseUrl,

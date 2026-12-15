@@ -3,6 +3,8 @@ import '../models/reader_settings.dart';
 import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
 import 'esjzone_source.dart';
+import 'guazi_source.dart';
+import 'line_webtoon_source.dart';
 import 'manga_source.dart';
 import 'mangacopy_source.dart';
 import 'mangadex_source.dart';
@@ -46,6 +48,12 @@ class SourceRegistry {
       ),
       'manhuaren': ManhuarenSource(
         baseUrl: mergedUrls['manhuaren'] ?? AppConstants.defaultManhuarenBaseUrl,
+      ),
+      'linewebtoon': LineWebtoonSource(
+        baseUrl: mergedUrls['linewebtoon'] ?? AppConstants.defaultLineWebtoonBaseUrl,
+      ),
+      'guazi': GuaziSource(
+        baseUrl: mergedUrls['guazi'] ?? AppConstants.defaultGuaziBaseUrl,
       ),
       'mock': MockMangaSource(
         baseUrl: mergedUrls['mock'] ?? AppConstants.defaultSourceBaseUrl,
@@ -173,6 +181,10 @@ class SourceRegistry {
         return '漫畫櫃';
       case 'manhuaren':
         return '漫畫人';
+      case 'linewebtoon':
+        return 'WEBTOON';
+      case 'guazi':
+        return '瓜子漫畫';
       case 'mock':
         return '測試';
       case 'bilinovel':

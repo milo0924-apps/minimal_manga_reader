@@ -88,10 +88,36 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
       contentMode: contentMode,
     );
 
-    final availableSourceIds = allFavorites
-        .map((e) => e.manga.sourceId)
-        .toSet()
-        .toList();
+    final sourceCounts = <String, int>{};
+    for (final entry in allFavorites) {
+      sourceCounts[entry.manga.sourceId] =
+          (sourceCounts[entry.manga.sourceId] ?? 0) + 1;
+    }
+
+    final modeSourceIds =
+        settingsProvider.sourcesForCurrentMode.map((s) => s.id).toList();
+    final List<String> chipSourceIds;
+    if (contentMode == AppContentMode.novel ||
+        contentMode == AppContentMode.darkManga) {
+      // Always display every source in Light Novel & Dark Manga bookshelves
+      // (plus any extra favorited sourceId) so source classification is always 1 tap away.
+      chipSourceIds = [
+        ...modeSourceIds,
+        for (final sid in sourceCounts.keys)
+          if (!modeSourceIds.contains(sid)) sid,
+      ];
+    } else {
+      // In Manga mode, show sources that currently have favorites in user's preferred order.
+      chipSourceIds = [
+        for (final sid in modeSourceIds)
+          if ((sourceCounts[sid] ?? 0) > 0) sid,
+        for (final sid in sourceCounts.keys)
+          if (!modeSourceIds.contains(sid)) sid,
+      ];
+    }
+    final showSourceFilterBar = contentMode == AppContentMode.novel ||
+        contentMode == AppContentMode.darkManga ||
+        allFavorites.isNotEmpty;
     final updatedCount = allFavorites.where((e) => e.hasNewChapters).length;
 
     final appBarTitle = switch (contentMode) {
@@ -222,9 +248,9 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
               ],
             ),
           ),
-          if (allFavorites.isNotEmpty &&
-              (availableSourceIds.length > 1 || updatedCount > 0))
+          if (showSourceFilterBar)
             SizedBox(
+              key: const ValueKey('bookshelf_source_filter_bar'),
               height: 42,
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -251,10 +277,15 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                       }),
                     ),
                   ],
-                  for (final sid in availableSourceIds) ...[
+                  for (final sid in chipSourceIds) ...[
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text(registry.shortLabelFor(sid)),
+                      key: ValueKey('bookshelf_source_chip_$sid'),
+                      label: Text(
+                        (sourceCounts[sid] ?? 0) > 0
+                            ? '${registry.shortLabelFor(sid)} (${sourceCounts[sid]})'
+                            : registry.shortLabelFor(sid),
+                      ),
                       selected: _sourceFilter == sid && !_onlyUpdated,
                       visualDensity: VisualDensity.compact,
                       onSelected: (sel) => setState(() {

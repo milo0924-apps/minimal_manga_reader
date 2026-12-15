@@ -461,7 +461,14 @@ void main() {
       );
 
       // Reorder manga sources and verify persistence across reload
-      final reordered = ['manhuagui', 'mangadex', 'mangacopy', 'manhuaren'];
+      final reordered = [
+        'manhuagui',
+        'mangadex',
+        'mangacopy',
+        'manhuaren',
+        'linewebtoon',
+        'guazi',
+      ];
       await settings.setSourceOrderForCurrentMode(reordered);
       expect(
         settings.sourcesForCurrentMode.map((s) => s.id).toList(),
