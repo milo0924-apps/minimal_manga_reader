@@ -6,6 +6,9 @@ enum AppContentMode {
 
   /// 輕小說模式
   novel,
+
+  /// 暗黑漫模式（同人誌／成人漫畫）
+  darkManga,
 }
 
 enum NovelReaderTheme {
@@ -93,6 +96,9 @@ class ReaderSettings {
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
     this.activeNovelSourceId = 'bilinovel',
+    this.activeDarkMangaSourceId = 'nhentai',
+    this.sourceOrderByMode = const {},
+    this.showMockSources = false,
     this.novelFontSize = 18.0,
     this.novelLineHeight = 1.75,
     this.novelReaderTheme = NovelReaderTheme.dark,
@@ -143,6 +149,15 @@ class ReaderSettings {
   /// Currently selected Novel source id for Light Novel Search / browsing.
   final String activeNovelSourceId;
 
+  /// Currently selected Dark Manga source id for Dark Manga Search / browsing.
+  final String activeDarkMangaSourceId;
+
+  /// User-customized source display order per content mode (`manga`, `novel`, `darkManga`).
+  final Map<String, List<String>> sourceOrderByMode;
+
+  /// Whether offline test/mock sources are shown in Search & Settings (hidden by default).
+  final bool showMockSources;
+
   /// Font size (sp) inside NovelReaderScreen (14.0..28.0).
   final double novelFontSize;
 
@@ -167,10 +182,22 @@ class ReaderSettings {
   final String ignoredUpdateVersion;
 
   bool get isNovelMode => contentMode == AppContentMode.novel;
+  bool get isDarkMangaMode => contentMode == AppContentMode.darkManga;
 
   /// Returns the active source id corresponding to the current [contentMode].
-  String get currentModeSourceId =>
-      isNovelMode ? activeNovelSourceId : activeSourceId;
+  String get currentModeSourceId {
+    switch (contentMode) {
+      case AppContentMode.manga:
+        return activeSourceId;
+      case AppContentMode.novel:
+        return activeNovelSourceId;
+      case AppContentMode.darkManga:
+        return activeDarkMangaSourceId;
+    }
+  }
+
+  List<String> sourceOrderFor(AppContentMode mode) =>
+      sourceOrderByMode[mode.name] ?? const [];
 
   /// Returns the configured Base URL for [sourceId], falling back to defaults.
   String baseUrlFor(String sourceId) {
@@ -200,6 +227,9 @@ class ReaderSettings {
     Map<String, String>? sourceBaseUrls,
     String? activeSourceId,
     String? activeNovelSourceId,
+    String? activeDarkMangaSourceId,
+    Map<String, List<String>>? sourceOrderByMode,
+    bool? showMockSources,
     double? novelFontSize,
     double? novelLineHeight,
     NovelReaderTheme? novelReaderTheme,
@@ -226,6 +256,10 @@ class ReaderSettings {
       sourceBaseUrls: sourceBaseUrls ?? this.sourceBaseUrls,
       activeSourceId: activeSourceId ?? this.activeSourceId,
       activeNovelSourceId: activeNovelSourceId ?? this.activeNovelSourceId,
+      activeDarkMangaSourceId:
+          activeDarkMangaSourceId ?? this.activeDarkMangaSourceId,
+      sourceOrderByMode: sourceOrderByMode ?? this.sourceOrderByMode,
+      showMockSources: showMockSources ?? this.showMockSources,
       novelFontSize: novelFontSize ?? this.novelFontSize,
       novelLineHeight: novelLineHeight ?? this.novelLineHeight,
       novelReaderTheme: novelReaderTheme ?? this.novelReaderTheme,
@@ -261,11 +295,15 @@ class ReaderSettings {
         'sourceBaseUrls': sourceBaseUrls,
         'activeSourceId': activeSourceId,
         'activeNovelSourceId': activeNovelSourceId,
+        'activeDarkMangaSourceId': activeDarkMangaSourceId,
+        'sourceOrderByMode': sourceOrderByMode,
+        'showMockSources': showMockSources,
         'novelFontSize': novelFontSize,
         'novelLineHeight': novelLineHeight,
         'novelReaderTheme': novelReaderTheme.name,
         'themePreference': themePreference.name,
         'githubRepo': githubRepo,
+        'githubRepoSchemaVersion': 2,
         'githubToken': githubToken,
         'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
         'ignoredUpdateVersion': ignoredUpdateVersion,
@@ -282,6 +320,19 @@ class ReaderSettings {
     final activeId = json['activeSourceId'] as String? ?? 'mangacopy';
     final activeNovelId =
         json['activeNovelSourceId'] as String? ?? 'bilinovel';
+    final activeDarkMangaId =
+        json['activeDarkMangaSourceId'] as String? ?? 'nhentai';
+
+    final parsedOrder = <String, List<String>>{};
+    final rawOrder = json['sourceOrderByMode'];
+    if (rawOrder is Map) {
+      rawOrder.forEach((k, v) {
+        if (v is List) {
+          parsedOrder[k.toString()] =
+              v.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+        }
+      });
+    }
 
     final mergedUrls = Map<String, String>.from(
       AppConstants.defaultSourceBaseUrls,
@@ -341,6 +392,9 @@ class ReaderSettings {
       sourceBaseUrls: mergedUrls,
       activeSourceId: activeId,
       activeNovelSourceId: activeNovelId,
+      activeDarkMangaSourceId: activeDarkMangaId,
+      sourceOrderByMode: parsedOrder,
+      showMockSources: json['showMockSources'] as bool? ?? false,
       novelFontSize: ((json['novelFontSize'] as num?)?.toDouble() ?? 18.0)
           .clamp(14.0, 28.0),
       novelLineHeight: ((json['novelLineHeight'] as num?)?.toDouble() ?? 1.75)
@@ -353,9 +407,16 @@ class ReaderSettings {
         (t) => t.name == json['themePreference'],
         orElse: () => AppThemePreference.dark,
       ),
-      githubRepo: (json['githubRepo'] as String?)?.trim().isNotEmpty == true
-          ? (json['githubRepo'] as String).trim()
-          : AppConstants.defaultGitHubRepo,
+      githubRepo: () {
+        final schemaVer = (json['githubRepoSchemaVersion'] as num?)?.toInt() ?? 1;
+        final raw = (json['githubRepo'] as String?)?.trim() ?? '';
+        // One-time migration from v1 schema to updated default repo slug without
+        // hardcoding legacy usernames; preserves any subsequent user edits (schema >= 2).
+        if (schemaVer < 2 || raw.isEmpty) {
+          return AppConstants.defaultGitHubRepo;
+        }
+        return raw;
+      }(),
       githubToken: json['githubToken'] as String? ?? '',
       autoCheckUpdateOnStartup:
           json['autoCheckUpdateOnStartup'] as bool? ?? true,

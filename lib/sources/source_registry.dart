@@ -10,15 +10,18 @@ import 'manhuagui_source.dart';
 import 'manhuaren_source.dart';
 import 'mock_manga_source.dart';
 import 'mock_novel_source.dart';
+import 'nhentai_source.dart';
+import 'wnacg_source.dart';
 
-/// Central registry for available [MangaSource] adapters (both Manga and Light Novel).
-/// Supports independent Base URLs per sourceId and automatic routing by sourceId.
+/// Central registry for available [MangaSource] adapters (Manga, Light Novel, and Dark Manga).
+/// Supports independent Base URLs per sourceId, custom user ordering, and automatic routing.
 class SourceRegistry {
   SourceRegistry({
     Map<String, String>? initialBaseUrls,
     String? initialBaseUrl,
     String initialSourceId = 'mangacopy',
     String initialNovelSourceId = 'bilinovel',
+    String initialDarkMangaSourceId = 'nhentai',
     AppContentMode initialContentMode = AppContentMode.manga,
   }) {
     final mergedUrls = Map<String, String>.from(
@@ -59,40 +62,77 @@ class SourceRegistry {
       'mock_novel': MockNovelSource(
         baseUrl: mergedUrls['mock_novel'] ?? AppConstants.defaultCopyNovelBaseUrl,
       ),
+      'nhentai': NhentaiSource(
+        baseUrl: mergedUrls['nhentai'] ?? AppConstants.defaultNhentaiBaseUrl,
+      ),
+      'wnacg': WnacgSource(
+        baseUrl: mergedUrls['wnacg'] ?? AppConstants.defaultWnacgBaseUrl,
+      ),
     };
 
     _contentMode = initialContentMode;
-    _activeMangaSourceId =
-        _sources.containsKey(initialSourceId) && !(_sources[initialSourceId]!.isNovelSource)
-            ? initialSourceId
-            : 'mangacopy';
-    _activeNovelSourceId =
-        _sources.containsKey(initialNovelSourceId) && _sources[initialNovelSourceId]!.isNovelSource
-            ? initialNovelSourceId
-            : 'bilinovel';
-    _activeSourceId = _contentMode == AppContentMode.novel
-        ? _activeNovelSourceId
-        : _activeMangaSourceId;
+    _activeMangaSourceId = _sources.containsKey(initialSourceId) &&
+            _sources[initialSourceId]!.contentMode == AppContentMode.manga
+        ? initialSourceId
+        : 'mangacopy';
+    _activeNovelSourceId = _sources.containsKey(initialNovelSourceId) &&
+            _sources[initialNovelSourceId]!.contentMode == AppContentMode.novel
+        ? initialNovelSourceId
+        : 'bilinovel';
+    _activeDarkMangaSourceId = _sources.containsKey(initialDarkMangaSourceId) &&
+            _sources[initialDarkMangaSourceId]!.contentMode ==
+                AppContentMode.darkManga
+        ? initialDarkMangaSourceId
+        : 'nhentai';
+    _activeSourceId = _activeIdForMode(_contentMode);
   }
 
   late final Map<String, MangaSource> _sources;
   late AppContentMode _contentMode;
   late String _activeMangaSourceId;
   late String _activeNovelSourceId;
+  late String _activeDarkMangaSourceId;
   late String _activeSourceId;
 
   AppContentMode get contentMode => _contentMode;
 
   List<MangaSource> get allSources => _sources.values.toList(growable: false);
 
-  List<MangaSource> get mangaSources =>
-      _sources.values.where((s) => !s.isNovelSource).toList(growable: false);
+  List<MangaSource> get mangaSources => _sources.values
+      .where((s) => s.contentMode == AppContentMode.manga)
+      .toList(growable: false);
 
-  List<MangaSource> get novelSources =>
-      _sources.values.where((s) => s.isNovelSource).toList(growable: false);
+  List<MangaSource> get novelSources => _sources.values
+      .where((s) => s.contentMode == AppContentMode.novel)
+      .toList(growable: false);
 
-  List<MangaSource> sourcesForMode(AppContentMode mode) =>
-      mode == AppContentMode.novel ? novelSources : mangaSources;
+  List<MangaSource> get darkMangaSources => _sources.values
+      .where((s) => s.contentMode == AppContentMode.darkManga)
+      .toList(growable: false);
+
+  /// Returns sources belonging to [mode], optionally filtering out mock sources
+  /// and applying a user-defined [customOrder] list of source IDs.
+  List<MangaSource> sourcesForMode(
+    AppContentMode mode, {
+    bool includeMock = true,
+    List<String> customOrder = const [],
+  }) {
+    final base = _sources.values.where(
+      (s) => s.contentMode == mode && (includeMock || !s.isMockSource),
+    );
+    if (customOrder.isEmpty) {
+      return base.toList(growable: false);
+    }
+
+    final byId = {for (final s in base) s.id: s};
+    final ordered = <MangaSource>[];
+    for (final id in customOrder) {
+      final found = byId.remove(id);
+      if (found != null) ordered.add(found);
+    }
+    ordered.addAll(byId.values);
+    return List.unmodifiable(ordered);
+  }
 
   MangaSource get activeSource =>
       _sources[_activeSourceId] ?? _sources.values.first;
@@ -100,6 +140,18 @@ class SourceRegistry {
   String get activeSourceId => activeSource.id;
   String get activeMangaSourceId => _activeMangaSourceId;
   String get activeNovelSourceId => _activeNovelSourceId;
+  String get activeDarkMangaSourceId => _activeDarkMangaSourceId;
+
+  String _activeIdForMode(AppContentMode mode) {
+    switch (mode) {
+      case AppContentMode.manga:
+        return _activeMangaSourceId;
+      case AppContentMode.novel:
+        return _activeNovelSourceId;
+      case AppContentMode.darkManga:
+        return _activeDarkMangaSourceId;
+    }
+  }
 
   void register(MangaSource source) {
     _sources[source.id] = source;
@@ -131,6 +183,10 @@ class SourceRegistry {
         return '拷貝輕小說';
       case 'mock_novel':
         return '測試輕小說';
+      case 'nhentai':
+        return 'nhentai';
+      case 'wnacg':
+        return '紳士漫畫';
       default:
         return _sources[sourceId]?.name ?? sourceId;
     }
@@ -143,24 +199,25 @@ class SourceRegistry {
 
   void setContentMode(AppContentMode mode) {
     _contentMode = mode;
-    _activeSourceId = mode == AppContentMode.novel
-        ? _activeNovelSourceId
-        : _activeMangaSourceId;
+    _activeSourceId = _activeIdForMode(mode);
   }
 
   void setActiveSource(String id) {
     final target = _sources[id];
     if (target == null) return;
-    if (target.isNovelSource) {
-      _activeNovelSourceId = id;
-      if (_contentMode == AppContentMode.novel) {
-        _activeSourceId = id;
-      }
-    } else {
-      _activeMangaSourceId = id;
-      if (_contentMode == AppContentMode.manga) {
-        _activeSourceId = id;
-      }
+    switch (target.contentMode) {
+      case AppContentMode.manga:
+        _activeMangaSourceId = id;
+        break;
+      case AppContentMode.novel:
+        _activeNovelSourceId = id;
+        break;
+      case AppContentMode.darkManga:
+        _activeDarkMangaSourceId = id;
+        break;
+    }
+    if (_contentMode == target.contentMode) {
+      _activeSourceId = id;
     }
   }
 

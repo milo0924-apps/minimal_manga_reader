@@ -1,4 +1,5 @@
 import '../core/chapters/chapter_classifier.dart';
+import 'reader_settings.dart';
 
 class Manga {
   const Manga({
@@ -14,7 +15,8 @@ class Manga {
     this.latestChapterTitle,
     this.lastUpdatedAt,
     this.isNovel = false,
-  });
+    AppContentMode? contentMode,
+  }) : _explicitContentMode = contentMode;
 
   final String id;
   final String sourceId;
@@ -31,8 +33,14 @@ class Manga {
   final String? lastUpdatedAt;
 
   final bool isNovel;
+  final AppContentMode? _explicitContentMode;
 
-  bool get isManga => !isNovel;
+  AppContentMode get contentMode =>
+      _explicitContentMode ??
+      (isNovel ? AppContentMode.novel : AppContentMode.manga);
+
+  bool get isManga => contentMode == AppContentMode.manga;
+  bool get isDarkManga => contentMode == AppContentMode.darkManga;
 
   String? get normalizedUpdatedDate =>
       ChapterClassifier.normalizeDate(lastUpdatedAt);
@@ -56,7 +64,12 @@ class Manga {
     String? latestChapterTitle,
     String? lastUpdatedAt,
     bool? isNovel,
+    AppContentMode? contentMode,
   }) {
+    final nextMode = contentMode ??
+        (isNovel != null
+            ? (isNovel ? AppContentMode.novel : AppContentMode.manga)
+            : this.contentMode);
     return Manga(
       id: id ?? this.id,
       sourceId: sourceId ?? this.sourceId,
@@ -69,7 +82,8 @@ class Manga {
       tags: tags ?? this.tags,
       latestChapterTitle: latestChapterTitle ?? this.latestChapterTitle,
       lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
-      isNovel: isNovel ?? this.isNovel,
+      isNovel: nextMode == AppContentMode.novel,
+      contentMode: nextMode,
     );
   }
 
@@ -85,10 +99,23 @@ class Manga {
         'tags': tags,
         'latestChapterTitle': latestChapterTitle,
         'lastUpdatedAt': lastUpdatedAt,
-        'isNovel': isNovel,
+        'isNovel': contentMode == AppContentMode.novel,
+        'contentMode': contentMode.name,
       };
 
   factory Manga.fromJson(Map<String, dynamic> json) {
+    final legacyNovel = json['isNovel'] as bool? ?? false;
+    final rawMode = json['contentMode'] as String?;
+    AppContentMode parsedMode;
+    if (rawMode != null) {
+      parsedMode = AppContentMode.values.firstWhere(
+        (m) => m.name == rawMode,
+        orElse: () => legacyNovel ? AppContentMode.novel : AppContentMode.manga,
+      );
+    } else {
+      parsedMode = legacyNovel ? AppContentMode.novel : AppContentMode.manga;
+    }
+
     return Manga(
       id: json['id'] as String? ?? '',
       sourceId: json['sourceId'] as String? ?? 'mock',
@@ -104,7 +131,8 @@ class Manga {
           const [],
       latestChapterTitle: json['latestChapterTitle'] as String?,
       lastUpdatedAt: json['lastUpdatedAt'] as String?,
-      isNovel: json['isNovel'] as bool? ?? false,
+      isNovel: parsedMode == AppContentMode.novel,
+      contentMode: parsedMode,
     );
   }
 }

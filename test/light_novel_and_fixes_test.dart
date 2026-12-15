@@ -359,6 +359,7 @@ void main() {
         const ReaderSettings(
           activeSourceId: 'mock',
           activeNovelSourceId: 'mock_novel',
+          showMockSources: true,
         ),
       );
       final registry = SourceRegistry(
@@ -378,14 +379,13 @@ void main() {
 
       // Initially in Manga mode
       expect(find.text('我的書架'), findsOneWidget);
-      expect(find.byKey(const ValueKey('bookshelf_mode_toggle_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_mode_novel')), findsOneWidget);
 
-      // Tap the 輕小說 button on Bookshelf
-      await tester.tap(find.byKey(const ValueKey('bookshelf_mode_toggle_btn')));
+      // Tap the 輕小說 pill on Bookshelf
+      await tester.tap(find.byKey(const ValueKey('bookshelf_mode_novel')));
       await tester.pumpAndSettle();
 
       expect(find.text('輕小說書架'), findsOneWidget);
-      expect(find.text('切回漫畫'), findsOneWidget);
       expect(find.text('小說歷史'), findsOneWidget);
       expect(find.text('搜小說'), findsOneWidget);
 

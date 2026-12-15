@@ -21,6 +21,8 @@ class SettingsProvider extends ChangeNotifier {
     _sourceRegistry.setContentMode(_settings.contentMode);
     _sourceRegistry.setActiveSource(_settings.activeSourceId);
     _sourceRegistry.setActiveSource(_settings.activeNovelSourceId);
+    _sourceRegistry.setActiveSource(_settings.activeDarkMangaSourceId);
+    _ensureActiveSourceVisible();
   }
 
   final LocalStorageService _storage;
@@ -31,10 +33,34 @@ class SettingsProvider extends ChangeNotifier {
   SourceRegistry get sourceRegistry => _sourceRegistry;
   AppContentMode get contentMode => _settings.contentMode;
   bool get isNovelMode => _settings.isNovelMode;
+  bool get isDarkMangaMode => _settings.isDarkMangaMode;
   MangaSource get activeSource => _sourceRegistry.activeSource;
 
-  List<MangaSource> get sourcesForCurrentMode =>
-      _sourceRegistry.sourcesForMode(_settings.contentMode);
+  List<MangaSource> get sourcesForCurrentMode => _sourceRegistry.sourcesForMode(
+        _settings.contentMode,
+        includeMock: _settings.showMockSources,
+        customOrder: _settings.sourceOrderFor(_settings.contentMode),
+      );
+
+  void _ensureActiveSourceVisible() {
+    if (_settings.showMockSources) return;
+    for (final mode in AppContentMode.values) {
+      final visible = _sourceRegistry.sourcesForMode(
+        mode,
+        includeMock: false,
+        customOrder: _settings.sourceOrderFor(mode),
+      );
+      if (visible.isEmpty) continue;
+      final currentId = mode == AppContentMode.novel
+          ? _sourceRegistry.activeNovelSourceId
+          : (mode == AppContentMode.darkManga
+              ? _sourceRegistry.activeDarkMangaSourceId
+              : _sourceRegistry.activeMangaSourceId);
+      if (!visible.any((s) => s.id == currentId)) {
+        _sourceRegistry.setActiveSource(visible.first.id);
+      }
+    }
+  }
 
   String get defaultBaseUrlForActiveSource =>
       SourceRegistry.defaultBaseUrlFor(activeSource.id);
@@ -195,19 +221,48 @@ class SettingsProvider extends ChangeNotifier {
     final target = _sourceRegistry.getById(sourceId);
     if (target == null) return;
     _sourceRegistry.setActiveSource(sourceId);
-    if (target.isNovelSource) {
-      await _update(
-        _settings.copyWith(
-          activeNovelSourceId: _sourceRegistry.activeNovelSourceId,
-        ),
-      );
-    } else {
-      await _update(
-        _settings.copyWith(
-          activeSourceId: _sourceRegistry.activeMangaSourceId,
-        ),
-      );
+    switch (target.contentMode) {
+      case AppContentMode.manga:
+        await _update(
+          _settings.copyWith(
+            activeSourceId: _sourceRegistry.activeMangaSourceId,
+          ),
+        );
+        break;
+      case AppContentMode.novel:
+        await _update(
+          _settings.copyWith(
+            activeNovelSourceId: _sourceRegistry.activeNovelSourceId,
+          ),
+        );
+        break;
+      case AppContentMode.darkManga:
+        await _update(
+          _settings.copyWith(
+            activeDarkMangaSourceId: _sourceRegistry.activeDarkMangaSourceId,
+          ),
+        );
+        break;
     }
+  }
+
+  Future<void> setSourceOrderForCurrentMode(List<String> orderedIds) async {
+    final nextMap = Map<String, List<String>>.from(_settings.sourceOrderByMode);
+    nextMap[_settings.contentMode.name] = List<String>.from(orderedIds);
+    await _update(_settings.copyWith(sourceOrderByMode: nextMap));
+  }
+
+  Future<void> setShowMockSources(bool value) async {
+    if (_settings.showMockSources == value) return;
+    _settings = _settings.copyWith(showMockSources: value);
+    _ensureActiveSourceVisible();
+    await _update(
+      _settings.copyWith(
+        activeSourceId: _sourceRegistry.activeMangaSourceId,
+        activeNovelSourceId: _sourceRegistry.activeNovelSourceId,
+        activeDarkMangaSourceId: _sourceRegistry.activeDarkMangaSourceId,
+      ),
+    );
   }
 
   Future<void> restoreSettings(ReaderSettings restored) async {
@@ -220,6 +275,9 @@ class SettingsProvider extends ChangeNotifier {
     _sourceRegistry.setContentMode(restored.contentMode);
     _sourceRegistry.setActiveSource(restored.activeSourceId);
     _sourceRegistry.setActiveSource(restored.activeNovelSourceId);
-    await _update(restored);
+    _sourceRegistry.setActiveSource(restored.activeDarkMangaSourceId);
+    _settings = restored;
+    _ensureActiveSourceVisible();
+    await _update(_settings);
   }
 }

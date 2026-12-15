@@ -25,6 +25,9 @@ class MockMangaSource extends MangaSource {
   String get name => '測試資料來源 (Mock Data)';
 
   @override
+  bool get isMockSource => true;
+
+  @override
   String get baseUrl => _baseUrl;
 
   @override

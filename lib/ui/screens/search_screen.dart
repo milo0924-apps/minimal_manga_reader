@@ -24,6 +24,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
   bool _hasTriggeredInitialSearch = false;
   AppContentMode? _lastObservedMode;
@@ -95,6 +96,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchFocusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -124,6 +126,106 @@ class _SearchScreenState extends State<SearchScreen> {
     await context.read<SearchProvider>().search(_controller.text);
   }
 
+  Future<void> _reorderSources(int oldIndex, int newIndex) async {
+    final settings = context.read<SettingsProvider>();
+    final current = settings.sourcesForCurrentMode.map((s) => s.id).toList();
+    if (oldIndex < 0 || oldIndex >= current.length) return;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0 || target >= current.length || target == oldIndex) return;
+    final moved = current.removeAt(oldIndex);
+    current.insert(target, moved);
+    await settings.setSourceOrderForCurrentMode(current);
+  }
+
+  Future<void> _showSourceOrderSheet(BuildContext context) async {
+    final settings = context.read<SettingsProvider>();
+    var orderedSources = List.of(settings.sourcesForCurrentMode);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '調整來源順序',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await settings.setSourceOrderForCurrentMode(const []);
+                        if (!ctx.mounted) return;
+                        setSheetState(() {
+                          orderedSources =
+                              List.of(settings.sourcesForCurrentMode);
+                        });
+                      },
+                      child: const Text('重設預設'),
+                    ),
+                  ],
+                ),
+                Text(
+                  '上下拖曳調整排序（也可直接在搜尋列長按來源標籤左右拖曳）',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Flexible(
+                  child: ReorderableListView.builder(
+                    shrinkWrap: true,
+                    itemCount: orderedSources.length,
+                    onReorder: (oldIndex, newIndex) async {
+                      var target = newIndex;
+                      if (target > oldIndex) target -= 1;
+                      setSheetState(() {
+                        final item = orderedSources.removeAt(oldIndex);
+                        orderedSources.insert(target, item);
+                      });
+                      await settings.setSourceOrderForCurrentMode(
+                        orderedSources.map((s) => s.id).toList(),
+                      );
+                    },
+                    itemBuilder: (ctx, idx) {
+                      final src = orderedSources[idx];
+                      return ListTile(
+                        key: ValueKey('sheet_src_${src.id}'),
+                        dense: true,
+                        leading: const Icon(Icons.drag_handle_rounded),
+                        title: Text(src.name),
+                        trailing: src.id == settings.activeSource.id
+                            ? Icon(
+                                Icons.check_circle_rounded,
+                                size: 18,
+                                color: Theme.of(ctx).colorScheme.primary,
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static String _viewModeLabel(MangaViewMode mode) {
     switch (mode) {
       case MangaViewMode.compactGrid:
@@ -150,13 +252,34 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final search = context.watch<SearchProvider>();
     final settings = context.watch<SettingsProvider>();
+    final contentMode = settings.contentMode;
     final isNovelMode = settings.isNovelMode;
+    final isDarkMangaMode = settings.isDarkMangaMode;
     final sources = settings.sourcesForCurrentMode;
     final activeId = settings.activeSource.id;
     final viewMode = settings.settings.searchViewMode;
     final browseOptions = search.activeBrowseOptions;
     final activeFilter = search.activeFilter;
     final isBrowsingCatalog = _controller.text.trim().isEmpty;
+    final showFilters =
+        (isBrowsingCatalog || browseOptions.showFiltersDuringSearch) &&
+            browseOptions.hasFilters;
+
+    final searchHint = switch (activeFilter.genreKey) {
+      'artist' => '輸入畫師名稱搜尋...',
+      'group' => '輸入社團名稱搜尋...',
+      'uncensored' => '在「無修正 / uncensored」中搜尋...',
+      _ => switch (contentMode) {
+          AppContentMode.novel => '搜尋輕小說（繁簡共用）...',
+          AppContentMode.darkManga => '搜尋暗黑漫 / 畫師 / 社團 / 番號...',
+          AppContentMode.manga => '搜尋漫畫（繁簡共用）...',
+        },
+    };
+    final webUrl = switch (contentMode) {
+      AppContentMode.novel => AppConstants.defaultNovelWebBrowserUrl,
+      AppContentMode.darkManga => AppConstants.defaultDarkMangaWebBrowserUrl,
+      AppContentMode.manga => AppConstants.defaultWebBrowserUrl,
+    };
 
     if (_lastObservedMode != null && _lastObservedMode != settings.contentMode) {
       _lastObservedMode = settings.contentMode;
@@ -177,12 +300,11 @@ class _SearchScreenState extends State<SearchScreen> {
         titleSpacing: 12,
         title: TextField(
           controller: _controller,
+          focusNode: _searchFocusNode,
           textInputAction: TextInputAction.search,
           onSubmitted: _submit,
           decoration: InputDecoration(
-            hintText: isNovelMode
-                ? '搜尋輕小說（繁簡共用）...'
-                : '搜尋漫畫（繁簡共用）...',
+            hintText: searchHint,
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: _controller.text.isNotEmpty
                 ? Row(
@@ -224,15 +346,17 @@ class _SearchScreenState extends State<SearchScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: isNovelMode ? '輕小說網頁模式（WebView 閱讀）' : '網頁模式（WebView 閱讀）',
+            tooltip: switch (contentMode) {
+              AppContentMode.novel => '輕小說網頁模式（WebView 閱讀）',
+              AppContentMode.darkManga => '暗黑漫網頁模式（WebView 閱讀）',
+              AppContentMode.manga => '網頁模式（WebView 閱讀）',
+            },
             icon: const Icon(Icons.language_rounded),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => WebBrowserScreen(
-                    initialUrl: isNovelMode
-                        ? AppConstants.defaultNovelWebBrowserUrl
-                        : AppConstants.defaultWebBrowserUrl,
+                    initialUrl: webUrl,
                     isNovelMode: isNovelMode,
                   ),
                 ),
@@ -244,29 +368,57 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Source Switcher Bar
+          // 1. Draggable Source Switcher Bar (long-press to drag left/right, or tap reorder icon)
           SizedBox(
-            height: 42,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              scrollDirection: Axis.horizontal,
-              itemCount: sources.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final src = sources[index];
-                final selected = src.id == activeId;
-                return ChoiceChip(
-                  label: Text(src.name),
-                  selected: selected,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => _switchSource(src.id),
-                );
-              },
+            height: 44,
+            child: Row(
+              children: [
+                Expanded(
+                  child: ReorderableListView.builder(
+                    padding: const EdgeInsets.only(left: 14, right: 4),
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: Colors.transparent,
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(10),
+                      child: child,
+                    ),
+                    itemCount: sources.length,
+                    onReorder: _reorderSources,
+                    itemBuilder: (context, index) {
+                      final src = sources[index];
+                      final selected = src.id == activeId;
+                      return ReorderableDelayedDragStartListener(
+                        key: ValueKey('search_src_${src.id}'),
+                        index: index,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(src.name),
+                            selected: selected,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => _switchSource(src.id),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (sources.length > 1)
+                  IconButton(
+                    key: const ValueKey('search_reorder_sources_btn'),
+                    tooltip: '調整來源順序（或長按標籤左右拖曳）',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+                    onPressed: () => _showSourceOrderSheet(context),
+                  ),
+              ],
             ),
           ),
 
-          // 2. Source-Native Sort & Genre Filters (when browsing catalog)
-          if (isBrowsingCatalog && browseOptions.hasFilters) ...[
+          // 2. Source-Native Sort & Genre Filters (pinned 畫師/社團 remain visible during search!)
+          if (showFilters) ...[
             if (browseOptions.sortOptions.isNotEmpty)
               SizedBox(
                 height: 38,
@@ -302,7 +454,16 @@ class _SearchScreenState extends State<SearchScreen> {
                   itemBuilder: (context, idx) {
                     final opt = browseOptions.genreOptions[idx];
                     final selected = activeFilter.genreKey == opt.key;
+                    final IconData? leadingIcon = switch (opt.key) {
+                      'artist' => Icons.brush_rounded,
+                      'group' => Icons.groups_rounded,
+                      'uncensored' => Icons.visibility_rounded,
+                      _ => null,
+                    };
                     return ChoiceChip(
+                      avatar: leadingIcon != null
+                          ? Icon(leadingIcon, size: 15)
+                          : null,
                       label: Text(
                         opt.label,
                         style: const TextStyle(fontSize: 12),
@@ -310,9 +471,31 @@ class _SearchScreenState extends State<SearchScreen> {
                       selected: selected,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,
-                      onSelected: (_) => search.setGenreKey(opt.key),
+                      onSelected: (_) {
+                        search.setGenreKey(opt.key);
+                        if ((opt.key == 'artist' || opt.key == 'group') &&
+                            _controller.text.trim().isEmpty) {
+                          _searchFocusNode.requestFocus();
+                        }
+                      },
                     );
                   },
+                ),
+              ),
+            if (isDarkMangaMode &&
+                (activeFilter.genreKey == 'artist' ||
+                    activeFilter.genreKey == 'group') &&
+                isBrowsingCatalog)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
+                child: Text(
+                  activeFilter.genreKey == 'artist'
+                      ? '已切換為「畫師」搜尋，請於上方輸入畫師名稱'
+                      : '已切換為「社團」搜尋，請於上方輸入社團名稱',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ),
           ],
@@ -392,10 +575,13 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
     if (search.results.isEmpty) {
+      final emptyMsg = switch (settings.contentMode) {
+        AppContentMode.novel => '找不到符合的輕小說',
+        AppContentMode.darkManga => '找不到符合的暗黑漫作品',
+        AppContentMode.manga => '找不到符合的漫畫',
+      };
       return Center(
-        child: Text(
-          settings.isNovelMode ? '找不到符合的輕小說' : '找不到符合的漫畫',
-        ),
+        child: Text(emptyMsg),
       );
     }
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/platform/external_url_launcher.dart';
+import '../../models/reader_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
@@ -160,8 +161,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isNovelMode = context.watch<SettingsProvider>().isNovelMode;
+    final contentMode = context.watch<SettingsProvider>().contentMode;
     final hasUpdate = context.watch<UpdateProvider>().hasUpdate;
+
+    final bookshelfIcon = switch (contentMode) {
+      AppContentMode.novel => Icons.auto_stories_outlined,
+      AppContentMode.darkManga => Icons.dark_mode_outlined,
+      AppContentMode.manga => Icons.bookmarks_outlined,
+    };
+    final bookshelfSelectedIcon = switch (contentMode) {
+      AppContentMode.novel => Icons.auto_stories_rounded,
+      AppContentMode.darkManga => Icons.dark_mode_rounded,
+      AppContentMode.manga => Icons.bookmarks_rounded,
+    };
+    final bookshelfLabel = switch (contentMode) {
+      AppContentMode.novel => '小說書架',
+      AppContentMode.darkManga => '暗黑書架',
+      AppContentMode.manga => '書架',
+    };
+    final historyLabel = switch (contentMode) {
+      AppContentMode.novel => '小說歷史',
+      AppContentMode.darkManga => '暗黑歷史',
+      AppContentMode.manga => '歷史',
+    };
+    final searchLabel = switch (contentMode) {
+      AppContentMode.novel => '搜小說',
+      AppContentMode.darkManga => '搜暗黑',
+      AppContentMode.manga => '搜尋',
+    };
 
     return Scaffold(
       body: IndexedStack(
@@ -180,27 +207,19 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         destinations: [
           NavigationDestination(
-            icon: Icon(
-              isNovelMode
-                  ? Icons.auto_stories_outlined
-                  : Icons.bookmarks_outlined,
-            ),
-            selectedIcon: Icon(
-              isNovelMode
-                  ? Icons.auto_stories_rounded
-                  : Icons.bookmarks_rounded,
-            ),
-            label: isNovelMode ? '小說書架' : '書架',
+            icon: Icon(bookshelfIcon),
+            selectedIcon: Icon(bookshelfSelectedIcon),
+            label: bookshelfLabel,
           ),
           NavigationDestination(
             icon: const Icon(Icons.history_outlined),
             selectedIcon: const Icon(Icons.history_rounded),
-            label: isNovelMode ? '小說歷史' : '歷史',
+            label: historyLabel,
           ),
           NavigationDestination(
             icon: const Icon(Icons.search_outlined),
             selectedIcon: const Icon(Icons.search_rounded),
-            label: isNovelMode ? '搜小說' : '搜尋',
+            label: searchLabel,
           ),
           NavigationDestination(
             icon: Badge(

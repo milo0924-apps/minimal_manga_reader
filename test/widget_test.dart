@@ -35,21 +35,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('閱讀歷史'), findsOneWidget);
 
-    // Switch to Settings tab and verify Base URL + Offline Cache UI
+    // Switch to Settings tab and verify Updates are at top & Sources are minimized at bottom
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
-    expect(find.text('資料來源與網域設定'), findsOneWidget);
+    expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
+
+    final settingsScrollable = find
+        .descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
 
     await tester.scrollUntilVisible(
       find.text('離線章節快取空間'),
       200,
-      scrollable: find
-          .descendant(
-            of: find.byType(SettingsScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
+      scrollable: settingsScrollable,
     );
     expect(find.text('離線章節快取空間'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('資料來源與網域設定'),
+      200,
+      scrollable: settingsScrollable,
+    );
+    expect(find.text('資料來源與網域設定'), findsOneWidget);
   });
 }

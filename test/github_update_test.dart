@@ -95,6 +95,19 @@ void main() {
       expect(backup.containsKey('githubToken'), isFalse);
       expect(backup['githubRepo'], 'milo0924-apps/minimal_manga_reader');
     });
+
+    test('migrates legacy v1 saved githubRepo to current default slug automatically', () {
+      final legacy = ReaderSettings.fromJson({
+        'githubRepo': 'old-owner/minimal_manga_reader',
+      });
+      expect(legacy.githubRepo, AppConstants.defaultGitHubRepo);
+
+      final v2Custom = ReaderSettings.fromJson({
+        'githubRepo': 'custom-user/custom-repo',
+        'githubRepoSchemaVersion': 2,
+      });
+      expect(v2Custom.githubRepo, 'custom-user/custom-repo');
+    });
   });
 
   group('Startup update reminder dialog', () {

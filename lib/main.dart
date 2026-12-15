@@ -18,6 +18,9 @@ Future<void> main() async {
   final sourceRegistry = SourceRegistry(
     initialBaseUrls: savedSettings.sourceBaseUrls,
     initialSourceId: savedSettings.activeSourceId,
+    initialNovelSourceId: savedSettings.activeNovelSourceId,
+    initialDarkMangaSourceId: savedSettings.activeDarkMangaSourceId,
+    initialContentMode: savedSettings.contentMode,
   );
 
   runApp(

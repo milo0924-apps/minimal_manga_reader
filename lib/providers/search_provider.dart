@@ -188,11 +188,16 @@ class SearchProvider extends ChangeNotifier {
     }
 
     // Run original and Trad/Simp variant in parallel for fast response.
+    final currentFilter = activeFilter;
     Object? primaryError;
     final resultsPerVariant = await Future.wait<List<Manga>>(
       List<Future<List<Manga>>>.generate(_activeVariants.length, (i) async {
         try {
-          return await source.searchManga(_activeVariants[i], page: page);
+          return await source.searchMangaWithFilter(
+            _activeVariants[i],
+            filter: currentFilter,
+            page: page,
+          );
         } catch (e) {
           if (i == 0) primaryError = e;
           return const <Manga>[];

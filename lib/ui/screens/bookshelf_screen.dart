@@ -23,8 +23,8 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
 
   Future<void> _handleRefresh(BuildContext context) async {
     final provider = context.read<BookshelfProvider>();
-    final isNovelMode = context.read<SettingsProvider>().isNovelMode;
-    await provider.checkForUpdates(isNovelMode: isNovelMode);
+    final contentMode = context.read<SettingsProvider>().contentMode;
+    await provider.checkForUpdates(contentMode: contentMode);
     if (!context.mounted) return;
     final message = provider.lastRefreshMessage;
     if (message != null) {
@@ -77,14 +77,15 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     final bookshelf = context.watch<BookshelfProvider>();
     final settingsProvider = context.watch<SettingsProvider>();
     final settings = settingsProvider.settings;
+    final contentMode = settingsProvider.contentMode;
     final isNovelMode = settingsProvider.isNovelMode;
     final registry = settingsProvider.sourceRegistry;
-    final allFavorites = bookshelf.favoritesForMode(isNovelMode: isNovelMode);
+    final allFavorites = bookshelf.favoritesForMode(contentMode: contentMode);
     final filteredFavorites = bookshelf.sortedFavorites(
       sortOrder: settings.bookshelfSortOrder,
       sourceFilter: _sourceFilter,
       onlyUpdated: _onlyUpdated,
-      isNovelMode: isNovelMode,
+      contentMode: contentMode,
     );
 
     final availableSourceIds = allFavorites
@@ -93,45 +94,32 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         .toList();
     final updatedCount = allFavorites.where((e) => e.hasNewChapters).length;
 
+    final appBarTitle = switch (contentMode) {
+      AppContentMode.novel => '輕小說書架',
+      AppContentMode.darkManga => '暗黑漫書架',
+      AppContentMode.manga => '我的書架',
+    };
+    final webUrl = switch (contentMode) {
+      AppContentMode.novel => AppConstants.defaultNovelWebBrowserUrl,
+      AppContentMode.darkManga => AppConstants.defaultDarkMangaWebBrowserUrl,
+      AppContentMode.manga => AppConstants.defaultWebBrowserUrl,
+    };
+
+    Future<void> selectMode(AppContentMode mode) async {
+      if (contentMode == mode) return;
+      setState(() {
+        _sourceFilter = null;
+        _onlyUpdated = false;
+      });
+      await settingsProvider.setContentMode(mode);
+    }
+
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 12,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                isNovelMode ? '輕小說書架' : '我的書架',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              key: const ValueKey('bookshelf_mode_toggle_btn'),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                minimumSize: const Size(0, 32),
-              ),
-              onPressed: () async {
-                setState(() {
-                  _sourceFilter = null;
-                  _onlyUpdated = false;
-                });
-                await settingsProvider.toggleContentMode();
-              },
-              icon: Icon(
-                isNovelMode
-                    ? Icons.menu_book_rounded
-                    : Icons.auto_stories_rounded,
-                size: 16,
-              ),
-              label: Text(
-                isNovelMode ? '切回漫畫' : '輕小說',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
+        titleSpacing: 14,
+        title: Text(
+          appBarTitle,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           PopupMenuButton<MangaViewMode>(
@@ -163,14 +151,16 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: isNovelMode ? '輕小說網頁模式（WebView 閱讀）' : '網頁模式（WebView 閱讀）',
+            tooltip: switch (contentMode) {
+              AppContentMode.novel => '輕小說網頁模式（WebView 閱讀）',
+              AppContentMode.darkManga => '暗黑漫網頁模式（WebView 閱讀）',
+              AppContentMode.manga => '網頁模式（WebView 閱讀）',
+            },
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => WebBrowserScreen(
-                    initialUrl: isNovelMode
-                        ? AppConstants.defaultNovelWebBrowserUrl
-                        : AppConstants.defaultWebBrowserUrl,
+                    initialUrl: webUrl,
                     isNovelMode: isNovelMode,
                   ),
                 ),
@@ -195,6 +185,43 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
       ),
       body: Column(
         children: [
+          // 1-Tap 3-Mode Switcher (漫畫 / 輕小說 / 暗黑漫)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ModeSwitchPill(
+                    key: const ValueKey('bookshelf_mode_manga'),
+                    icon: Icons.menu_book_rounded,
+                    label: '漫畫',
+                    selected: contentMode == AppContentMode.manga,
+                    onTap: () => selectMode(AppContentMode.manga),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ModeSwitchPill(
+                    key: const ValueKey('bookshelf_mode_novel'),
+                    icon: Icons.auto_stories_rounded,
+                    label: '輕小說',
+                    selected: contentMode == AppContentMode.novel,
+                    onTap: () => selectMode(AppContentMode.novel),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ModeSwitchPill(
+                    key: const ValueKey('bookshelf_mode_darkManga'),
+                    icon: Icons.dark_mode_rounded,
+                    label: '暗黑漫',
+                    selected: contentMode == AppContentMode.darkManga,
+                    onTap: () => selectMode(AppContentMode.darkManga),
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (allFavorites.isNotEmpty &&
               (availableSourceIds.length > 1 || updatedCount > 0))
             SizedBox(
@@ -264,23 +291,35 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     required SettingsProvider settingsProvider,
   }) {
     if (favorites.isEmpty) {
-      final isNovel = settingsProvider.isNovelMode;
-      final noun = isNovel ? '輕小說' : '漫畫';
+      final mode = settingsProvider.contentMode;
+      final noun = switch (mode) {
+        AppContentMode.novel => '輕小說',
+        AppContentMode.darkManga => '暗黑漫',
+        AppContentMode.manga => '漫畫',
+      };
+      final emptyTitle = switch (mode) {
+        AppContentMode.novel => '輕小說書架目前是空的',
+        AppContentMode.darkManga => '暗黑漫書架目前是空的',
+        AppContentMode.manga => '書架目前是空的',
+      };
+      final emptyIcon = switch (mode) {
+        AppContentMode.novel => Icons.auto_stories_outlined,
+        AppContentMode.darkManga => Icons.dark_mode_outlined,
+        AppContentMode.manga => Icons.menu_book_outlined,
+      };
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          const SizedBox(height: 150),
+          const SizedBox(height: 130),
           Icon(
-            isNovel ? Icons.auto_stories_outlined : Icons.menu_book_outlined,
+            emptyIcon,
             size: 56,
             color: Colors.grey,
           ),
           const SizedBox(height: 12),
           Center(
             child: Text(
-              isTotalEmpty
-                  ? (isNovel ? '輕小說書架目前是空的' : '書架目前是空的')
-                  : '此篩選條件下尚無$noun',
+              isTotalEmpty ? emptyTitle : '此篩選條件下尚無$noun',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ),
@@ -743,6 +782,66 @@ class _BookshelfDetailTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeSwitchPill extends StatelessWidget {
+  const _ModeSwitchPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected
+          ? colorScheme.primaryContainer
+          : colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? colorScheme.onPrimaryContainer
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

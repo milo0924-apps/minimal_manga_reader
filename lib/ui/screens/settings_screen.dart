@@ -122,24 +122,250 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _baseUrlController.text = settings.sourceBaseUrl;
     }
 
+    final visibleSources = settingsProvider.sourcesForCurrentMode;
+    final dropdownValue = visibleSources.any(
+      (s) => s.id == settingsProvider.activeSource.id,
+    )
+        ? settingsProvider.activeSource.id
+        : (visibleSources.isNotEmpty ? visibleSources.first.id : null);
+
     return Scaffold(
       appBar: AppBar(title: const Text('設定')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          const _SectionHeader(title: '閱讀模式切換（漫畫 / 輕小說）'),
+          // 1. TOP: System Updates & Version Info (placed first for convenience)
+          const _SectionHeader(title: '版本資訊與 GitHub 更新'),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: updateProvider.hasUpdate
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      updateProvider.hasUpdate
+                          ? Icons.system_update_rounded
+                          : Icons.verified_outlined,
+                      size: 20,
+                      color: updateProvider.hasUpdate
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '現時版本：${AppConstants.fullVersionLabel}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (updateProvider.hasUpdate)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.error,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'NEW',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (updateProvider.isChecking)
+                  const Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text('正在連線 GitHub 檢查最新版本...', style: TextStyle(fontSize: 12)),
+                    ],
+                  )
+                else if (updateInfo != null) ...[
+                  Text(
+                    updateInfo.hasUpdate
+                        ? 'GitHub 最新版本：${updateInfo.latestVersion}${updateInfo.publishedDate != null ? '（${updateInfo.publishedDate}）' : ''}'
+                        : 'GitHub 最新版本：${updateInfo.latestVersion}（已是最新）',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: updateInfo.hasUpdate
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (updateInfo.releaseNotes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      updateInfo.releaseNotes,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ] else if (updateProvider.errorMessage != null)
+                  Text(
+                    updateProvider.errorMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: updateProvider.requiresToken
+                          ? Colors.orange.shade700
+                          : colorScheme.error,
+                    ),
+                  )
+                else
+                  Text(
+                    '尚未檢查 GitHub 最新版本，點擊下方按鈕即可檢查',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed:
+                          updateProvider.isChecking ? null : _saveGitHubAndCheck,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('檢查更新'),
+                    ),
+                    if (updateInfo != null)
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _openExternalOrWeb(updateInfo.bestDownloadUrl),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: Text(
+                          updateInfo.hasUpdate ? '下載新版 APK' : '前往 GitHub',
+                        ),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => _openExternalOrWeb(
+                          'https://github.com/${settings.githubRepo}/releases',
+                        ),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('開啟 GitHub'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('啟動時自動檢查 GitHub 更新'),
+            subtitle: const Text('開啟 App 時自動比對最新版本並彈窗提醒'),
+            value: settings.autoCheckUpdateOnStartup,
+            onChanged: settingsProvider.setAutoCheckUpdateOnStartup,
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: const Text(
+              'GitHub 倉庫與 Token 進階設定',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+            ),
+            subtitle: Text(
+              settings.githubRepo,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            children: [
+              TextField(
+                controller: _githubRepoController,
+                decoration: const InputDecoration(
+                  labelText: 'GitHub 倉庫（owner/repo）',
+                  hintText: AppConstants.defaultGitHubRepo,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _githubTokenController,
+                obscureText: _obscureToken,
+                decoration: InputDecoration(
+                  labelText: 'GitHub Token（Private Repo 專用，選填）',
+                  hintText: 'github_pat_...（僅需唯讀 Contents 權限）',
+                  helperText: '僅儲存在本機裝置，匯出備份時會自動排除',
+                  suffixIcon: IconButton(
+                    tooltip: _obscureToken ? '顯示' : '隱藏',
+                    icon: Icon(
+                      _obscureToken
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscureToken = !_obscureToken),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _saveGitHubAndCheck,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('儲存 GitHub 設定並立即測試連線'),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 28),
+          const _SectionHeader(title: '閱讀模式切換（漫畫 / 輕小說 / 暗黑漫）'),
           const SizedBox(height: 8),
           SegmentedButton<AppContentMode>(
             segments: const [
               ButtonSegment(
                 value: AppContentMode.manga,
-                icon: Icon(Icons.menu_book_rounded),
-                label: Text('漫畫模式'),
+                icon: Icon(Icons.menu_book_rounded, size: 18),
+                label: Text('漫畫'),
               ),
               ButtonSegment(
                 value: AppContentMode.novel,
-                icon: Icon(Icons.auto_stories_rounded),
-                label: Text('輕小說模式'),
+                icon: Icon(Icons.auto_stories_rounded, size: 18),
+                label: Text('輕小說'),
+              ),
+              ButtonSegment(
+                value: AppContentMode.darkManga,
+                icon: Icon(Icons.dark_mode_rounded, size: 18),
+                label: Text('暗黑漫'),
               ),
             ],
             selected: {settings.contentMode},
@@ -148,64 +374,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (!mounted) return;
               _baseUrlController.text = settingsProvider.settings.sourceBaseUrl;
             },
-          ),
-          const Divider(height: 28),
-          const _SectionHeader(title: '資料來源與網域設定'),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            value: settingsProvider.activeSource.id,
-            decoration: const InputDecoration(
-              labelText: '目前啟用的來源模組',
-            ),
-            items: settingsProvider.sourcesForCurrentMode
-                .map(
-                  (source) => DropdownMenuItem<String>(
-                    value: source.id,
-                    child: Text(source.name),
-                  ),
-                )
-                .toList(),
-            onChanged: (selectedId) async {
-              if (selectedId == null) return;
-              await settingsProvider.setActiveSource(selectedId);
-              if (!mounted) return;
-              _baseUrlController.text =
-                  settingsProvider.settings.sourceBaseUrl;
-            },
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _baseUrlController,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-              labelText: '目前來源的網域（Base URL）',
-              hintText: settingsProvider.defaultBaseUrlForActiveSource,
-              helperText:
-                  '每個來源獨立保存自己的網域，切換來源時不會互相覆蓋',
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: _saveBaseUrl,
-                icon: const Icon(Icons.save_outlined, size: 18),
-                label: const Text('儲存網域'),
-              ),
-              const SizedBox(width: 10),
-              TextButton(
-                onPressed: () async {
-                  await settingsProvider.resetActiveSourceBaseUrl();
-                  if (!mounted) return;
-                  _baseUrlController.text =
-                      settingsProvider.settings.sourceBaseUrl;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('已重設目前來源為預設網域')),
-                  );
-                },
-                child: const Text('重設預設值'),
-              ),
-            ],
           ),
           const Divider(height: 32),
           const _SectionHeader(title: '預設閱讀體驗'),
@@ -456,197 +624,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const Divider(height: 32),
-          const _SectionHeader(title: '版本資訊與 GitHub 更新'),
-          const SizedBox(height: 10),
+          // BOTTOM (Minimized / Collapsed by default per user request)
           Container(
-            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: updateProvider.hasUpdate
-                    ? colorScheme.primary
-                    : colorScheme.outlineVariant,
-              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      updateProvider.hasUpdate
-                          ? Icons.system_update_rounded
-                          : Icons.verified_outlined,
-                      size: 20,
-                      color: updateProvider.hasUpdate
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '現時版本：${AppConstants.fullVersionLabel}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (updateProvider.hasUpdate)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.error,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          'NEW',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                  ],
+            child: ExpansionTile(
+              key: const ValueKey('settings_sources_expansion'),
+              initiallyExpanded: false,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+              childrenPadding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+              leading: Icon(
+                Icons.dns_outlined,
+                size: 20,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              title: const Text(
+                '資料來源與網域設定',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '目前：${settingsProvider.activeSource.name}（一般無須更動）',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(height: 6),
-                if (updateProvider.isChecking)
-                  const Row(
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      SizedBox(width: 8),
-                      Text('正在連線 GitHub 檢查最新版本...', style: TextStyle(fontSize: 12)),
-                    ],
-                  )
-                else if (updateInfo != null) ...[
-                  Text(
-                    updateInfo.hasUpdate
-                        ? 'GitHub 最新版本：${updateInfo.latestVersion}${updateInfo.publishedDate != null ? '（${updateInfo.publishedDate}）' : ''}'
-                        : 'GitHub 最新版本：${updateInfo.latestVersion}（已是最新）',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: updateInfo.hasUpdate
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+              ),
+              children: [
+                if (visibleSources.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    value: dropdownValue,
+                    decoration: const InputDecoration(
+                      labelText: '目前啟用的來源模組',
                     ),
-                  ),
-                  if (updateInfo.releaseNotes.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      updateInfo.releaseNotes,
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ] else if (updateProvider.errorMessage != null)
-                  Text(
-                    updateProvider.errorMessage!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: updateProvider.requiresToken
-                          ? Colors.orange.shade700
-                          : colorScheme.error,
-                    ),
-                  )
-                else
-                  Text(
-                    '尚未檢查 GitHub 最新版本，點擊下方按鈕即可檢查',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                    items: visibleSources
+                        .map(
+                          (source) => DropdownMenuItem<String>(
+                            value: source.id,
+                            child: Text(source.name),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (selectedId) async {
+                      if (selectedId == null) return;
+                      await settingsProvider.setActiveSource(selectedId);
+                      if (!mounted) return;
+                      _baseUrlController.text =
+                          settingsProvider.settings.sourceBaseUrl;
+                    },
                   ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                TextField(
+                  controller: _baseUrlController,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: '目前來源的網域（Base URL）',
+                    hintText: settingsProvider.defaultBaseUrlForActiveSource,
+                    helperText: '每個來源獨立保存自己的網域，切換來源時不會互相覆蓋',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
                   children: [
                     FilledButton.icon(
-                      onPressed:
-                          updateProvider.isChecking ? null : _saveGitHubAndCheck,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('檢查更新'),
+                      onPressed: _saveBaseUrl,
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: const Text('儲存網域'),
                     ),
-                    if (updateInfo != null)
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _openExternalOrWeb(updateInfo.bestDownloadUrl),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: Text(
-                          updateInfo.hasUpdate ? '下載新版 APK' : '前往 GitHub',
-                        ),
-                      )
-                    else
-                      OutlinedButton.icon(
-                        onPressed: () => _openExternalOrWeb(
-                          'https://github.com/${settings.githubRepo}/releases',
-                        ),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: const Text('開啟 GitHub'),
-                      ),
+                    const SizedBox(width: 10),
+                    TextButton(
+                      onPressed: () async {
+                        await settingsProvider.resetActiveSourceBaseUrl();
+                        if (!mounted) return;
+                        _baseUrlController.text =
+                            settingsProvider.settings.sourceBaseUrl;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已重設目前來源為預設網域')),
+                        );
+                      },
+                      child: const Text('重設預設值'),
+                    ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('啟動時自動檢查 GitHub 更新'),
-            subtitle: const Text('開啟 App 時自動比對最新版本並彈窗提醒'),
-            value: settings.autoCheckUpdateOnStartup,
-            onChanged: settingsProvider.setAutoCheckUpdateOnStartup,
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _githubRepoController,
-            decoration: const InputDecoration(
-              labelText: 'GitHub 倉庫（owner/repo）',
-              hintText: AppConstants.defaultGitHubRepo,
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _githubTokenController,
-            obscureText: _obscureToken,
-            decoration: InputDecoration(
-              labelText: 'GitHub Token（Private Repo 專用，選填）',
-              hintText: 'github_pat_...（僅需唯讀 Contents 權限）',
-              helperText: '僅儲存在本機裝置，匯出備份時會自動排除',
-              suffixIcon: IconButton(
-                tooltip: _obscureToken ? '顯示' : '隱藏',
-                icon: Icon(
-                  _obscureToken
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 18,
+                const Divider(height: 20),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('顯示測試資料來源（Mock）'),
+                  subtitle: const Text('預設隱藏，僅於離線介面測試時開啟'),
+                  value: settings.showMockSources,
+                  onChanged: settingsProvider.setShowMockSources,
                 ),
-                onPressed: () => setState(() => _obscureToken = !_obscureToken),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _saveGitHubAndCheck,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('儲存 GitHub 設定並立即測試連線'),
+              ],
             ),
           ),
         ],

@@ -12,18 +12,24 @@ class SourceBrowseOptions {
   const SourceBrowseOptions({
     this.sortOptions = const [],
     this.genreOptions = const [],
+    this.initialSortKey,
+    this.initialGenreKey,
+    this.showFiltersDuringSearch = false,
   });
 
   final List<SourceFilterOption> sortOptions;
   final List<SourceFilterOption> genreOptions;
+  final String? initialSortKey;
+  final String? initialGenreKey;
+  final bool showFiltersDuringSearch;
 
   bool get hasFilters => sortOptions.isNotEmpty || genreOptions.isNotEmpty;
 
   String get defaultSortKey =>
-      sortOptions.isNotEmpty ? sortOptions.first.key : '';
+      initialSortKey ?? (sortOptions.isNotEmpty ? sortOptions.first.key : '');
 
   String get defaultGenreKey =>
-      genreOptions.isNotEmpty ? genreOptions.first.key : '';
+      initialGenreKey ?? (genreOptions.isNotEmpty ? genreOptions.first.key : '');
 }
 
 class SourceBrowseFilter {

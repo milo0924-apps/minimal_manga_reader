@@ -137,12 +137,10 @@ class GitHubUpdateService {
 
   final Dio _dio;
 
-  static AppSemanticVersion get installedVersion => const AppSemanticVersion(
-        major: 1,
-        minor: 1,
-        patch: 0,
-        buildNumber: AppConstants.appBuildNumber,
-      );
+  static AppSemanticVersion get installedVersion =>
+      AppSemanticVersion.tryParse(
+        '${AppConstants.appVersion}+${AppConstants.appBuildNumber}',
+      )!;
 
   /// Normalizes inputs like `https://github.com/owner/repo.git` or `owner/repo` -> `owner/repo`.
   static String normalizeRepoSlug(String raw) {

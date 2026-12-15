@@ -4,14 +4,14 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.1.0';
-  static const int appBuildNumber = 2;
+  static const String appVersion = '1.2.0';
+  static const int appBuildNumber = 4;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
   static const String defaultGitHubRepo = 'milo0924-apps/minimal_manga_reader';
 
-  /// Default base URLs per manga source (independently configurable in Settings).
+  /// Default base URLs per source (independently configurable in Settings).
   static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';
   static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
   static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
@@ -19,6 +19,8 @@ class AppConstants {
   static const String defaultBilinovelBaseUrl = 'https://www.bilinovel.com';
   static const String defaultEsjZoneBaseUrl = 'https://www.esjzone.cc';
   static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
+  static const String defaultNhentaiBaseUrl = 'https://nhentai.net';
+  static const String defaultWnacgBaseUrl = 'https://www.wnacg.com';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
@@ -26,6 +28,9 @@ class AppConstants {
 
   /// Default starting URL for Light Novel WebView browsing.
   static const String defaultNovelWebBrowserUrl = defaultBilinovelBaseUrl;
+
+  /// Default starting URL for Dark Manga WebView browsing.
+  static const String defaultDarkMangaWebBrowserUrl = defaultWnacgBaseUrl;
 
   static const Map<String, String> defaultSourceBaseUrls = {
     'mangacopy': defaultMangaCopyBaseUrl,
@@ -37,6 +42,8 @@ class AppConstants {
     'esjzone': defaultEsjZoneBaseUrl,
     'copynovel': defaultCopyNovelBaseUrl,
     'mock_novel': defaultCopyNovelBaseUrl,
+    'nhentai': defaultNhentaiBaseUrl,
+    'wnacg': defaultWnacgBaseUrl,
   };
 
   /// Mobile browser User-Agent used for web-based sources and image loading.

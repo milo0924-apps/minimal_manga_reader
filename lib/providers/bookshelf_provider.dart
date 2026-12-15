@@ -30,22 +30,39 @@ class BookshelfProvider extends ChangeNotifier {
   List<ReadingProgress> get favorites =>
       _allEntries.where((e) => e.isFavorite).toList(growable: false);
 
-  List<ReadingProgress> favoritesForMode({required bool isNovelMode}) =>
-      _allEntries
-          .where((e) => e.isFavorite && e.manga.isNovel == isNovelMode)
-          .toList(growable: false);
+  List<ReadingProgress> favoritesForMode({
+    bool? isNovelMode,
+    AppContentMode? contentMode,
+  }) {
+    final resolvedMode = contentMode ??
+        (isNovelMode == null
+            ? null
+            : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
+    return _allEntries
+        .where(
+          (e) =>
+              e.isFavorite &&
+              (resolvedMode == null || e.manga.contentMode == resolvedMode),
+        )
+        .toList(growable: false);
+  }
 
-  /// Returns favorited items filtered by optional [isNovelMode], [sourceFilter],
-  /// and [onlyUpdated], sorted according to [sortOrder].
+  /// Returns favorited items filtered by optional [contentMode] / [isNovelMode],
+  /// [sourceFilter], and [onlyUpdated], sorted according to [sortOrder].
   List<ReadingProgress> sortedFavorites({
     required BookshelfSortOrder sortOrder,
     String? sourceFilter,
     bool onlyUpdated = false,
     bool? isNovelMode,
+    AppContentMode? contentMode,
   }) {
+    final resolvedMode = contentMode ??
+        (isNovelMode == null
+            ? null
+            : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
     var list = _allEntries.where((e) => e.isFavorite);
-    if (isNovelMode != null) {
-      list = list.where((e) => e.manga.isNovel == isNovelMode);
+    if (resolvedMode != null) {
+      list = list.where((e) => e.manga.contentMode == resolvedMode);
     }
     if (sourceFilter != null && sourceFilter.isNotEmpty) {
       list = list.where((e) => e.manga.sourceId == sourceFilter);
@@ -90,9 +107,20 @@ class BookshelfProvider extends ChangeNotifier {
     return List.unmodifiable(list);
   }
 
-  List<ReadingProgress> readingHistoryForMode({required bool isNovelMode}) {
+  List<ReadingProgress> readingHistoryForMode({
+    bool? isNovelMode,
+    AppContentMode? contentMode,
+  }) {
+    final resolvedMode = contentMode ??
+        (isNovelMode == null
+            ? null
+            : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
     final list = _allEntries
-        .where((e) => e.isInHistory && e.manga.isNovel == isNovelMode)
+        .where(
+          (e) =>
+              e.isInHistory &&
+              (resolvedMode == null || e.manga.contentMode == resolvedMode),
+        )
         .toList();
     list.sort((a, b) => b.lastReadAt!.compareTo(a.lastReadAt!));
     return List.unmodifiable(list);
@@ -247,12 +275,19 @@ class BookshelfProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears entries from Reading History (optionally scoped to [isNovelMode])
+  /// Clears entries from Reading History (optionally scoped to [contentMode] / [isNovelMode])
   /// while preserving favorited Bookshelf items.
-  Future<void> clearReadingHistory({bool? isNovelMode}) async {
-    final targets = isNovelMode == null
+  Future<void> clearReadingHistory({
+    bool? isNovelMode,
+    AppContentMode? contentMode,
+  }) async {
+    final resolvedMode = contentMode ??
+        (isNovelMode == null
+            ? null
+            : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
+    final targets = resolvedMode == null
         ? readingHistory
-        : readingHistoryForMode(isNovelMode: isNovelMode);
+        : readingHistoryForMode(contentMode: resolvedMode);
     for (final entry in targets) {
       if (entry.isFavorite) {
         await _storage.saveProgress(entry.copyWith(clearLastReadAt: true));
@@ -318,8 +353,11 @@ class BookshelfProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pull-to-refresh update checker for favorited items (optionally scoped to [isNovelMode]).
-  Future<int> checkForUpdates({bool? isNovelMode}) async {
+  /// Pull-to-refresh update checker for favorited items (optionally scoped to [contentMode] / [isNovelMode]).
+  Future<int> checkForUpdates({
+    bool? isNovelMode,
+    AppContentMode? contentMode,
+  }) async {
     if (_isCheckingUpdates) return 0;
     _isCheckingUpdates = true;
     _lastRefreshMessage = null;
@@ -332,9 +370,13 @@ class BookshelfProvider extends ChangeNotifier {
         activeSource.simulateNewReleaseTick();
       }
 
-      final targets = isNovelMode == null
+      final resolvedMode = contentMode ??
+          (isNovelMode == null
+              ? null
+              : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
+      final targets = resolvedMode == null
           ? favorites
-          : favoritesForMode(isNovelMode: isNovelMode);
+          : favoritesForMode(contentMode: resolvedMode);
 
       for (final entry in targets) {
         final source =
@@ -391,7 +433,11 @@ class BookshelfProvider extends ChangeNotifier {
       }
 
       _reload();
-      final noun = isNovelMode == true ? '輕小說' : '漫畫';
+      final noun = switch (resolvedMode) {
+        AppContentMode.novel => '輕小說',
+        AppContentMode.darkManga => '暗黑漫',
+        _ => '漫畫',
+      };
       _lastRefreshMessage = updatedCount > 0
           ? '發現 $updatedCount 部$noun有新章節'
           : '已是最新，暫無新章節';

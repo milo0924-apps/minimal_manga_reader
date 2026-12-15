@@ -1,0 +1,474 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:minimal_manga_reader/app.dart';
+import 'package:minimal_manga_reader/models/chapter.dart';
+import 'package:minimal_manga_reader/models/manga.dart';
+import 'package:minimal_manga_reader/models/reader_settings.dart';
+import 'package:minimal_manga_reader/models/source_browse.dart';
+import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
+import 'package:minimal_manga_reader/providers/settings_provider.dart';
+import 'package:minimal_manga_reader/services/local_storage_service.dart';
+import 'package:minimal_manga_reader/sources/nhentai_source.dart';
+import 'package:minimal_manga_reader/sources/source_registry.dart';
+import 'package:minimal_manga_reader/sources/wnacg_source.dart';
+import 'package:minimal_manga_reader/ui/screens/settings_screen.dart';
+
+void main() {
+  group('NhentaiSource offline parsing & top-pinned Artist/Group categories', () {
+    test('pins 畫師, 社團, and 無修正 at the very top of genreOptions', () {
+      final src = NhentaiSource();
+      final genres = src.browseOptions.genreOptions;
+      expect(genres.length, greaterThanOrEqualTo(4));
+      expect(genres[0].key, 'artist');
+      expect(genres[0].label, '畫師');
+      expect(genres[1].key, 'group');
+      expect(genres[1].label, '社團');
+      expect(genres[2].key, 'uncensored');
+      expect(genres[2].label, '無修正');
+      expect(src.browseOptions.showFiltersDuringSearch, isTrue);
+      expect(src.contentMode, AppContentMode.darkManga);
+    });
+
+    test('builds artist, group & uncensored search queries accurately (CN + EN)', () {
+      expect(
+        NhentaiSource.buildSearchQuery(
+          'misa wasabi',
+          const SourceBrowseFilter(genreKey: 'artist'),
+        ),
+        'artist:"misa wasabi"',
+      );
+      expect(
+        NhentaiSource.buildSearchQuery(
+          'dagashiya',
+          const SourceBrowseFilter(genreKey: 'group'),
+        ),
+        'group:dagashiya',
+      );
+      expect(
+        NhentaiSource.buildSearchQuery(
+          '',
+          const SourceBrowseFilter(genreKey: 'uncensored'),
+        ),
+        'tag:uncensored language:chinese',
+      );
+      expect(
+        NhentaiSource.buildSearchQuery(
+          '学園',
+          const SourceBrowseFilter(genreKey: 'uncensored'),
+        ),
+        'tag:uncensored 学園',
+      );
+      expect(
+        NhentaiSource.buildSearchQuery(
+          '無修正',
+          const SourceBrowseFilter(genreKey: 'chinese'),
+        ),
+        'language:chinese tag:uncensored',
+      );
+      expect(
+        NhentaiSource.buildSearchQuery(
+          '学園',
+          const SourceBrowseFilter(genreKey: 'chinese'),
+        ),
+        'language:chinese 学園',
+      );
+    });
+
+    test('parses API v2 gallery list, detail, pages, and [社團 (畫師)] credits', () {
+      final credits = NhentaiSource.parseTitleCredits('[Dagashiya (Misa Wasabi)] 測試作品 [中國翻譯]');
+      expect(credits.group, 'Dagashiya');
+      expect(credits.artist, 'Misa Wasabi');
+
+      final list = NhentaiSource.parseGallerySummaryList(
+        {
+          'result': [
+            {
+              'id': 512345,
+              'media_id': '2999001',
+              'japanese_title': '[Dagashiya (Misa Wasabi)] 測試同人誌 [中國翻譯]',
+              'thumbnail': 'galleries/2999001/thumb.jpg.webp',
+              'num_pages': 36,
+              'upload_date': 1765756800,
+            },
+          ],
+        },
+        baseUrl: 'https://nhentai.net',
+      );
+      expect(list.length, 1);
+      expect(list.first.id, '512345');
+      expect(list.first.contentMode, AppContentMode.darkManga);
+      expect(list.first.author, contains('社團：Dagashiya'));
+      expect(list.first.author, contains('畫師：Misa Wasabi'));
+      expect(
+        list.first.coverUrl,
+        'https://t3.nhentai.net/galleries/2999001/thumb.jpg.webp',
+      );
+
+      final detailJson = {
+        'id': 512345,
+        'media_id': '2999001',
+        'title': {
+          'japanese': '[Dagashiya (Misa Wasabi)] 測試同人誌',
+          'english': '[Dagashiya (Misa Wasabi)] Test Doujin',
+        },
+        'upload_date': 1765756800,
+        'cover': {'path': 'galleries/2999001/cover.jpg.webp'},
+        'num_pages': 2,
+        'tags': [
+          {'type': 'artist', 'name': 'misa wasabi'},
+          {'type': 'group', 'name': 'dagashiya'},
+          {'type': 'language', 'name': 'chinese'},
+          {'type': 'tag', 'name': 'full color'},
+        ],
+        'pages': [
+          {'number': 1, 'path': 'galleries/2999001/1.jpg'},
+          {'number': 2, 'path': 'galleries/2999001/2.jpg'},
+        ],
+      };
+
+      final detail = NhentaiSource.parseGalleryDetail(
+        detailJson,
+        baseUrl: 'https://nhentai.net',
+      );
+      expect(detail.author, '社團：dagashiya · 畫師：misa wasabi');
+      expect(detail.tags, contains('畫師:misa wasabi'));
+      expect(detail.tags, contains('社團:dagashiya'));
+      expect(detail.description, contains('#512345'));
+
+      final pages = NhentaiSource.parseGalleryPages(
+        detailJson,
+        headers: const {'Referer': 'https://nhentai.net/'},
+      );
+      expect(pages.length, 2);
+      expect(pages[0].imageUrl, 'https://i3.nhentai.net/galleries/2999001/1.jpg');
+      expect(pages[1].imageUrl, 'https://i3.nhentai.net/galleries/2999001/2.jpg');
+    });
+  });
+
+  group('WnacgSource offline parsing & top-pinned Artist/Group categories', () {
+    test('pins 畫師, 社團, and 無修正 at the very top of genreOptions and expands CN+EN uncensored queries', () {
+      final src = WnacgSource();
+      final genres = src.browseOptions.genreOptions;
+      expect(genres[0].key, 'artist');
+      expect(genres[0].label, '畫師');
+      expect(genres[1].key, 'group');
+      expect(genres[1].label, '社團');
+      expect(genres[2].key, 'uncensored');
+      expect(genres[2].label, '無修正');
+      expect(src.browseOptions.showFiltersDuringSearch, isTrue);
+      expect(src.contentMode, AppContentMode.darkManga);
+
+      expect(
+        WnacgSource.buildSearchTerms(
+          '',
+          filter: const SourceBrowseFilter(genreKey: 'uncensored'),
+        ),
+        ['無修正', 'uncensored'],
+      );
+      expect(
+        WnacgSource.buildSearchTerms(
+          '純愛',
+          filter: const SourceBrowseFilter(genreKey: 'uncensored'),
+        ),
+        ['純愛 無修正', '純愛 uncensored'],
+      );
+      expect(
+        WnacgSource.buildSearchTerms('無修正'),
+        ['無修正', 'uncensored'],
+      );
+    });
+
+    test('normalizes quirky //// cover URLs, parses cards, detail & gallery JS', () {
+      expect(
+        WnacgSource.normalizeImageUrl(
+          '////t4.qy0.ru/data/t/3443/23/cover.jpg',
+          baseUrl: 'https://www.wnacg.com',
+        ),
+        'https://t4.qy0.ru/data/t/3443/23/cover.jpg',
+      );
+
+      const listHtml = '''
+      <li class="li gallary_item">
+        <div class="pic_box"><a href="/photos-index-aid-344323.html"><img src="//t4.qy0.ru/data/t/3443/23/01.jpg"></a></div>
+        <div class="info">
+          <div class="title"><a href="/photos-index-aid-344323.html" title="[社團A (畫師B)] 測試本 [漢化]">[社團A (畫師B)] 測試本</a></div>
+          <div class="info_col">76張圖片， 創建於2026-12-15</div>
+        </div>
+      </li>
+      ''';
+      final albums = WnacgSource.parseAlbumListHtml(
+        listHtml,
+        baseUrl: 'https://www.wnacg.com',
+      );
+      expect(albums.length, 1);
+      expect(albums.first.id, '344323');
+      expect(albums.first.contentMode, AppContentMode.darkManga);
+      expect(albums.first.author, '社團：社團A · 畫師：畫師B');
+      expect(albums.first.lastUpdatedAt, '2026-12-15');
+      expect(albums.first.coverUrl, 'https://t4.qy0.ru/data/t/3443/23/01.jpg');
+
+      const detailHtml = '''
+      <h2>[社團A (畫師B)] 測試本 [漢化]</h2>
+      <div class="asTBcell uwthumb"><img src="////t4.qy0.ru/data/t/3443/23/cover.jpg"></div>
+      <div class="asTBcell uwconn">
+        <label>分類：同人誌 &amp; 漢化</label>
+        <label>頁數：76P</label>
+        <a class="tagshow" href="/albums-index-tag-漢化.html">漢化</a>
+        <a class="tagshow" href="/albums-index-tag-全彩.html">全彩</a>
+      </div>
+      ''';
+      final detail = WnacgSource.parseAlbumDetailHtml(
+        detailHtml,
+        url: 'https://www.wnacg.com/photos-index-aid-344323.html',
+        baseUrl: 'https://www.wnacg.com',
+      );
+      expect(detail.coverUrl, 'https://t4.qy0.ru/data/t/3443/23/cover.jpg');
+      expect(detail.tags, ['漢化', '全彩']);
+      expect(detail.latestChapterTitle, '全一冊（76 頁）');
+
+      const galleryJs = r'''
+      var imglist = [
+        { url: fast_img_host+"\/\/img5.qy0.ru\/data\/4136\/47\/0001.jpg?verify=abc", caption: "1"},
+        { url: fast_img_host+"\/\/img5.qy0.ru\/data\/4136\/47\/0002.jpg?verify=def", caption: "2"},
+        { url: "\/themes\/weitu\/images\/bg\/shoucang.jpg", caption: "promo"}
+      ];
+      ''';
+      final pages = WnacgSource.parseGalleryImagesPayload(
+        galleryJs,
+        headers: const {'Referer': 'https://www.wnacg.com/'},
+      );
+      expect(pages.length, 2);
+      expect(
+        pages[0].imageUrl,
+        'https://img5.qy0.ru/data/4136/47/0001.jpg?verify=abc',
+      );
+      expect(
+        pages[1].imageUrl,
+        'https://img5.qy0.ru/data/4136/47/0002.jpg?verify=def',
+      );
+    });
+
+    test('parses mobile UA HTML layout (cate-*, id="Cover", dv-tag, document.writeln)', () {
+      const mobileListHtml = '''
+      <ul class="col_2" id="classify_container">
+        <li class="cate-1">
+          <a class="ImgA autoHeight" href="/photos-index-aid-413647.html">
+            <img src="//t4.qy0.ru/data/t/4136/47/cover.jpg" width="100%"/>
+          </a>
+          <a class="txtA">[幻想社團 (測試畫師)] 手機版作品 [漢化]</a>
+          <span class="info">76張圖片，創建於2026-12-15</span>
+        </li>
+      </ul>
+      ''';
+      final mobileAlbums = WnacgSource.parseAlbumListHtml(
+        mobileListHtml,
+        baseUrl: 'https://www.wnacg.com',
+      );
+      expect(mobileAlbums.length, 1);
+      expect(mobileAlbums.first.id, '413647');
+      expect(mobileAlbums.first.author, '社團：幻想社團 · 畫師：測試畫師');
+      expect(mobileAlbums.first.lastUpdatedAt, '2026-12-15');
+
+      const mobileDetailHtml = '''
+      <div class="pic" id="Cover">
+        <img src="////t4.qy0.ru/data/t/4136/47/cover.jpg" title="[幻想社團 (測試畫師)] 手機版作品 [漢化]">
+      </div>
+      <a class="dv-tag" href="/albums-index-tag-1.html">全彩</a>
+      ''';
+      final mobileDetail = WnacgSource.parseAlbumDetailHtml(
+        mobileDetailHtml,
+        url: 'https://www.wnacg.com/photos-index-aid-413647.html',
+        baseUrl: 'https://www.wnacg.com',
+      );
+      expect(mobileDetail.coverUrl, 'https://t4.qy0.ru/data/t/4136/47/cover.jpg');
+      expect(mobileDetail.title, '[幻想社團 (測試畫師)] 手機版作品 [漢化]');
+      expect(mobileDetail.tags, ['全彩']);
+
+      const mobileGalleryJs =
+          r'document.writeln("var imglist = [{ url: fast_img_host+\"//img5.qy0.ru/data/4136/47/0000.jpg?verify=xyz\", caption: \"[0000]\"}];");';
+      final mobilePages = WnacgSource.parseGalleryImagesPayload(
+        mobileGalleryJs,
+        headers: const {'Referer': 'https://www.wnacg.com/'},
+      );
+      expect(mobilePages.length, 1);
+      expect(
+        mobilePages.first.imageUrl,
+        'https://img5.qy0.ru/data/4136/47/0000.jpg?verify=xyz',
+      );
+    });
+  });
+
+  group('3-mode isolation, hidden mock sources & drag-reorder persistence', () {
+    test('hides mock sources by default and persists custom source order per mode', () async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+      final settings = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      // Mock sources are hidden by default
+      expect(settings.settings.showMockSources, isFalse);
+      expect(
+        settings.sourcesForCurrentMode.any((s) => s.isMockSource),
+        isFalse,
+      );
+
+      // Reorder manga sources and verify persistence across reload
+      final reordered = ['manhuagui', 'mangadex', 'mangacopy', 'manhuaren'];
+      await settings.setSourceOrderForCurrentMode(reordered);
+      expect(
+        settings.sourcesForCurrentMode.map((s) => s.id).toList(),
+        reordered,
+      );
+
+      final reloaded = storage.loadSettings();
+      expect(reloaded.sourceOrderFor(AppContentMode.manga), reordered);
+
+      // Switch to Dark Manga mode -> shows nhentai & wnacg, reorderable independently
+      await settings.setContentMode(AppContentMode.darkManga);
+      expect(
+        settings.sourcesForCurrentMode.map((s) => s.id).toList(),
+        ['nhentai', 'wnacg'],
+      );
+      await settings.setSourceOrderForCurrentMode(['wnacg', 'nhentai']);
+      expect(
+        settings.sourcesForCurrentMode.map((s) => s.id).toList(),
+        ['wnacg', 'nhentai'],
+      );
+
+      // Manga order remains intact
+      await settings.setContentMode(AppContentMode.manga);
+      expect(
+        settings.sourcesForCurrentMode.map((s) => s.id).toList(),
+        reordered,
+      );
+    });
+
+    test('isolates Bookshelf and History cleanly across all 3 content modes', () async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      const m = Manga(
+        id: 'm1',
+        sourceId: 'mangacopy',
+        title: '一般漫畫',
+        url: 'https://example.com/m1',
+        coverUrl: '',
+        contentMode: AppContentMode.manga,
+      );
+      const n = Manga(
+        id: 'n1',
+        sourceId: 'bilinovel',
+        title: '輕小說作品',
+        url: 'https://example.com/n1',
+        coverUrl: '',
+        contentMode: AppContentMode.novel,
+      );
+      const d = Manga(
+        id: 'd1',
+        sourceId: 'nhentai',
+        title: '暗黑漫作品',
+        url: 'https://nhentai.net/g/1/',
+        coverUrl: '',
+        contentMode: AppContentMode.darkManga,
+      );
+
+      await bookshelf.toggleFavorite(m);
+      await bookshelf.toggleFavorite(n);
+      await bookshelf.toggleFavorite(d);
+      await bookshelf.updateReadingProgress(
+        manga: d,
+        chapter: const Chapter(
+          id: 'nh_1',
+          title: '全一冊',
+          url: 'https://nhentai.net/g/1/',
+          index: 0,
+        ),
+        pageIndex: 3,
+        totalPages: 24,
+      );
+
+      expect(
+        bookshelf.favoritesForMode(contentMode: AppContentMode.manga).map((e) => e.manga.id),
+        ['m1'],
+      );
+      expect(
+        bookshelf.favoritesForMode(contentMode: AppContentMode.novel).map((e) => e.manga.id),
+        ['n1'],
+      );
+      expect(
+        bookshelf.favoritesForMode(contentMode: AppContentMode.darkManga).map((e) => e.manga.id),
+        ['d1'],
+      );
+      expect(
+        bookshelf.readingHistoryForMode(contentMode: AppContentMode.darkManga).length,
+        1,
+      );
+      expect(
+        bookshelf.readingHistoryForMode(contentMode: AppContentMode.manga),
+        isEmpty,
+      );
+    });
+
+    testWidgets('Bookshelf switches to Dark Manga mode & Settings puts Updates top and Sources collapsed bottom',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+
+      await tester.pumpWidget(
+        MangaReaderApp(
+          storage: storage,
+          sourceRegistry: registry,
+          seedDemoOnLaunch: false,
+          checkUpdatesOnLaunch: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap 暗黑漫 pill on Bookshelf
+      await tester.tap(find.byKey(const ValueKey('bookshelf_mode_darkManga')));
+      await tester.pumpAndSettle();
+      expect(find.text('暗黑漫書架'), findsOneWidget);
+      expect(find.text('暗黑歷史'), findsOneWidget);
+      expect(find.text('搜暗黑'), findsOneWidget);
+
+      // Open Settings tab
+      await tester.tap(find.text('設定'));
+      await tester.pumpAndSettle();
+
+      // System update section is immediately visible at the top without scrolling
+      expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
+
+      // Data Sources section is collapsed at the very bottom (Base URL input hidden until expanded)
+      expect(find.text('儲存網域'), findsNothing);
+      final settingsScrollable = find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings_sources_expansion')),
+        250,
+        scrollable: settingsScrollable,
+      );
+      expect(find.text('資料來源與網域設定'), findsOneWidget);
+      expect(find.text('儲存網域'), findsNothing);
+
+      // Expanding reveals Base URL editor and Mock toggle
+      await tester.tap(find.byKey(const ValueKey('settings_sources_expansion')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('顯示測試資料來源（Mock）'),
+        120,
+        scrollable: settingsScrollable,
+      );
+      expect(find.text('顯示測試資料來源（Mock）'), findsOneWidget);
+    });
+  });
+}

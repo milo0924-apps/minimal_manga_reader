@@ -2,12 +2,13 @@ import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
 import '../models/novel_content.dart';
+import '../models/reader_settings.dart';
 import '../models/source_browse.dart';
 
 /// Source Adapter Pattern interface decoupling the UI & local bookshelf
 /// from any specific website's HTML/API structure.
 abstract class MangaSource {
-  /// Unique stable identifier for this source (e.g. 'mangacopy', 'mangadex', 'manhuagui', 'manhuaren', 'copynovel', 'mock').
+  /// Unique stable identifier for this source.
   String get id;
 
   /// Human-readable display name shown in Settings & Search.
@@ -16,6 +17,13 @@ abstract class MangaSource {
   /// Whether this source provides Light Novels (text + optional illustrations)
   /// instead of image-based Manga chapters.
   bool get isNovelSource => false;
+
+  /// Content category this source belongs to (Manga, Light Novel, or Dark Manga).
+  AppContentMode get contentMode =>
+      isNovelSource ? AppContentMode.novel : AppContentMode.manga;
+
+  /// True for offline test/mock sources (hidden from normal UI by default).
+  bool get isMockSource => false;
 
   /// Configurable Base URL so domain changes can be updated from Settings.
   String get baseUrl;
@@ -33,8 +41,17 @@ abstract class MangaSource {
     int page = 1,
   });
 
-  /// Search manga or light novels by keyword.
+  /// Search works by keyword.
   Future<List<Manga>> searchManga(String keyword, {int page = 1});
+
+  /// Search works by keyword with active sort/category filter context
+  /// (e.g. searching specifically by Artist or Group/Circle in Dark Manga mode).
+  Future<List<Manga>> searchMangaWithFilter(
+    String keyword, {
+    SourceBrowseFilter filter = const SourceBrowseFilter(),
+    int page = 1,
+  }) =>
+      searchManga(keyword, page: page);
 
   /// Fetch full metadata (cover, author, description, tags) for a work URL.
   Future<Manga> getMangaDetail(String url);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -10,12 +11,18 @@ import 'manga_detail_screen.dart';
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
+  static String _modeNoun(AppContentMode mode) => switch (mode) {
+        AppContentMode.novel => '輕小說',
+        AppContentMode.darkManga => '暗黑漫',
+        AppContentMode.manga => '漫畫',
+      };
+
   Future<void> _confirmClearAll(
     BuildContext context,
     BookshelfProvider bookshelf,
-    bool isNovelMode,
+    AppContentMode contentMode,
   ) async {
-    final noun = isNovelMode ? '輕小說' : '漫畫';
+    final noun = _modeNoun(contentMode);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -36,7 +43,7 @@ class HistoryScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      await bookshelf.clearReadingHistory(isNovelMode: isNovelMode);
+      await bookshelf.clearReadingHistory(contentMode: contentMode);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('已清空$noun閱讀歷史紀錄')),
@@ -60,18 +67,24 @@ class HistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final bookshelf = context.watch<BookshelfProvider>();
     final settings = context.watch<SettingsProvider>();
-    final isNovelMode = settings.isNovelMode;
-    final noun = isNovelMode ? '輕小說' : '漫畫';
+    final contentMode = settings.contentMode;
+    final noun = _modeNoun(contentMode);
     final registry = settings.sourceRegistry;
-    final history = bookshelf.readingHistoryForMode(isNovelMode: isNovelMode);
+    final history = bookshelf.readingHistoryForMode(contentMode: contentMode);
+
+    final title = switch (contentMode) {
+      AppContentMode.novel => '輕小說歷史',
+      AppContentMode.darkManga => '暗黑漫歷史',
+      AppContentMode.manga => '閱讀歷史',
+    };
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isNovelMode ? '輕小說歷史' : '閱讀歷史'),
+        title: Text(title),
         actions: [
           if (history.isNotEmpty)
             TextButton.icon(
-              onPressed: () => _confirmClearAll(context, bookshelf, isNovelMode),
+              onPressed: () => _confirmClearAll(context, bookshelf, contentMode),
               icon: const Icon(Icons.delete_sweep_outlined, size: 18),
               label: const Text('清空'),
             ),

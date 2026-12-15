@@ -24,6 +24,9 @@ class MockNovelSource extends MangaSource {
   bool get isNovelSource => true;
 
   @override
+  bool get isMockSource => true;
+
+  @override
   String get baseUrl => _baseUrl;
 
   @override
