@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -329,7 +330,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (_chapters.isNotEmpty && !_manga.isNovel)
+          if (_chapters.isNotEmpty && !_manga.isNovel && !kIsWeb)
             IconButton(
               tooltip: _selectionMode ? '退出批次下載' : '批次下載章節',
               icon: Icon(

@@ -1,12 +1,13 @@
 import 'package:dio/dio.dart';
 
 import '../constants/app_constants.dart';
+import 'web_proxy.dart';
 
 /// Shared HTTP client wrapper configured with mobile User-Agent and dynamic Referer.
 /// Designed to be injected into real [MangaSource] adapters (e.g., Step 2).
 class AppHttpClient {
   AppHttpClient({required String baseUrl}) : _baseUrl = _normalizeBaseUrl(baseUrl) {
-    _dio = Dio(
+    _dio = WebProxy.createDio(
       BaseOptions(
         baseUrl: _baseUrl,
         connectTimeout: const Duration(seconds: 15),

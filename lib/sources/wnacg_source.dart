@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
+import '../core/network/web_proxy.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
@@ -19,7 +20,7 @@ class WnacgSource extends MangaSource {
     Dio? dio,
   })  : _baseUrl = _normalizeBaseUrl(baseUrl),
         _dio = dio ??
-            Dio(
+            WebProxy.createDio(
               BaseOptions(
                 connectTimeout: const Duration(seconds: 15),
                 receiveTimeout: const Duration(seconds: 20),

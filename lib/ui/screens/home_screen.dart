@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -39,7 +40,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _checkUpdatesAtStartup() async {
-    if (!mounted) return;
+    // Web/PWA version updates automatically via Vercel deployments (no APK needed).
+    if (!mounted || kIsWeb) return;
     final settingsProvider = context.read<SettingsProvider>();
     final settings = settingsProvider.settings;
     if (!settings.autoCheckUpdateOnStartup) return;

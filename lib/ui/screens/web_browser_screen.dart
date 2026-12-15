@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/platform/external_url_launcher.dart';
 import '../../core/web/web_image_extractor.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
@@ -53,6 +55,8 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     _extractAsNovel = widget.isNovelMode;
     _currentUrl = _normalizeInputUrl(widget.initialUrl);
     _urlController = TextEditingController(text: _currentUrl);
+
+    if (kIsWeb) return;
 
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -370,6 +374,83 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     final bookmarkProvider = context.watch<WebBookmarkProvider>();
     final isBookmarked = bookmarkProvider.isBookmarked(_currentUrl);
     final colorScheme = Theme.of(context).colorScheme;
+
+    if (kIsWeb) {
+      final bookmarks = bookmarkProvider.bookmarks;
+      return Scaffold(
+        appBar: AppBar(title: const Text('網頁書籤與外部網站')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '網頁版（iOS Safari / PWA）',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '所有內建漫畫、輕小說與暗黑漫來源皆可直接於「搜尋」分頁流暢閱讀。'
+                    '如需瀏覽外部網站，可在下方輸入網址並以 Safari 新分頁開啟。',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _urlController,
+                          keyboardType: TextInputType.url,
+                          decoration: const InputDecoration(
+                            hintText: '輸入網址...',
+                            isDense: true,
+                          ),
+                          onSubmitted: (v) =>
+                              ExternalUrlLauncher.openUrl(_normalizeInputUrl(v)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => ExternalUrlLauncher.openUrl(
+                          _normalizeInputUrl(_urlController.text),
+                        ),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('開啟'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              '常用網頁書籤',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            for (final bm in bookmarks)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.public_rounded),
+                title: Text(bm.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(bm.url, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                onTap: () => ExternalUrlLauncher.openUrl(bm.url),
+              ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(

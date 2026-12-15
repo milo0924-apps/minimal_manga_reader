@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/crypto/lz_string_helper.dart';
+import '../core/network/web_proxy.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
@@ -29,7 +30,7 @@ class ManhuaguiSource extends MangaSource {
   })  : _baseUrl = _normalizeBaseUrl(baseUrl),
         _isInjectedDio = dio != null {
     _dio = dio ??
-        Dio(
+        WebProxy.createDio(
           BaseOptions(
             connectTimeout: const Duration(seconds: 12),
             receiveTimeout: const Duration(seconds: 15),

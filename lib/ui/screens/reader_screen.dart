@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/network/web_proxy.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
@@ -14,6 +15,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../widgets/local_file_image.dart';
 import '../widgets/reader_zoomable_page.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -308,8 +310,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _prefetchedUrls.add(page.imageUrl);
 
       final provider = CachedNetworkImageProvider(
-        page.imageUrl,
-        headers: page.headers.isEmpty ? null : page.headers,
+        WebProxy.proxyImageUrl(page.imageUrl, page.headers),
+        headers: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
       );
       unawaited(
         precacheImage(provider, context).catchError((_) {
@@ -825,8 +827,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
             }
             final page = _pages[index];
             if (page.isLocalFile) {
-              return Image.file(
-                File(page.localFilePath!),
+              return buildLocalFileImage(
+                page.localFilePath!,
                 fit: BoxFit.fitWidth,
                 width: double.infinity,
                 errorBuilder: (context, _, __) => SizedBox(
@@ -841,8 +843,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               );
             }
             return CachedNetworkImage(
-              imageUrl: page.imageUrl,
-              httpHeaders: page.headers.isEmpty ? null : page.headers,
+              imageUrl: WebProxy.proxyImageUrl(page.imageUrl, page.headers),
+              httpHeaders:
+                  (kIsWeb || page.headers.isEmpty) ? null : page.headers,
               fit: BoxFit.fitWidth,
               width: double.infinity,
               placeholder: (context, _) => SizedBox(
@@ -958,15 +961,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget _buildSpreadImage(MangaPage page, {required bool alignRight}) {
     final align = alignRight ? Alignment.centerRight : Alignment.centerLeft;
     if (page.isLocalFile) {
-      return Image.file(
-        File(page.localFilePath!),
+      return buildLocalFileImage(
+        page.localFilePath!,
         fit: BoxFit.contain,
         alignment: align,
       );
     }
     return CachedNetworkImage(
-      imageUrl: page.imageUrl,
-      httpHeaders: page.headers.isEmpty ? null : page.headers,
+      imageUrl: WebProxy.proxyImageUrl(page.imageUrl, page.headers),
+      httpHeaders: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
       fit: BoxFit.contain,
       alignment: align,
       placeholder: (context, _) => const Center(

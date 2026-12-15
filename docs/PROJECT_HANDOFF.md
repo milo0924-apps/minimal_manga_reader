@@ -112,6 +112,11 @@ flutter test
 - **雲端自動編譯（最省事）**：推送到 `main` 分支即自動觸發 [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml)，約 3～4 分鐘可從 Releases 或 Actions Artifacts 下載 `minimal-manga-reader-arm64-v8a.apk`（Z Fold 6 推薦）與通用版 APK。
 - **本機編譯**：執行 `scripts/build_android_apk.ps1 -SplitPerAbi`（或參考 `docs/ANDROID_BUILD_CHECKLIST.md`）。
 
+### 網頁版（iOS Safari / PWA）與 Vercel 部署
+- **跨平台 Web 相容層**：[web_proxy.dart](../lib/core/network/web_proxy.dart) 在 `kIsWeb == true` 時自動將所有來源的 HTTP 請求與防盜鏈圖片改道至同源 `/api/proxy`，Android 原生建置完全零影響；所有 `dart:io` 與 `path_provider` 均透過條件匯入隔離（`download_service_io/web.dart`、`local_file_image_io/web.dart`、`external_url_launcher_io/web.dart`）。
+- **Vercel Serverless Proxy**：[api/proxy.js](../api/proxy.js) 支援 GET／POST 轉發、`Referer`/`User-Agent`/`Cookie` 還原、SSRF 內網防護與 Vercel Edge 圖片快取（24 小時）。
+- **一鍵部署設定**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。在 Vercel 匯入 `milo0924-apps/minimal_manga_reader` 即可自動建置與部署。
+
 ---
 
 ## 5. 換電腦繼續開發的標準流程

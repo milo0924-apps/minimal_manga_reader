@@ -1,11 +1,12 @@
 import 'dart:collection';
-import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../../core/network/web_proxy.dart';
 
 /// Cached cover image widget supporting custom HTTP headers (User-Agent / Referer),
 /// plus an automatic multi-strategy [Dio] byte-fetch fallback (normal headers,
@@ -70,7 +71,7 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
   static const String _safeAccept =
       'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8';
 
-  static final Dio _fallbackDio = Dio(
+  static final Dio _fallbackDio = WebProxy.createDio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 12),
       receiveTimeout: const Duration(seconds: 15),
@@ -177,12 +178,13 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
           error.type == DioExceptionType.sendTimeout) {
         return '連線逾時';
       }
-      final inner = error.error;
-      if (inner is HandshakeException || inner is TlsException) {
+      final innerStr = error.error?.toString() ?? '';
+      if (innerStr.contains('HandshakeException') ||
+          innerStr.contains('TlsException')) {
         return 'SSL 錯誤';
       }
-      if (inner is SocketException) {
-        final msg = inner.message.toLowerCase();
+      if (innerStr.contains('SocketException')) {
+        final msg = innerStr.toLowerCase();
         if (msg.contains('failed host lookup') || msg.contains('no address')) {
           return 'DNS 失敗';
         }
@@ -378,12 +380,14 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       );
     }
 
+    final displayUrl = WebProxy.proxyImageUrl(url, _effectiveHeaders);
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(widget.borderRadius),
       child: CachedNetworkImage(
-        key: ValueKey('${url}_$_retryGeneration'),
-        imageUrl: url,
-        httpHeaders: _effectiveHeaders,
+        key: ValueKey('${displayUrl}_$_retryGeneration'),
+        imageUrl: displayUrl,
+        httpHeaders: kIsWeb ? null : _effectiveHeaders,
         fit: widget.fit,
         fadeInDuration: const Duration(milliseconds: 180),
         placeholder: (context, _) => Container(
