@@ -309,12 +309,15 @@ void main() {
       expect(find.text('ESJ測試作品'), findsOneWidget);
       expect(find.text('嗶哩輕小說測試作品'), findsNothing);
 
-      // Switch to Dark Manga mode -> source filter bar visible with nhentai & wnacg
+      // Switch to Dark Manga mode -> accept 18+ warning -> source filter bar visible with nhentai, wnacg, jmcomic
       await tester.tap(find.byKey(const ValueKey('bookshelf_mode_darkManga')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dark_manga_warning_accept')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('bookshelf_source_filter_bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_nhentai')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_wnacg')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_jmcomic')), findsOneWidget);
 
       // Filter by wnacg
       await tester.tap(find.byKey(const ValueKey('bookshelf_source_chip_wnacg')));

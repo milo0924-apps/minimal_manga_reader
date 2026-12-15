@@ -63,11 +63,38 @@ class HistoryScreen extends StatelessWidget {
     return '${dt.year}-$m-$d';
   }
 
+  static String _viewModeLabel(MangaViewMode mode) {
+    switch (mode) {
+      case MangaViewMode.compactGrid:
+        return '小圖示';
+      case MangaViewMode.mediumGrid:
+        return '中圖示';
+      case MangaViewMode.largeGrid:
+        return '大圖示';
+      case MangaViewMode.detailedList:
+        return '詳細資料';
+    }
+  }
+
+  static IconData _viewModeIcon(MangaViewMode mode) {
+    switch (mode) {
+      case MangaViewMode.compactGrid:
+        return Icons.apps_rounded;
+      case MangaViewMode.mediumGrid:
+        return Icons.grid_view_rounded;
+      case MangaViewMode.largeGrid:
+        return Icons.crop_portrait_rounded;
+      case MangaViewMode.detailedList:
+        return Icons.view_list_rounded;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bookshelf = context.watch<BookshelfProvider>();
     final settings = context.watch<SettingsProvider>();
     final contentMode = settings.contentMode;
+    final viewMode = settings.settings.historyViewMode;
     final noun = _modeNoun(contentMode);
     final registry = settings.sourceRegistry;
     final history = bookshelf.readingHistoryForMode(contentMode: contentMode);
@@ -82,6 +109,20 @@ class HistoryScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          PopupMenuButton<MangaViewMode>(
+            tooltip: '檢視方式',
+            icon: Icon(_viewModeIcon(viewMode)),
+            onSelected: settings.setHistoryViewMode,
+            itemBuilder: (context) => MangaViewMode.values
+                .map(
+                  (mode) => CheckedPopupMenuItem<MangaViewMode>(
+                    value: mode,
+                    checked: viewMode == mode,
+                    child: Text(_viewModeLabel(mode)),
+                  ),
+                )
+                .toList(),
+          ),
           if (history.isNotEmpty)
             TextButton.icon(
               onPressed: () => _confirmClearAll(context, bookshelf, contentMode),
@@ -112,41 +153,190 @@ class HistoryScreen extends StatelessWidget {
                 ],
               ),
             )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-              itemCount: history.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final entry = history[index];
-                final source = registry.resolve(entry.manga.sourceId);
-                return Dismissible(
-                  key: ValueKey('hist_${entry.manga.sourceId}_${entry.manga.id}'),
-                  direction: DismissDirection.endToStart,
-                  background: Container(
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.delete_outline_rounded,
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                    ),
-                  ),
-                  onDismissed: (_) {
-                    bookshelf.removeFromHistory(entry.manga);
+          : (viewMode == MangaViewMode.detailedList
+              ? ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                  itemCount: history.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final entry = history[index];
+                    final source = registry.resolve(entry.manga.sourceId);
+                    return Dismissible(
+                      key: ValueKey(
+                          'hist_${entry.manga.sourceId}_${entry.manga.id}'),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.delete_outline_rounded,
+                          color:
+                              Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                      ),
+                      onDismissed: (_) {
+                        bookshelf.removeFromHistory(entry.manga);
+                      },
+                      child: _HistoryTile(
+                        entry: entry,
+                        headers: source.imageHeaders,
+                        sourceLabel:
+                            registry.shortLabelFor(entry.manga.sourceId),
+                        timeLabel: _formatRelativeTime(entry.lastReadAt),
+                        onDelete: () => bookshelf.removeFromHistory(entry.manga),
+                      ),
+                    );
                   },
-                  child: _HistoryTile(
-                    entry: entry,
-                    headers: source.imageHeaders,
-                    sourceLabel: registry.shortLabelFor(entry.manga.sourceId),
-                    timeLabel: _formatRelativeTime(entry.lastReadAt),
-                    onDelete: () => bookshelf.removeFromHistory(entry.manga),
+                )
+              : _buildHistoryGrid(
+                  context: context,
+                  history: history,
+                  viewMode: viewMode,
+                  settings: settings,
+                  bookshelf: bookshelf,
+                )),
+    );
+  }
+
+  Widget _buildHistoryGrid({
+    required BuildContext context,
+    required List<ReadingProgress> history,
+    required MangaViewMode viewMode,
+    required SettingsProvider settings,
+    required BookshelfProvider bookshelf,
+  }) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isLargeScreen = screenWidth >= 600;
+    final isCompact = viewMode == MangaViewMode.compactGrid;
+    final isLargeGrid = viewMode == MangaViewMode.largeGrid;
+    final crossAxisCount = switch (viewMode) {
+      MangaViewMode.compactGrid => isLargeScreen ? 6 : 4,
+      MangaViewMode.mediumGrid => isLargeScreen ? 4 : 3,
+      MangaViewMode.largeGrid => isLargeScreen ? 3 : 2,
+      MangaViewMode.detailedList => 1,
+    };
+    final registry = settings.sourceRegistry;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
+        crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
+        childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
+      ),
+      itemCount: history.length,
+      itemBuilder: (context, index) {
+        final entry = history[index];
+        final source = registry.resolve(entry.manga.sourceId);
+        return InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MangaDetailScreen(manga: entry.manga),
+              ),
+            );
+          },
+          onLongPress: () => bookshelf.removeFromHistory(entry.manga),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MangaCoverImage(
+                      imageUrl: entry.manga.coverUrl,
+                      headers: source.imageHeaders,
+                    ),
+                    Positioned(
+                      left: 5,
+                      top: 5,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.68),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          registry.shortLabelFor(entry.manga.sourceId),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (entry.lastChapterTitle != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 3,
+                          ),
+                          decoration: const BoxDecoration(
+                            borderRadius: BorderRadius.vertical(
+                              bottom: Radius.circular(10),
+                            ),
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black87],
+                            ),
+                          ),
+                          child: Text(
+                            entry.progressSummary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: isCompact ? 9 : 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                entry.manga.title,
+                maxLines: isLargeGrid ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: isCompact ? 11.5 : (isLargeGrid ? 14 : 13),
+                ),
+              ),
+              if (!isCompact) ...[
+                const SizedBox(height: 2),
+                Text(
+                  _formatRelativeTime(entry.lastReadAt),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colorScheme.onSurfaceVariant,
                   ),
-                );
-              },
-            ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

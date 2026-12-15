@@ -50,12 +50,18 @@
       - 透過公開 JSON API v2（`/api/v2/galleries`、`/api/v2/search`、`/api/v2/galleries/{id}`）運作（注意舊版 `/api/galleries/*` 會回傳 403，必須使用 `/api/v2/`），封面圖床 `https://t3.nhentai.net/`、內頁原圖 `https://i3.nhentai.net/`。
       - 分類列將**「畫師（`artist`）」、「社團（`group`）」與「無修正（`uncensored`）」置頂**（索引 0～2），搜尋時自動轉換為 `artist:`／`group:`／`tag:uncensored`（輸入中文「無修正／无修正」亦自動對應英文 `tag:uncensored`），並支援直接輸入 5～8 位番號查找與 `[社團 (畫師)]` 標題解析；詳情頁（[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart)）的畫師／社團名稱與標籤皆改為一鍵搜尋按鈕，點擊即以獨立搜尋頁直接查找同畫師／同社團作品（返回時保留原搜尋進度）。
   11. **紳士漫畫（`wnacg`，暗黑漫來源）** — [wnacg_source.dart](../lib/sources/wnacg_source.dart)
-      - 預設 `https://www.wnacg.com`，同時相容行動版（`cate-*`、`id="Cover"`、`dv-tag`、`document.writeln` 跳脫引號）與桌面版 HTML 結構，自動正規化 `////t4.qy0.ru/...` 四斜線封面網址與 `\/` 轉義圖片陣列；並完整支援多話合集系列（解析 `#dv-ch-list` 並自動分頁請求 `/?ctl=photos&act=chapters&sid={sid}&page={p}` 載入全部話次，每話以獨立 `chid` 讀取 `/photos-gallery-aid-{chid}.html` 圖片）。
-      - 分類列同樣將**「畫師」、「社團」與「無修正」置頂**；選擇或搜尋「無修正」時會同時平行查詢中文「無修正」與英文 `uncensored` 並交錯去重合併結果，並支援同人誌／單行本／雜誌短篇／CG 畫集／3D／Cosplay 等分類。
+      - 預設 `https://www.wnacg.com`，同時相容行動版與桌面版 HTML 結構，自動正規化四斜線封面網址與轉義圖片陣列，並支援多話合集分頁。分類列將**「全部」置頂、其次「無修正」**（移除畫師／社團分類標籤，詳情頁仍保留一鍵畫師／社團搜尋）。
+  12. **KLZ9 生肉（`klz9`，全日文生肉漫畫來源）** — [klz9_source.dart](../lib/sources/klz9_source.dart)
+      - 預設使用免驗證官方鏡像 `https://jestful.net`（設定頁可切換 `https://klz9.com`／`https://weloma.art`），支援人氣／最新更新排序、15 種日漫分類、自動解開 Base64 高畫質封面網址、正序章節列表與內頁生肉圖。
+  13. **禁漫天堂（`jmcomic`，暗黑漫來源）** — [jmcomic_source.dart](../lib/sources/jmcomic_source.dart) ＋ [jmcomic_descrambler.dart](../lib/core/crypto/jmcomic_descrambler.dart) ＋ [manga_page_image.dart](../lib/ui/widgets/manga_page_image.dart)
+      - 預設使用免驗證官方分流 `https://18comic.ink`（設定頁可改 `https://18comic.vip` 等），支援直查 JM 番號、多話連載與單本詳情、登入限定作品提示，以及純 Dart RFC 1321 MD5 ＋ GPU `Canvas.drawImageRect` 即時解混淆還原切割圖片（Android 與 Flutter Web 皆 60 FPS 流暢無需 CPU 重編碼）。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
-- **書架與搜尋檢視／排序**：支援小圖示／中圖示／詳細資料（Z Fold 6 寬度 ≥ 600dp 自動增加欄數）；書架支援最近閱讀、最新更新、加入書架時間、書名排序與來源／有更新篩選列。
+- **書架、歷史與搜尋檢視／排序**：三頁皆支援**小圖示／中圖示／大圖示／詳細資料**四種檢視（Z Fold 6 寬度 ≥ 600dp 自動增加欄數）；書架支援最近閱讀、最新更新、加入書架時間、書名排序與來源／有更新篩選列；搜尋頁採客製化 `PillChip`（徹底修正 Flutter Web 中文分類截斷問題）、向下滑動自動向上收合分類列，並於電腦／網頁版提供左右 `<` `>` 捲動箭頭按鈕與滑鼠拖曳捲動。
+- **暗黑漫 18 禁初次確認與單話縮圖預覽**：首次點進「暗黑漫」會彈出 18 禁成人內容提醒（`ReaderSettings.acceptedDarkMangaWarning` 確認一次後即不再重複跳出）；單話暗黑漫詳情頁預設直接顯示頁面縮圖網格（`ReaderSettings.darkMangaShowThumbnails`，可於詳情頁或設定隨時切換回話數列表），點任一縮圖直跳該頁閱讀。
+- **全模式雙指縮放**：條漫模式（`InteractiveViewer` ＋雙擊放大＋右下角還原比例按鈕）與日漫單頁／雙頁模式皆完整支援雙指放大縮小。
+- **設定頁依重要性由上至下重排 ＋ 使用說明與教學頁（[user_guide_screen.dart](../lib/ui/screens/user_guide_screen.dart)）**：常用功能置頂（Google 雲端同步 → 使用說明與教學 → 閱讀體驗與顯示設定 → 外觀與輕小說排版 → 版本更新 → 意見回饋與免責聲明），低頻維護項目（空間清理、手動 JSON 備份、GitHub 進階設定、資料來源與網域設定）集中收合置底；內建圖文步驟教學 iOS Safari「加入主畫面」當成獨立 App 與網頁模式提取圖片用法。
 - **章節列表多欄設定與「話／卷／番外」分類**：[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart) ＋ [chapter_classifier.dart](../lib/core/chapters/chapter_classifier.dart) 自動將各來源章節（含拷貝漫畫多組 `default`/`tankobon`、漫畫櫃、漫畫人、輕小說等）分為「話／卷／番外／全部」獨立頁籤，預設優先顯示「話」以清晰辨識最新連載進度；同時支援 1 欄詳細列表或每行顯示 2～5 個章節與批次下載。
 - **最後更新日期與 `NEW／新` 章節提示**：所有來源皆擷取正規化最後更新日期（`Manga.lastUpdatedAt`／`ReadingProgress.latestChapterDate`），於書架、搜尋、詳情頁顯示；下拉檢查更新會記錄具體新章節 ID（`ReadingProgress.newChapterIds`），書架卡片與詳情頁最新更新的該一話均會標示 `NEW`（或近 7 日更新標示 `新`），閱讀該話後自動清除。
 - **離線章節下載快取**：[download_service.dart](../lib/services/download_service.dart) ＋ [download_provider.dart](../lib/providers/download_provider.dart)，圖片帶防盜鏈標頭存於 App 文件目錄，閱讀器離線優先讀取。

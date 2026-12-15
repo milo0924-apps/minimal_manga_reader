@@ -4,6 +4,8 @@ import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
 import 'esjzone_source.dart';
 import 'guazi_source.dart';
+import 'jmcomic_source.dart';
+import 'klz9_source.dart';
 import 'line_webtoon_source.dart';
 import 'manga_source.dart';
 import 'mangacopy_source.dart';
@@ -55,6 +57,9 @@ class SourceRegistry {
       'guazi': GuaziSource(
         baseUrl: mergedUrls['guazi'] ?? AppConstants.defaultGuaziBaseUrl,
       ),
+      'klz9': Klz9Source(
+        baseUrl: mergedUrls['klz9'] ?? AppConstants.defaultKlz9BaseUrl,
+      ),
       'mock': MockMangaSource(
         baseUrl: mergedUrls['mock'] ?? AppConstants.defaultSourceBaseUrl,
       ),
@@ -75,6 +80,9 @@ class SourceRegistry {
       ),
       'wnacg': WnacgSource(
         baseUrl: mergedUrls['wnacg'] ?? AppConstants.defaultWnacgBaseUrl,
+      ),
+      'jmcomic': JmComicSource(
+        baseUrl: mergedUrls['jmcomic'] ?? AppConstants.defaultJmComicBaseUrl,
       ),
     };
 
@@ -185,6 +193,8 @@ class SourceRegistry {
         return 'WEBTOON';
       case 'guazi':
         return '瓜子漫畫';
+      case 'klz9':
+        return 'KLZ9生肉';
       case 'mock':
         return '測試';
       case 'bilinovel':
@@ -199,6 +209,8 @@ class SourceRegistry {
         return 'nhentai';
       case 'wnacg':
         return '紳士漫畫';
+      case 'jmcomic':
+        return '禁漫天堂';
       default:
         return _sources[sourceId]?.name ?? sourceId;
     }

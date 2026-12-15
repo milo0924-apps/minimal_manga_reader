@@ -7,6 +7,7 @@ import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/manga_cover_image.dart';
+import '../widgets/pill_chip.dart';
 import 'manga_detail_screen.dart';
 import 'web_browser_screen.dart';
 
@@ -43,6 +44,8 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         return '小圖示';
       case MangaViewMode.mediumGrid:
         return '中圖示';
+      case MangaViewMode.largeGrid:
+        return '大圖示';
       case MangaViewMode.detailedList:
         return '詳細資料';
     }
@@ -54,6 +57,8 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         return Icons.apps_rounded;
       case MangaViewMode.mediumGrid:
         return Icons.grid_view_rounded;
+      case MangaViewMode.largeGrid:
+        return Icons.crop_portrait_rounded;
       case MangaViewMode.detailedList:
         return Icons.view_list_rounded;
     }
@@ -133,6 +138,40 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
 
     Future<void> selectMode(AppContentMode mode) async {
       if (contentMode == mode) return;
+      if (mode == AppContentMode.darkManga &&
+          !settings.acceptedDarkMangaWarning) {
+        final accepted = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            icon: Icon(
+              Icons.warning_amber_rounded,
+              size: 36,
+              color: Theme.of(ctx).colorScheme.error,
+            ),
+            title: const Text('成人內容提醒（18+）'),
+            content: const Text(
+              '此為 18 禁（成人限定）頁面，包含僅限成年人閱讀之內容。\n\n'
+              '如您未滿 18 歲或沒有興趣，請直接返回；若點擊「已滿 18 歲，接受並進入」，之後將不再跳出此通知。',
+            ),
+            actions: [
+              TextButton(
+                key: const ValueKey('dark_manga_warning_cancel'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('直接返回'),
+              ),
+              FilledButton(
+                key: const ValueKey('dark_manga_warning_accept'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('已滿 18 歲，接受並進入'),
+              ),
+            ],
+          ),
+        );
+        if (accepted != true || !mounted) return;
+        await settingsProvider.setAcceptedDarkMangaWarning(true);
+      }
+      if (!mounted) return;
       setState(() {
         _sourceFilter = null;
         _onlyUpdated = false;
@@ -253,45 +292,53 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
               key: const ValueKey('bookshelf_source_filter_bar'),
               height: 42,
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
                 scrollDirection: Axis.horizontal,
                 children: [
-                  ChoiceChip(
-                    label: Text('全部 (${allFavorites.length})'),
-                    selected: _sourceFilter == null && !_onlyUpdated,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() {
-                      _sourceFilter = null;
-                      _onlyUpdated = false;
-                    }),
+                  Center(
+                    child: PillChip(
+                      label: '全部 (${allFavorites.length})',
+                      selected: _sourceFilter == null && !_onlyUpdated,
+                      showCheckmark: true,
+                      onTap: () => setState(() {
+                        _sourceFilter = null;
+                        _onlyUpdated = false;
+                      }),
+                    ),
                   ),
                   if (updatedCount > 0) ...[
                     const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('有更新 ($updatedCount)'),
-                      selected: _onlyUpdated,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (sel) => setState(() {
-                        _onlyUpdated = sel;
-                        if (sel) _sourceFilter = null;
-                      }),
+                    Center(
+                      child: PillChip(
+                        label: '有更新 ($updatedCount)',
+                        selected: _onlyUpdated,
+                        showCheckmark: true,
+                        onTap: () => setState(() {
+                          _onlyUpdated = !_onlyUpdated;
+                          if (_onlyUpdated) _sourceFilter = null;
+                        }),
+                      ),
                     ),
                   ],
                   for (final sid in chipSourceIds) ...[
                     const SizedBox(width: 8),
-                    ChoiceChip(
-                      key: ValueKey('bookshelf_source_chip_$sid'),
-                      label: Text(
-                        (sourceCounts[sid] ?? 0) > 0
+                    Center(
+                      child: PillChip(
+                        key: ValueKey('bookshelf_source_chip_$sid'),
+                        label: (sourceCounts[sid] ?? 0) > 0
                             ? '${registry.shortLabelFor(sid)} (${sourceCounts[sid]})'
                             : registry.shortLabelFor(sid),
+                        selected: _sourceFilter == sid && !_onlyUpdated,
+                        showCheckmark: true,
+                        onTap: () => setState(() {
+                          final sel = !(_sourceFilter == sid && !_onlyUpdated);
+                          _sourceFilter = sel ? sid : null;
+                          _onlyUpdated = false;
+                        }),
                       ),
-                      selected: _sourceFilter == sid && !_onlyUpdated,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (sel) => setState(() {
-                        _sourceFilter = sel ? sid : null;
-                        _onlyUpdated = false;
-                      }),
                     ),
                   ],
                 ],
@@ -388,18 +435,22 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     }
 
     final isCompact = viewMode == MangaViewMode.compactGrid;
-    final crossAxisCount = isCompact
-        ? (isLargeScreen ? 6 : 4)
-        : (isLargeScreen ? 4 : 3);
+    final isLargeGrid = viewMode == MangaViewMode.largeGrid;
+    final crossAxisCount = switch (viewMode) {
+      MangaViewMode.compactGrid => isLargeScreen ? 6 : 4,
+      MangaViewMode.mediumGrid => isLargeScreen ? 4 : 3,
+      MangaViewMode.largeGrid => isLargeScreen ? 3 : 2,
+      MangaViewMode.detailedList => 1,
+    };
 
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
       physics: const AlwaysScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: isCompact ? 10 : 14,
-        crossAxisSpacing: isCompact ? 8 : 12,
-        childAspectRatio: isCompact ? 0.58 : 0.56,
+        mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
+        crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
+        childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
       ),
       itemCount: favorites.length,
       itemBuilder: (context, index) {
@@ -410,6 +461,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
           headers: source.imageHeaders,
           sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
           compact: isCompact,
+          large: isLargeGrid,
         );
       },
     );
@@ -422,12 +474,14 @@ class _BookshelfGridCard extends StatelessWidget {
     required this.headers,
     required this.sourceBadge,
     required this.compact,
+    this.large = false,
   });
 
   final ReadingProgress entry;
   final Map<String, String> headers;
   final String sourceBadge;
   final bool compact;
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -559,11 +613,11 @@ class _BookshelfGridCard extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             entry.manga.title,
-            maxLines: 1,
+            maxLines: large ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              fontSize: compact ? 11.5 : 13,
+              fontSize: compact ? 11.5 : (large ? 14 : 13),
             ),
           ),
           if (compact && entry.shortLastUpdatedDate != null) ...[

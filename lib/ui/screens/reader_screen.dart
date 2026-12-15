@@ -16,6 +16,7 @@ import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/local_file_image.dart';
+import '../widgets/manga_page_image.dart';
 import '../widgets/reader_zoomable_page.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -96,6 +97,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   PageController? _pageController;
   final ScrollController _webtoonScrollController = ScrollController();
+  final TransformationController _webtoonTransformController =
+      TransformationController();
+  TapDownDetails? _webtoonDoubleTapDetails;
+  bool _isWebtoonZoomed = false;
+  double _webtoonScale = 1.0;
   final Set<String> _prefetchedUrls = {};
 
   Chapter get _currentChapter => widget.chapters[_chapterIndex];
@@ -109,6 +115,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         widget.initialChapterIndex.clamp(0, widget.chapters.length - 1);
     _currentPageIndex = widget.initialPageIndex;
     _webtoonScrollController.addListener(_onWebtoonScroll);
+    _webtoonTransformController.addListener(_onWebtoonTransformChanged);
     _applySystemUiVisibility(visible: false);
     _loadChapter(_chapterIndex, targetPage: _currentPageIndex);
   }
@@ -118,9 +125,39 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _stopAutoScroll();
     _webtoonScrollController.removeListener(_onWebtoonScroll);
     _webtoonScrollController.dispose();
+    _webtoonTransformController.removeListener(_onWebtoonTransformChanged);
+    _webtoonTransformController.dispose();
     _pageController?.dispose();
     _applySystemUiVisibility(visible: true);
     super.dispose();
+  }
+
+  void _onWebtoonTransformChanged() {
+    final scale = _webtoonTransformController.value.getMaxScaleOnAxis();
+    final zoomed = scale > 1.02;
+    if (zoomed != _isWebtoonZoomed || (scale - _webtoonScale).abs() > 0.05) {
+      if (!mounted) return;
+      setState(() {
+        _isWebtoonZoomed = zoomed;
+        _webtoonScale = scale;
+      });
+    }
+  }
+
+  void _resetWebtoonZoom() {
+    _webtoonTransformController.value = Matrix4.identity();
+  }
+
+  void _handleWebtoonDoubleTap() {
+    if (_isWebtoonZoomed) {
+      _resetWebtoonZoom();
+      return;
+    }
+    final pos = _webtoonDoubleTapDetails?.localPosition ?? Offset.zero;
+    const targetScale = 2.2;
+    _webtoonTransformController.value = Matrix4.identity()
+      ..translate(-pos.dx * (targetScale - 1), -pos.dy * (targetScale - 1))
+      ..scale(targetScale);
   }
 
   void _applySystemUiVisibility({required bool visible}) {
@@ -808,92 +845,132 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return _buildMangaPageView(settings);
   }
 
-  /// 條漫模式：垂直無縫捲動（支援 4:3 / 9:16 / 自訂畫面寬度比例）
+  /// 條漫模式：垂直無縫捲動（支援 4:3 / 9:16 / 自訂畫面寬度比例 ＋ 雙指縮放與雙擊放大）
   Widget _buildWebtoonView(ReaderSettings settings) {
     final viewport = MediaQuery.of(context).size;
     final columnWidth = ReaderScreen.resolveWebtoonWidth(viewport, settings);
 
-    return Center(
-      child: SizedBox(
-        width: columnWidth,
-        child: ListView.builder(
-          controller: _webtoonScrollController,
-          cacheExtent: 2400,
-          padding: EdgeInsets.zero,
-          itemCount: _pages.length + 1,
-          itemBuilder: (context, index) {
-            if (index == _pages.length) {
-              return _buildChapterEndFooter();
-            }
-            final page = _pages[index];
-            if (page.isLocalFile) {
-              return buildLocalFileImage(
-                page.localFilePath!,
-                fit: BoxFit.fitWidth,
-                width: double.infinity,
-                errorBuilder: (context, _, __) => SizedBox(
-                  height: 240,
-                  child: Center(
-                    child: Text(
-                      '第 ${index + 1} 頁離線圖片讀取失敗',
-                      style: const TextStyle(color: Colors.white60),
-                    ),
-                  ),
-                ),
-              );
-            }
-            return CachedNetworkImage(
-              imageUrl: WebProxy.proxyImageUrl(page.imageUrl, page.headers),
-              httpHeaders:
-                  (kIsWeb || page.headers.isEmpty) ? null : page.headers,
-              fit: BoxFit.fitWidth,
-              width: double.infinity,
-              placeholder: (context, _) => SizedBox(
-                height: 460,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white70,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '第 ${index + 1} 頁載入中...',
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 12,
+    return Stack(
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTapDown: (d) => _webtoonDoubleTapDetails = d,
+          onDoubleTap: _handleWebtoonDoubleTap,
+          child: InteractiveViewer(
+            key: const ValueKey('webtoon_interactive_viewer'),
+            transformationController: _webtoonTransformController,
+            minScale: 1.0,
+            maxScale: 4.0,
+            panEnabled: _isWebtoonZoomed,
+            scaleEnabled: true,
+            child: Center(
+              child: SizedBox(
+                width: columnWidth,
+                child: ListView.builder(
+                  controller: _webtoonScrollController,
+                  physics: _isWebtoonZoomed
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  cacheExtent: 2400,
+                  padding: EdgeInsets.zero,
+                  itemCount: _pages.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == _pages.length) {
+                      return _buildChapterEndFooter();
+                    }
+                    final page = _pages[index];
+                    if (page.isLocalFile) {
+                      return buildLocalFileImage(
+                        page.localFilePath!,
+                        fit: BoxFit.fitWidth,
+                        width: double.infinity,
+                        errorBuilder: (context, _, __) => SizedBox(
+                          height: 240,
+                          child: Center(
+                            child: Text(
+                              '第 ${index + 1} 頁離線圖片讀取失敗',
+                              style: const TextStyle(color: Colors.white60),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return MangaPageImage(
+                      imageUrl: page.imageUrl,
+                      headers: page.headers,
+                      fit: BoxFit.fitWidth,
+                      width: double.infinity,
+                      placeholder: (context, _) => SizedBox(
+                        height: 460,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white70,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                '第 ${index + 1} 頁載入中...',
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                      errorWidget: (context, _, __) => SizedBox(
+                        height: 240,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white54,
+                                size: 36,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '第 ${index + 1} 頁載入失敗',
+                                style: const TextStyle(color: Colors.white60),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
-              errorWidget: (context, _, __) => SizedBox(
-                height: 240,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white54,
-                        size: 36,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '第 ${index + 1} 頁載入失敗',
-                        style: const TextStyle(color: Colors.white60),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+            ),
+          ),
         ),
-      ),
+        if (_isWebtoonZoomed)
+          Positioned(
+            right: 14,
+            bottom: 24,
+            child: SafeArea(
+              child: FilledButton.tonalIcon(
+                key: const ValueKey('webtoon_reset_zoom_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.72),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                ),
+                onPressed: _resetWebtoonZoom,
+                icon: const Icon(Icons.zoom_out_map_rounded, size: 16),
+                label: Text('${_webtoonScale.toStringAsFixed(1)}x 還原'),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -967,16 +1044,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
         alignment: align,
       );
     }
-    return CachedNetworkImage(
-      imageUrl: WebProxy.proxyImageUrl(page.imageUrl, page.headers),
-      httpHeaders: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
-      fit: BoxFit.contain,
+    return Align(
       alignment: align,
-      placeholder: (context, _) => const Center(
-        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70),
-      ),
-      errorWidget: (context, _, __) => const Center(
-        child: Icon(Icons.broken_image_outlined, color: Colors.white54),
+      child: MangaPageImage(
+        imageUrl: page.imageUrl,
+        headers: page.headers,
+        fit: BoxFit.contain,
+        placeholder: (context, _) => const Center(
+          child:
+              CircularProgressIndicator(strokeWidth: 2, color: Colors.white70),
+        ),
+        errorWidget: (context, _, __) => const Center(
+          child: Icon(Icons.broken_image_outlined, color: Colors.white54),
+        ),
       ),
     );
   }

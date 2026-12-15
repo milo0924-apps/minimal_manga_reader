@@ -46,6 +46,9 @@ enum MangaViewMode {
   /// 中圖示（標準網格）
   mediumGrid,
 
+  /// 大圖示（寬版大封面）
+  largeGrid,
+
   /// 詳細資料（橫向卡片：作者、狀態、進度、標籤）
   detailedList,
 }
@@ -91,8 +94,11 @@ class ReaderSettings {
     this.webtoonWidthFraction = 0.78,
     this.bookshelfViewMode = MangaViewMode.mediumGrid,
     this.searchViewMode = MangaViewMode.detailedList,
+    this.historyViewMode = MangaViewMode.detailedList,
     this.bookshelfSortOrder = BookshelfSortOrder.recentlyRead,
     this.chapterGridColumns = 1,
+    this.acceptedDarkMangaWarning = false,
+    this.darkMangaShowThumbnails = true,
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
     this.activeNovelSourceId = 'bilinovel',
@@ -135,10 +141,17 @@ class ReaderSettings {
 
   final MangaViewMode bookshelfViewMode;
   final MangaViewMode searchViewMode;
+  final MangaViewMode historyViewMode;
   final BookshelfSortOrder bookshelfSortOrder;
 
   /// Number of chapters per row in MangaDetailScreen (1 = detailed list, 2..5 = multi-column grid).
   final int chapterGridColumns;
+
+  /// Whether the user has accepted the 18+ adult content warning before entering Dark Manga mode.
+  final bool acceptedDarkMangaWarning;
+
+  /// When viewing a single-chapter Dark Manga detail page, display a page thumbnail grid instead of a single chapter button.
+  final bool darkMangaShowThumbnails;
 
   /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, manhuaren, copynovel, mock).
   final Map<String, String> sourceBaseUrls;
@@ -222,8 +235,11 @@ class ReaderSettings {
     double? webtoonWidthFraction,
     MangaViewMode? bookshelfViewMode,
     MangaViewMode? searchViewMode,
+    MangaViewMode? historyViewMode,
     BookshelfSortOrder? bookshelfSortOrder,
     int? chapterGridColumns,
+    bool? acceptedDarkMangaWarning,
+    bool? darkMangaShowThumbnails,
     Map<String, String>? sourceBaseUrls,
     String? activeSourceId,
     String? activeNovelSourceId,
@@ -251,8 +267,13 @@ class ReaderSettings {
       webtoonWidthFraction: webtoonWidthFraction ?? this.webtoonWidthFraction,
       bookshelfViewMode: bookshelfViewMode ?? this.bookshelfViewMode,
       searchViewMode: searchViewMode ?? this.searchViewMode,
+      historyViewMode: historyViewMode ?? this.historyViewMode,
       bookshelfSortOrder: bookshelfSortOrder ?? this.bookshelfSortOrder,
       chapterGridColumns: chapterGridColumns ?? this.chapterGridColumns,
+      acceptedDarkMangaWarning:
+          acceptedDarkMangaWarning ?? this.acceptedDarkMangaWarning,
+      darkMangaShowThumbnails:
+          darkMangaShowThumbnails ?? this.darkMangaShowThumbnails,
       sourceBaseUrls: sourceBaseUrls ?? this.sourceBaseUrls,
       activeSourceId: activeSourceId ?? this.activeSourceId,
       activeNovelSourceId: activeNovelSourceId ?? this.activeNovelSourceId,
@@ -290,8 +311,11 @@ class ReaderSettings {
         'webtoonWidthFraction': webtoonWidthFraction,
         'bookshelfViewMode': bookshelfViewMode.name,
         'searchViewMode': searchViewMode.name,
+        'historyViewMode': historyViewMode.name,
         'bookshelfSortOrder': bookshelfSortOrder.name,
         'chapterGridColumns': chapterGridColumns,
+        'acceptedDarkMangaWarning': acceptedDarkMangaWarning,
+        'darkMangaShowThumbnails': darkMangaShowThumbnails,
         'sourceBaseUrls': sourceBaseUrls,
         'activeSourceId': activeSourceId,
         'activeNovelSourceId': activeNovelSourceId,
@@ -383,12 +407,20 @@ class ReaderSettings {
         (m) => m.name == json['searchViewMode'],
         orElse: () => MangaViewMode.detailedList,
       ),
+      historyViewMode: MangaViewMode.values.firstWhere(
+        (m) => m.name == json['historyViewMode'],
+        orElse: () => MangaViewMode.detailedList,
+      ),
       bookshelfSortOrder: BookshelfSortOrder.values.firstWhere(
         (s) => s.name == json['bookshelfSortOrder'],
         orElse: () => BookshelfSortOrder.recentlyRead,
       ),
       chapterGridColumns:
           ((json['chapterGridColumns'] as num?)?.toInt() ?? 1).clamp(1, 5),
+      acceptedDarkMangaWarning:
+          json['acceptedDarkMangaWarning'] as bool? ?? false,
+      darkMangaShowThumbnails:
+          json['darkMangaShowThumbnails'] as bool? ?? true,
       sourceBaseUrls: mergedUrls,
       activeSourceId: activeId,
       activeNovelSourceId: activeNovelId,

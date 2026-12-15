@@ -5,12 +5,14 @@ import 'package:provider/provider.dart';
 import '../../core/chapters/chapter_classifier.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
+import '../../models/manga_page.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../sources/nhentai_source.dart';
 import '../widgets/manga_cover_image.dart';
+import '../widgets/manga_page_image.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 import 'search_screen.dart';
@@ -90,6 +92,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   /// Null represents "全部"; otherwise filters by 話 (serial) / 卷 (volume) / 番外 (extra).
   ChapterCategory? _selectedCategory;
   bool _didAutoSelectCategory = false;
+  List<MangaPage> _singleChapterPages = const [];
+  bool _isLoadingThumbnails = false;
+  String? _thumbnailError;
 
   @override
   void initState() {
@@ -150,11 +155,43 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             manga: mergedManga,
             chapters: fetchedChapters,
           );
+
+      // For single-chapter Dark Manga, auto-load page thumbnails if enabled.
+      if (mounted &&
+          mergedManga.contentMode == AppContentMode.darkManga &&
+          fetchedChapters.length == 1 &&
+          context.read<SettingsProvider>().settings.darkMangaShowThumbnails) {
+        _loadSingleChapterThumbnails(fetchedChapters.first);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = '載入${_manga.isNovel ? '輕小說' : '漫畫'}詳情失敗：$e';
         _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadSingleChapterThumbnails(Chapter chapter) async {
+    if (_isLoadingThumbnails) return;
+    setState(() {
+      _isLoadingThumbnails = true;
+      _thumbnailError = null;
+    });
+    try {
+      final registry = context.read<SettingsProvider>().sourceRegistry;
+      final source = registry.getById(_manga.sourceId) ?? registry.activeSource;
+      final pages = await source.getPageImages(chapter.url);
+      if (!mounted) return;
+      setState(() {
+        _singleChapterPages = pages;
+        _isLoadingThumbnails = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _thumbnailError = '載入縮圖預覽失敗：$e';
+        _isLoadingThumbnails = false;
       });
     }
   }
@@ -668,58 +705,102 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _manga.isNovel
-                                ? '卷次／章節列表（共 ${_chapters.length} 卷）'
-                                : (downloadedCount > 0
-                                    ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
-                                    : '章節列表（共 ${_chapters.length} 話）'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        PopupMenuButton<int>(
-                          tooltip: '章節排版欄數',
-                          icon: Icon(
-                            chapterColumns == 1
-                                ? Icons.view_agenda_outlined
-                                : Icons.grid_view_rounded,
-                            size: 20,
-                          ),
-                          onSelected: settings.setChapterGridColumns,
-                          itemBuilder: (context) => [
-                            CheckedPopupMenuItem<int>(
-                              value: 1,
-                              checked: chapterColumns == 1,
-                              child: const Text('詳細列表（1 欄）'),
-                            ),
-                            for (final cols in const [2, 3, 4, 5])
-                              CheckedPopupMenuItem<int>(
-                                value: cols,
-                                checked: chapterColumns == cols,
-                                child: Text('每行顯示 $cols 個章節'),
+                    Builder(
+                      builder: (context) {
+                        final isSingleDarkManga = !_isLoading &&
+                            _manga.contentMode == AppContentMode.darkManga &&
+                            _chapters.length == 1;
+                        final showDarkThumbnails = isSingleDarkManga &&
+                            settings.settings.darkMangaShowThumbnails;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                showDarkThumbnails
+                                    ? (_singleChapterPages.isNotEmpty
+                                        ? '縮圖預覽（共 ${_singleChapterPages.length} 頁）'
+                                        : '縮圖預覽')
+                                    : (_manga.isNovel
+                                        ? '卷次／章節列表（共 ${_chapters.length} 卷）'
+                                        : (downloadedCount > 0
+                                            ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
+                                            : '章節列表（共 ${_chapters.length} 話）')),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
+                            ),
+                            if (isSingleDarkManga)
+                              TextButton.icon(
+                                key: const ValueKey(
+                                  'detail_dark_thumbnail_toggle',
+                                ),
+                                onPressed: () async {
+                                  final next = !settings
+                                      .settings.darkMangaShowThumbnails;
+                                  await settings
+                                      .setDarkMangaShowThumbnails(next);
+                                  if (next &&
+                                      _singleChapterPages.isEmpty &&
+                                      !_isLoadingThumbnails &&
+                                      _chapters.isNotEmpty) {
+                                    _loadSingleChapterThumbnails(
+                                      _chapters.first,
+                                    );
+                                  }
+                                },
+                                icon: Icon(
+                                  showDarkThumbnails
+                                      ? Icons.format_list_bulleted_rounded
+                                      : Icons.photo_library_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  showDarkThumbnails ? '顯示話數' : '顯示縮圖',
+                                ),
+                              ),
+                            if (!showDarkThumbnails) ...[
+                              PopupMenuButton<int>(
+                                tooltip: '章節排版欄數',
+                                icon: Icon(
+                                  chapterColumns == 1
+                                      ? Icons.view_agenda_outlined
+                                      : Icons.grid_view_rounded,
+                                  size: 20,
+                                ),
+                                onSelected: settings.setChapterGridColumns,
+                                itemBuilder: (context) => [
+                                  CheckedPopupMenuItem<int>(
+                                    value: 1,
+                                    checked: chapterColumns == 1,
+                                    child: const Text('詳細列表（1 欄）'),
+                                  ),
+                                  for (final cols in const [2, 3, 4, 5])
+                                    CheckedPopupMenuItem<int>(
+                                      value: cols,
+                                      checked: chapterColumns == cols,
+                                      child: Text('每行顯示 $cols 個章節'),
+                                    ),
+                                ],
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _descending = !_descending),
+                                icon: Icon(
+                                  _descending
+                                      ? Icons.south_rounded
+                                      : Icons.north_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(_descending ? '倒序' : '正序'),
+                              ),
+                            ],
                           ],
-                        ),
-                        TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _descending = !_descending),
-                          icon: Icon(
-                            _descending
-                                ? Icons.south_rounded
-                                : Icons.north_rounded,
-                            size: 16,
-                          ),
-                          label: Text(_descending ? '倒序' : '正序'),
-                        ),
-                      ],
+                        );
+                      },
                     ),
                     if (!_isLoading && nonEmptyCategoryCount > 1) ...[
                       const SizedBox(height: 8),
@@ -804,6 +885,141 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   ),
                 ),
               )
+            else if (_manga.contentMode == AppContentMode.darkManga &&
+                _chapters.length == 1 &&
+                settings.settings.darkMangaShowThumbnails)
+              if (_isLoadingThumbnails)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 10),
+                          Text('正在載入頁面縮圖...'),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else if (_thumbnailError != null)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_thumbnailError!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 10,
+                            children: [
+                              FilledButton.tonal(
+                                onPressed: () =>
+                                    _loadSingleChapterThumbnails(_chapters.first),
+                                child: const Text('重新載入縮圖'),
+                              ),
+                              OutlinedButton(
+                                onPressed: () => _openReader(
+                                  chapterIndex: 0,
+                                  chapterList: _chapters,
+                                ),
+                                child: const Text('直接開始閱讀'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  key: const ValueKey('detail_dark_thumbnail_grid'),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount:
+                          MediaQuery.of(context).size.width >= 600 ? 5 : 3,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 0.70,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, idx) {
+                        final page = _singleChapterPages[idx];
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _openReader(
+                            chapterIndex: 0,
+                            initialPage: idx,
+                            chapterList: _chapters,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Container(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  child: MangaPageImage(
+                                    imageUrl: page.imageUrl,
+                                    headers: page.headers,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => const Center(
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    ),
+                                    errorWidget: (_, __, ___) => const Center(
+                                      child: Icon(
+                                        Icons.broken_image_outlined,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 4,
+                                  bottom: 4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '${idx + 1}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: _singleChapterPages.length,
+                    ),
+                  ),
+                )
             else if (chapterColumns > 1)
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),

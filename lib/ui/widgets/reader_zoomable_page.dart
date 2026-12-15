@@ -1,9 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/network/web_proxy.dart';
 import 'local_file_image.dart';
+import 'manga_page_image.dart';
 
 /// Pinch-to-zoom & double-tap zoomable manga page widget for Manga (horizontal) mode.
 /// Supports both network URLs (with custom headers) and local offline files.
@@ -50,7 +48,7 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
     final scale = _controller.value.getMaxScaleOnAxis();
     final zoomed = scale > 1.02;
     if (zoomed != _isZoomed) {
-      _isZoomed = zoomed;
+      setState(() => _isZoomed = zoomed);
       widget.onZoomChanged?.call(_isZoomed);
     }
   }
@@ -100,13 +98,9 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
                     ],
                   ),
                 )
-              : CachedNetworkImage(
-                  imageUrl: WebProxy.proxyImageUrl(
-                    widget.imageUrl,
-                    widget.headers,
-                  ),
-                  httpHeaders:
-                      (kIsWeb || widget.headers.isEmpty) ? null : widget.headers,
+              : MangaPageImage(
+                  imageUrl: widget.imageUrl,
+                  headers: widget.headers,
                   fit: BoxFit.contain,
                   placeholder: (context, _) => SizedBox(
                     height: 260,

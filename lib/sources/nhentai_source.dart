@@ -65,20 +65,19 @@ class NhentaiSource extends MangaSource {
           SourceFilterOption(key: 'popular-today', label: '今日熱門'),
           SourceFilterOption(key: 'date', label: '最新更新'),
         ],
-        // Pin 畫師 (Artist), 社團 (Group), and 無修正 (Uncensored) at the very top.
+        // Pin 全部 at index 0, followed by 無修正 and 中文漢化 (畫師/社團 removed from chip bar;
+        // detail screen 1-tap credit search still passes genreKey='artist'/'group').
         genreOptions: [
-          SourceFilterOption(key: 'artist', label: '畫師'),
-          SourceFilterOption(key: 'group', label: '社團'),
+          SourceFilterOption(key: 'all', label: '全部'),
           SourceFilterOption(key: 'uncensored', label: '無修正'),
           SourceFilterOption(key: 'chinese', label: '中文漢化'),
-          SourceFilterOption(key: 'all', label: '全部語言'),
           SourceFilterOption(key: 'doujinshi', label: '同人誌'),
           SourceFilterOption(key: 'manga', label: '單行本'),
           SourceFilterOption(key: 'artistcg', label: 'CG畫集'),
           SourceFilterOption(key: 'full_color', label: '全彩'),
         ],
         initialSortKey: 'popular',
-        initialGenreKey: 'chinese',
+        initialGenreKey: 'all',
         showFiltersDuringSearch: true,
       );
 

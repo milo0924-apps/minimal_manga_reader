@@ -167,6 +167,21 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(searchViewMode: mode));
   }
 
+  Future<void> setHistoryViewMode(MangaViewMode mode) async {
+    if (_settings.historyViewMode == mode) return;
+    await _update(_settings.copyWith(historyViewMode: mode));
+  }
+
+  Future<void> setAcceptedDarkMangaWarning(bool value) async {
+    if (_settings.acceptedDarkMangaWarning == value) return;
+    await _update(_settings.copyWith(acceptedDarkMangaWarning: value));
+  }
+
+  Future<void> setDarkMangaShowThumbnails(bool value) async {
+    if (_settings.darkMangaShowThumbnails == value) return;
+    await _update(_settings.copyWith(darkMangaShowThumbnails: value));
+  }
+
   Future<void> setBookshelfSortOrder(BookshelfSortOrder order) async {
     if (_settings.bookshelfSortOrder == order) return;
     await _update(_settings.copyWith(bookshelfSortOrder: order));

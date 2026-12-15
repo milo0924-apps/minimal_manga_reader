@@ -113,16 +113,16 @@ class _FakeDarkMangaSource extends MangaSource {
 
 void main() {
   group('NhentaiSource offline parsing & top-pinned Artist/Group categories', () {
-    test('pins 畫師, 社團, and 無修正 at the very top of genreOptions', () {
+    test('pins 全部 and 無修正 at the very top of genreOptions (artist/group chips removed)', () {
       final src = NhentaiSource();
       final genres = src.browseOptions.genreOptions;
       expect(genres.length, greaterThanOrEqualTo(4));
-      expect(genres[0].key, 'artist');
-      expect(genres[0].label, '畫師');
-      expect(genres[1].key, 'group');
-      expect(genres[1].label, '社團');
-      expect(genres[2].key, 'uncensored');
-      expect(genres[2].label, '無修正');
+      expect(genres[0].key, 'all');
+      expect(genres[0].label, '全部');
+      expect(genres[1].key, 'uncensored');
+      expect(genres[1].label, '無修正');
+      expect(genres.any((g) => g.key == 'artist'), isFalse);
+      expect(genres.any((g) => g.key == 'group'), isFalse);
       expect(src.browseOptions.showFiltersDuringSearch, isTrue);
       expect(src.contentMode, AppContentMode.darkManga);
     });
@@ -244,15 +244,15 @@ void main() {
   });
 
   group('WnacgSource offline parsing & top-pinned Artist/Group categories', () {
-    test('pins 畫師, 社團, and 無修正 at the very top of genreOptions and expands CN+EN uncensored queries', () {
+    test('pins 全部 and 無修正 at the very top of genreOptions and expands CN+EN uncensored queries', () {
       final src = WnacgSource();
       final genres = src.browseOptions.genreOptions;
-      expect(genres[0].key, 'artist');
-      expect(genres[0].label, '畫師');
-      expect(genres[1].key, 'group');
-      expect(genres[1].label, '社團');
-      expect(genres[2].key, 'uncensored');
-      expect(genres[2].label, '無修正');
+      expect(genres[0].key, '');
+      expect(genres[0].label, '全部');
+      expect(genres[1].key, 'uncensored');
+      expect(genres[1].label, '無修正');
+      expect(genres.any((g) => g.key == 'artist'), isFalse);
+      expect(genres.any((g) => g.key == 'group'), isFalse);
       expect(src.browseOptions.showFiltersDuringSearch, isTrue);
       expect(src.contentMode, AppContentMode.darkManga);
 
@@ -468,6 +468,7 @@ void main() {
         'manhuaren',
         'linewebtoon',
         'guazi',
+        'klz9',
       ];
       await settings.setSourceOrderForCurrentMode(reordered);
       expect(
@@ -478,16 +479,16 @@ void main() {
       final reloaded = storage.loadSettings();
       expect(reloaded.sourceOrderFor(AppContentMode.manga), reordered);
 
-      // Switch to Dark Manga mode -> shows nhentai & wnacg, reorderable independently
+      // Switch to Dark Manga mode -> shows nhentai, wnacg, jmcomic, reorderable independently
       await settings.setContentMode(AppContentMode.darkManga);
       expect(
         settings.sourcesForCurrentMode.map((s) => s.id).toList(),
-        ['nhentai', 'wnacg'],
+        ['nhentai', 'wnacg', 'jmcomic'],
       );
-      await settings.setSourceOrderForCurrentMode(['wnacg', 'nhentai']);
+      await settings.setSourceOrderForCurrentMode(['wnacg', 'jmcomic', 'nhentai']);
       expect(
         settings.sourcesForCurrentMode.map((s) => s.id).toList(),
-        ['wnacg', 'nhentai'],
+        ['wnacg', 'jmcomic', 'nhentai'],
       );
 
       // Manga order remains intact
@@ -583,8 +584,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap 暗黑漫 pill on Bookshelf
+      // Tap 暗黑漫 pill on Bookshelf -> accept 18+ warning dialog on first entry
       await tester.tap(find.byKey(const ValueKey('bookshelf_mode_darkManga')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dark_manga_warning_accept')));
       await tester.pumpAndSettle();
       expect(find.text('暗黑漫書架'), findsOneWidget);
       expect(find.text('暗黑歷史'), findsOneWidget);
@@ -594,8 +597,9 @@ void main() {
       await tester.tap(find.text('設定'));
       await tester.pumpAndSettle();
 
-      // System update section is immediately visible at the top without scrolling
-      expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
+      // Cloud sync & User Guide & Reading preferences are placed at top
+      expect(find.text('跨裝置雲端同步（Google 帳號）'), findsOneWidget);
+      expect(find.text('使用說明與教學'), findsOneWidget);
 
       // Data Sources section is collapsed at the very bottom (Base URL input hidden until expanded)
       expect(find.text('儲存網域'), findsNothing);
@@ -605,6 +609,13 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      await tester.scrollUntilVisible(
+        find.text('版本資訊與 GitHub 更新'),
+        250,
+        scrollable: settingsScrollable,
+      );
+      expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
+
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('settings_sources_expansion')),
         250,

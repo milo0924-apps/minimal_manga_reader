@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.4.0';
-  static const int appBuildNumber = 10;
+  static const String appVersion = '1.5.0';
+  static const int appBuildNumber = 11;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
@@ -25,11 +25,13 @@ class AppConstants {
   static const String defaultManhuarenBaseUrl = 'https://www.manhuaren.com';
   static const String defaultLineWebtoonBaseUrl = 'https://www.webtoons.com';
   static const String defaultGuaziBaseUrl = 'https://www.guazimanhua.com';
+  static const String defaultKlz9BaseUrl = 'https://jestful.net';
   static const String defaultBilinovelBaseUrl = 'https://www.bilinovel.com';
   static const String defaultEsjZoneBaseUrl = 'https://www.esjzone.cc';
   static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
   static const String defaultNhentaiBaseUrl = 'https://nhentai.net';
   static const String defaultWnacgBaseUrl = 'https://www.wnacg.com';
+  static const String defaultJmComicBaseUrl = 'https://18comic.ink';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
@@ -48,6 +50,7 @@ class AppConstants {
     'manhuaren': defaultManhuarenBaseUrl,
     'linewebtoon': defaultLineWebtoonBaseUrl,
     'guazi': defaultGuaziBaseUrl,
+    'klz9': defaultKlz9BaseUrl,
     'mock': defaultMangaCopyBaseUrl,
     'bilinovel': defaultBilinovelBaseUrl,
     'esjzone': defaultEsjZoneBaseUrl,
@@ -55,6 +58,7 @@ class AppConstants {
     'mock_novel': defaultCopyNovelBaseUrl,
     'nhentai': defaultNhentaiBaseUrl,
     'wnacg': defaultWnacgBaseUrl,
+    'jmcomic': defaultJmComicBaseUrl,
   };
 
   /// Mobile browser User-Agent used for web-based sources and image loading.

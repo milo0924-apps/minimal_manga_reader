@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/manga_cover_image.dart';
+import '../widgets/pill_chip.dart';
 import 'manga_detail_screen.dart';
 import 'web_browser_screen.dart';
 
@@ -65,7 +67,11 @@ class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _sourceBarController = ScrollController();
+  final ScrollController _genreBarController = ScrollController();
   bool _hasTriggeredInitialSearch = false;
+  bool _filtersCollapsed = false;
+  double _lastScrollOffset = 0;
   AppContentMode? _lastObservedMode;
 
   @override
@@ -153,14 +159,39 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _sourceBarController.dispose();
+    _genreBarController.dispose();
     _searchFocusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
 
+  void _scrollHorizontalBar(ScrollController ctrl, double delta) {
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final target = (ctrl.offset + delta).clamp(0.0, pos.maxScrollExtent);
+    ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
+    final current = pos.pixels;
+    final delta = current - _lastScrollOffset;
+
+    if (current <= 24 && _filtersCollapsed) {
+      setState(() => _filtersCollapsed = false);
+    } else if (delta > 14 && current > 64 && !_filtersCollapsed) {
+      setState(() => _filtersCollapsed = true);
+    } else if (delta < -18 && _filtersCollapsed) {
+      setState(() => _filtersCollapsed = false);
+    }
+    _lastScrollOffset = current;
+
     if (pos.pixels >= pos.maxScrollExtent - 240) {
       context.read<SearchProvider>().loadMore();
     }
@@ -299,6 +330,8 @@ class _SearchScreenState extends State<SearchScreen> {
         return '小圖示';
       case MangaViewMode.mediumGrid:
         return '中圖示';
+      case MangaViewMode.largeGrid:
+        return '大圖示';
       case MangaViewMode.detailedList:
         return '詳細資料';
     }
@@ -310,6 +343,8 @@ class _SearchScreenState extends State<SearchScreen> {
         return Icons.apps_rounded;
       case MangaViewMode.mediumGrid:
         return Icons.grid_view_rounded;
+      case MangaViewMode.largeGrid:
+        return Icons.crop_portrait_rounded;
       case MangaViewMode.detailedList:
         return Icons.view_list_rounded;
     }
@@ -435,14 +470,31 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Draggable Source Switcher Bar (long-press to drag left/right, or tap reorder icon)
+          // 1. Draggable Source Switcher Bar (with left/right scroll buttons for Desktop/Web)
           SizedBox(
             height: 44,
             child: Row(
               children: [
+                if (sources.length > 2)
+                  IconButton(
+                    key: const ValueKey('search_sources_scroll_left'),
+                    tooltip: '向左捲動來源',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                    icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                    onPressed: () =>
+                        _scrollHorizontalBar(_sourceBarController, -220),
+                  ),
                 Expanded(
                   child: ReorderableListView.builder(
-                    padding: const EdgeInsets.only(left: 14, right: 4),
+                    scrollController: _sourceBarController,
+                    padding: EdgeInsets.only(
+                      left: sources.length > 2 ? 2 : 14,
+                      right: 4,
+                      top: 4,
+                      bottom: 4,
+                    ),
                     scrollDirection: Axis.horizontal,
                     buildDefaultDragHandles: false,
                     proxyDecorator: (child, index, animation) => Material(
@@ -461,17 +513,33 @@ class _SearchScreenState extends State<SearchScreen> {
                         index: index,
                         child: Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(src.name),
-                            selected: selected,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (_) => _switchSource(src.id),
+                          child: Center(
+                            child: PillChip(
+                              label: src.name,
+                              selected: selected,
+                              showCheckmark: true,
+                              fontSize: 13,
+                              horizontalPadding: 12,
+                              verticalPadding: 6,
+                              onTap: () => _switchSource(src.id),
+                            ),
                           ),
                         ),
                       );
                     },
                   ),
                 ),
+                if (sources.length > 2)
+                  IconButton(
+                    key: const ValueKey('search_sources_scroll_right'),
+                    tooltip: '向右捲動查看更多來源',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                    icon: const Icon(Icons.chevron_right_rounded, size: 22),
+                    onPressed: () =>
+                        _scrollHorizontalBar(_sourceBarController, 220),
+                  ),
                 if (sources.length > 1)
                   IconButton(
                     key: const ValueKey('search_reorder_sources_btn'),
@@ -484,91 +552,192 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
 
-          // 2. Source-Native Sort & Genre Filters (pinned 畫師/社團 remain visible during search!)
-          if (showFilters) ...[
-            if (browseOptions.sortOptions.isNotEmpty)
-              SizedBox(
-                height: 38,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: browseOptions.sortOptions.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final opt = browseOptions.sortOptions[idx];
-                    final selected = activeFilter.sortKey == opt.key;
-                    return FilterChip(
-                      label: Text(
-                        opt.label,
-                        style: const TextStyle(fontSize: 12),
+          // 2. Collapsible Source-Native Sort & Genre Filters (auto-collapses on downward scroll)
+          if (showFilters)
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 200),
+              crossFadeState: _filtersCollapsed
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              firstChild: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (browseOptions.sortOptions.isNotEmpty)
+                    SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
+                        ),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: browseOptions.sortOptions.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (context, idx) {
+                          final opt = browseOptions.sortOptions[idx];
+                          final selected = activeFilter.sortKey == opt.key;
+                          return Center(
+                            child: PillChip(
+                              label: opt.label,
+                              selected: selected,
+                              fontSize: 12.5,
+                              horizontalPadding: 11,
+                              verticalPadding: 5,
+                              onTap: () => search.setSortKey(opt.key),
+                            ),
+                          );
+                        },
                       ),
-                      selected: selected,
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => search.setSortKey(opt.key),
-                    );
-                  },
-                ),
-              ),
-            if (browseOptions.genreOptions.isNotEmpty)
-              SizedBox(
-                height: 38,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: browseOptions.genreOptions.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final opt = browseOptions.genreOptions[idx];
-                    final selected = activeFilter.genreKey == opt.key;
-                    final IconData? leadingIcon = switch (opt.key) {
-                      'artist' => Icons.brush_rounded,
-                      'group' => Icons.groups_rounded,
-                      'uncensored' => Icons.visibility_rounded,
-                      _ => null,
-                    };
-                    return ChoiceChip(
-                      avatar: leadingIcon != null
-                          ? Icon(leadingIcon, size: 15)
-                          : null,
-                      label: Text(
-                        opt.label,
-                        style: const TextStyle(fontSize: 12),
+                    ),
+                  if (browseOptions.genreOptions.isNotEmpty)
+                    SizedBox(
+                      height: 40,
+                      child: Row(
+                        children: [
+                          if (kIsWeb && browseOptions.genreOptions.length > 4)
+                            IconButton(
+                              tooltip: '向左捲動分類',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 34,
+                              ),
+                              icon: const Icon(
+                                Icons.chevron_left_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () => _scrollHorizontalBar(
+                                _genreBarController,
+                                -200,
+                              ),
+                            ),
+                          Expanded(
+                            child: ListView.separated(
+                              controller: _genreBarController,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (kIsWeb &&
+                                        browseOptions.genreOptions.length > 4)
+                                    ? 4
+                                    : 14,
+                                vertical: 4,
+                              ),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: browseOptions.genreOptions.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 6),
+                              itemBuilder: (context, idx) {
+                                final opt = browseOptions.genreOptions[idx];
+                                final selected =
+                                    activeFilter.genreKey == opt.key;
+                                final IconData? leadingIcon = switch (opt.key) {
+                                  'artist' => Icons.brush_rounded,
+                                  'group' => Icons.groups_rounded,
+                                  'uncensored' => Icons.visibility_rounded,
+                                  _ => null,
+                                };
+                                return Center(
+                                  child: PillChip(
+                                    label: opt.label,
+                                    selected: selected,
+                                    leadingIcon: leadingIcon,
+                                    fontSize: 12.5,
+                                    horizontalPadding: 11,
+                                    verticalPadding: 5,
+                                    onTap: () {
+                                      search.setGenreKey(opt.key);
+                                      if ((opt.key == 'artist' ||
+                                              opt.key == 'group') &&
+                                          _controller.text.trim().isEmpty) {
+                                        _searchFocusNode.requestFocus();
+                                      }
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          if (kIsWeb && browseOptions.genreOptions.length > 4)
+                            IconButton(
+                              tooltip: '向右捲動分類',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 34,
+                              ),
+                              icon: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () => _scrollHorizontalBar(
+                                _genreBarController,
+                                200,
+                              ),
+                            ),
+                        ],
                       ),
-                      selected: selected,
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) {
-                        search.setGenreKey(opt.key);
-                        if ((opt.key == 'artist' || opt.key == 'group') &&
-                            _controller.text.trim().isEmpty) {
-                          _searchFocusNode.requestFocus();
-                        }
-                      },
-                    );
-                  },
-                ),
+                    ),
+                  if (isDarkMangaMode &&
+                      (activeFilter.genreKey == 'artist' ||
+                          activeFilter.genreKey == 'group') &&
+                      isBrowsingCatalog)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
+                      child: Text(
+                        activeFilter.genreKey == 'artist'
+                            ? '已切換為「畫師」搜尋，請於上方輸入畫師名稱'
+                            : '已切換為「社團」搜尋，請於上方輸入社團名稱',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            if (isDarkMangaMode &&
-                (activeFilter.genreKey == 'artist' ||
-                    activeFilter.genreKey == 'group') &&
-                isBrowsingCatalog)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
-                child: Text(
-                  activeFilter.genreKey == 'artist'
-                      ? '已切換為「畫師」搜尋，請於上方輸入畫師名稱'
-                      : '已切換為「社團」搜尋，請於上方輸入社團名稱',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Theme.of(context).colorScheme.primary,
+              secondChild: InkWell(
+                key: const ValueKey('search_filters_expand_bar'),
+                onTap: () => setState(() => _filtersCollapsed = false),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '分類已收合（點擊展開排序與分類）',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
                 ),
               ),
-          ],
+            ),
 
-          // 3. Search History Chips
-          if (search.history.isNotEmpty)
+          // 3. Search History Chips (also collapses when scrolling down)
+          if (search.history.isNotEmpty && !_filtersCollapsed)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
               child: Row(
@@ -581,13 +750,13 @@ class _SearchScreenState extends State<SearchScreen> {
                             .map(
                               (q) => Padding(
                                 padding: const EdgeInsets.only(right: 6),
-                                child: ActionChip(
-                                  label: Text(
-                                    q,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _submit(q),
+                                child: PillChip(
+                                  label: q,
+                                  selected: false,
+                                  fontSize: 12,
+                                  horizontalPadding: 10,
+                                  verticalPadding: 4,
+                                  onTap: () => _submit(q),
                                 ),
                               ),
                             )
@@ -676,9 +845,13 @@ class _SearchScreenState extends State<SearchScreen> {
     final screenWidth = MediaQuery.of(context).size.width;
     final isLargeScreen = screenWidth >= 600;
     final isCompact = viewMode == MangaViewMode.compactGrid;
-    final crossAxisCount = isCompact
-        ? (isLargeScreen ? 6 : 4)
-        : (isLargeScreen ? 4 : 3);
+    final isLargeGrid = viewMode == MangaViewMode.largeGrid;
+    final crossAxisCount = switch (viewMode) {
+      MangaViewMode.compactGrid => isLargeScreen ? 6 : 4,
+      MangaViewMode.mediumGrid => isLargeScreen ? 4 : 3,
+      MangaViewMode.largeGrid => isLargeScreen ? 3 : 2,
+      MangaViewMode.detailedList => 1,
+    };
 
     return CustomScrollView(
       controller: _scrollController,
@@ -688,9 +861,9 @@ class _SearchScreenState extends State<SearchScreen> {
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
-              mainAxisSpacing: isCompact ? 10 : 14,
-              crossAxisSpacing: isCompact ? 8 : 12,
-              childAspectRatio: isCompact ? 0.58 : 0.56,
+              mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
+              crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
+              childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
             ),
             delegate: SliverChildBuilderDelegate(
               (context, index) {
@@ -702,6 +875,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   manga: manga,
                   headers: headers,
                   compact: isCompact,
+                  large: isLargeGrid,
                 );
               },
               childCount: search.results.length,
@@ -794,11 +968,13 @@ class _SearchGridCard extends StatelessWidget {
     required this.manga,
     required this.headers,
     required this.compact,
+    this.large = false,
   });
 
   final Manga manga;
   final Map<String, String> headers;
   final bool compact;
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -886,11 +1062,11 @@ class _SearchGridCard extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             manga.title,
-            maxLines: 1,
+            maxLines: large ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              fontSize: compact ? 11.5 : 13,
+              fontSize: compact ? 11.5 : (large ? 14 : 13),
             ),
           ),
           if (compact && manga.shortUpdatedDate != null) ...[

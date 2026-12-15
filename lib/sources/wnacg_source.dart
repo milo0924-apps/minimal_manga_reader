@@ -64,12 +64,10 @@ class WnacgSource extends MangaSource {
           SourceFilterOption(key: 'cate-9', label: '單行本·漢化'),
           SourceFilterOption(key: 'cate-10', label: '雜誌短篇·漢化'),
         ],
-        // Pin 畫師 (Artist), 社團 (Group), and 無修正 (Uncensored) at the very top.
+        // Pin 全部 at index 0, followed by 無修正 and category filters (畫師/社團 removed from chip bar).
         genreOptions: [
-          SourceFilterOption(key: 'artist', label: '畫師'),
-          SourceFilterOption(key: 'group', label: '社團'),
-          SourceFilterOption(key: 'uncensored', label: '無修正'),
           SourceFilterOption(key: '', label: '全部'),
+          SourceFilterOption(key: 'uncensored', label: '無修正'),
           SourceFilterOption(key: 'cate-1', label: '同人誌·漢化'),
           SourceFilterOption(key: 'cate-9', label: '單行本·漢化'),
           SourceFilterOption(key: 'cate-10', label: '雜誌短篇·漢化'),

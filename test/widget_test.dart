@@ -35,13 +35,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('閱讀歷史'), findsOneWidget);
 
-    // Switch to Settings tab and verify Updates + Contact/Disclaimer are at top & Sources are minimized at bottom
+    // Switch to Settings tab and verify priority-ordered layout (Sync/Guide/Reading top -> Updates/Contact -> Cache/Sources bottom)
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
-    expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
-    expect(find.text('意見回饋與聯絡作者'), findsOneWidget);
-    expect(find.text('Discord：108_milo'), findsOneWidget);
-    expect(find.text('免責與版權聲明'), findsOneWidget);
+    expect(find.text('跨裝置雲端同步（Google 帳號）'), findsOneWidget);
+    expect(find.text('使用說明與教學'), findsOneWidget);
 
     final settingsScrollable = find
         .descendant(
@@ -51,15 +49,37 @@ void main() {
         .first;
 
     await tester.scrollUntilVisible(
+      find.text('版本資訊與 GitHub 更新'),
+      250,
+      scrollable: settingsScrollable,
+    );
+    expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('意見回饋與聯絡作者'),
+      250,
+      scrollable: settingsScrollable,
+    );
+    expect(find.text('意見回饋與聯絡作者'), findsOneWidget);
+    expect(find.text('Discord：108_milo'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('免責與版權聲明'),
+      250,
+      scrollable: settingsScrollable,
+    );
+    expect(find.text('免責與版權聲明'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
       find.text('離線章節快取空間'),
-      200,
+      250,
       scrollable: settingsScrollable,
     );
     expect(find.text('離線章節快取空間'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('資料來源與網域設定'),
-      200,
+      250,
       scrollable: settingsScrollable,
     );
     expect(find.text('資料來源與網域設定'), findsOneWidget);
