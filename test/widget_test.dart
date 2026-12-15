@@ -35,12 +35,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('閱讀歷史'), findsOneWidget);
 
-    // Switch to Settings tab and verify Updates + Contact are at top & Sources are minimized at bottom
+    // Switch to Settings tab and verify Updates + Contact/Disclaimer are at top & Sources are minimized at bottom
     await tester.tap(find.text('設定'));
     await tester.pumpAndSettle();
     expect(find.text('版本資訊與 GitHub 更新'), findsOneWidget);
-    expect(find.text('聯絡方式 · Discord：108_milo'), findsOneWidget);
-    expect(find.text('有什麼需要協助可以搵我'), findsOneWidget);
+    expect(find.text('意見回饋與聯絡作者'), findsOneWidget);
+    expect(find.text('Discord：108_milo'), findsOneWidget);
+    expect(find.text('免責與版權聲明'), findsOneWidget);
 
     final settingsScrollable = find
         .descendant(
