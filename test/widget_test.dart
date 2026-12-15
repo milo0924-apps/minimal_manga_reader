@@ -19,6 +19,7 @@ void main() {
         storage: storage,
         sourceRegistry: registry,
         seedDemoOnLaunch: false,
+        checkUpdatesOnLaunch: false,
       ),
     );
     await tester.pumpAndSettle();

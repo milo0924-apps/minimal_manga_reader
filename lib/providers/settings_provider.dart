@@ -157,6 +157,28 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(themePreference: preference));
   }
 
+  Future<void> setGitHubConfig({
+    required String repo,
+    required String token,
+  }) async {
+    await _update(
+      _settings.copyWith(
+        githubRepo: repo.trim(),
+        githubToken: token.trim(),
+      ),
+    );
+  }
+
+  Future<void> setAutoCheckUpdateOnStartup(bool value) async {
+    if (_settings.autoCheckUpdateOnStartup == value) return;
+    await _update(_settings.copyWith(autoCheckUpdateOnStartup: value));
+  }
+
+  Future<void> setIgnoredUpdateVersion(String version) async {
+    if (_settings.ignoredUpdateVersion == version) return;
+    await _update(_settings.copyWith(ignoredUpdateVersion: version));
+  }
+
   Future<void> updateSourceBaseUrl(String newUrl) async {
     final trimmed = newUrl.trim();
     if (trimmed.isEmpty) return;

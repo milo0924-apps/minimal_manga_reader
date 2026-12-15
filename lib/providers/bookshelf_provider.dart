@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/reader_settings.dart';
@@ -63,6 +64,11 @@ class BookshelfProvider extends ChangeNotifier {
         case BookshelfSortOrder.latestUpdate:
           if (a.hasNewChapters != b.hasNewChapters) {
             return a.hasNewChapters ? -1 : 1;
+          }
+          final da = a.effectiveLastUpdatedDate ?? '';
+          final db = b.effectiveLastUpdatedDate ?? '';
+          if (da != db) {
+            return db.compareTo(da);
           }
           return b.updatedAt.compareTo(a.updatedAt);
         case BookshelfSortOrder.addedAt:
@@ -144,8 +150,19 @@ class BookshelfProvider extends ChangeNotifier {
     final nextFavorite = !(existing?.isFavorite ?? false);
 
     final now = DateTime.now();
+    final primaryLatest = (knownChapters != null && knownChapters.isNotEmpty)
+        ? ChapterClassifier.pickLatestPrimaryChapter(knownChapters)
+        : null;
+    final chapterDate = knownChapters != null
+        ? ChapterClassifier.extractLatestDate(knownChapters)
+        : null;
+    final resolvedDate =
+        chapterDate ?? manga.normalizedUpdatedDate ?? existing?.latestChapterDate;
+
     final updated = ReadingProgress(
-      manga: manga,
+      manga: resolvedDate != null && manga.lastUpdatedAt == null
+          ? manga.copyWith(lastUpdatedAt: resolvedDate)
+          : manga,
       isFavorite: nextFavorite,
       lastChapterId: existing?.lastChapterId,
       lastChapterTitle: existing?.lastChapterTitle,
@@ -153,10 +170,12 @@ class BookshelfProvider extends ChangeNotifier {
       lastPageIndex: existing?.lastPageIndex ?? 0,
       totalPages: existing?.totalPages ?? 0,
       knownChapterCount: knownChapters?.length ?? existing?.knownChapterCount ?? 0,
-      latestChapterTitle: (knownChapters != null && knownChapters.isNotEmpty)
-          ? knownChapters.last.title
-          : existing?.latestChapterTitle ?? manga.latestChapterTitle,
+      latestChapterTitle: primaryLatest?.title ??
+          existing?.latestChapterTitle ??
+          manga.latestChapterTitle,
+      latestChapterDate: resolvedDate,
       hasNewChapters: false,
+      newChapterIds: existing?.newChapterIds ?? const [],
       addedAt: nextFavorite ? (existing?.addedAt ?? now) : null,
       lastReadAt: existing?.lastReadAt,
       updatedAt: now,
@@ -181,8 +200,17 @@ class BookshelfProvider extends ChangeNotifier {
   }) async {
     final now = DateTime.now();
     final existing = getProgress(manga);
+    final remainingNewIds = (existing?.newChapterIds ?? const <String>[])
+        .where((id) => id != chapter.id)
+        .toList();
+    final resolvedDate = ChapterClassifier.normalizeDate(chapter.publishedAt) ??
+        manga.normalizedUpdatedDate ??
+        existing?.latestChapterDate;
+
     final updated = ReadingProgress(
-      manga: manga,
+      manga: resolvedDate != null && manga.lastUpdatedAt == null
+          ? manga.copyWith(lastUpdatedAt: resolvedDate)
+          : manga,
       isFavorite: existing?.isFavorite ?? false,
       lastChapterId: chapter.id,
       lastChapterTitle: chapter.title,
@@ -192,7 +220,9 @@ class BookshelfProvider extends ChangeNotifier {
       knownChapterCount: totalChapterCount ?? existing?.knownChapterCount ?? 0,
       latestChapterTitle:
           latestChapterTitle ?? existing?.latestChapterTitle ?? chapter.title,
-      hasNewChapters: false,
+      latestChapterDate: resolvedDate,
+      hasNewChapters: remainingNewIds.isNotEmpty ? (existing?.hasNewChapters ?? false) : false,
+      newChapterIds: remainingNewIds,
       addedAt: existing?.addedAt,
       lastReadAt: now,
       updatedAt: now,
@@ -234,10 +264,56 @@ class BookshelfProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears the Bookshelf card's red NEW indicator while preserving [newChapterIds]
+  /// so the detail screen still highlights the specific newly updated chapter(s).
   Future<void> clearNewBadge(Manga manga) async {
     final existing = getProgress(manga);
     if (existing == null || !existing.hasNewChapters) return;
     await _storage.saveProgress(existing.copyWith(hasNewChapters: false));
+    _reload();
+    notifyListeners();
+  }
+
+  /// Syncs fresh metadata & update dates loaded on the Detail screen back to Hive
+  /// for items already saved on the Bookshelf or in History.
+  Future<void> syncDetailMetadata({
+    required Manga manga,
+    required List<Chapter> chapters,
+  }) async {
+    final existing = getProgress(manga);
+    if (existing == null) return;
+
+    final primaryLatest = ChapterClassifier.pickLatestPrimaryChapter(chapters);
+    final chapterDate = ChapterClassifier.extractLatestDate(chapters);
+    final resolvedDate =
+        manga.normalizedUpdatedDate ?? chapterDate ?? existing.latestChapterDate;
+
+    var nextNewIds = List<String>.from(existing.newChapterIds);
+    var hasNew = existing.hasNewChapters;
+    if (existing.knownChapterCount > 0 &&
+        chapters.length > existing.knownChapterCount) {
+      final newlyAdded = chapters
+          .sublist(existing.knownChapterCount)
+          .map((c) => c.id);
+      for (final id in newlyAdded) {
+        if (!nextNewIds.contains(id)) nextNewIds.add(id);
+      }
+      hasNew = true;
+    }
+
+    await _storage.saveProgress(
+      existing.copyWith(
+        manga: resolvedDate != null
+            ? manga.copyWith(lastUpdatedAt: resolvedDate)
+            : manga,
+        knownChapterCount:
+            chapters.isNotEmpty ? chapters.length : existing.knownChapterCount,
+        latestChapterTitle: primaryLatest?.title ?? existing.latestChapterTitle,
+        latestChapterDate: resolvedDate,
+        hasNewChapters: hasNew,
+        newChapterIds: nextNewIds,
+      ),
+    );
     _reload();
     notifyListeners();
   }
@@ -272,11 +348,35 @@ class BookshelfProvider extends ChangeNotifier {
               updatedCount++;
             }
 
+            final nextNewIds = List<String>.from(entry.newChapterIds);
+            if (hasNew) {
+              for (final ch in chapters.sublist(entry.knownChapterCount)) {
+                if (!nextNewIds.contains(ch.id)) {
+                  nextNewIds.add(ch.id);
+                }
+              }
+            }
+
+            final primaryLatest =
+                ChapterClassifier.pickLatestPrimaryChapter(chapters);
+            final chapterDate = ChapterClassifier.extractLatestDate(chapters);
+            final todayStr = ChapterClassifier.normalizeDate(
+              DateTime.now().toIso8601String(),
+            );
+            final resolvedDate = chapterDate ??
+                (hasNew ? todayStr : null) ??
+                entry.effectiveLastUpdatedDate;
+
             await _storage.saveProgress(
               entry.copyWith(
+                manga: resolvedDate != null
+                    ? entry.manga.copyWith(lastUpdatedAt: resolvedDate)
+                    : entry.manga,
                 knownChapterCount: chapters.length,
-                latestChapterTitle: chapters.last.title,
+                latestChapterTitle: primaryLatest?.title ?? chapters.last.title,
+                latestChapterDate: resolvedDate,
                 hasNewChapters: entry.hasNewChapters || hasNew,
+                newChapterIds: nextNewIds,
                 updatedAt: hasNew ? DateTime.now() : entry.updatedAt,
               ),
             );
@@ -308,7 +408,7 @@ class BookshelfProvider extends ChangeNotifier {
     final payload = {
       'version': 1,
       'exportedAt': DateTime.now().toIso8601String(),
-      'settings': settings.toJson(),
+      'settings': settings.toBackupJson(),
       'entries': _allEntries.map((e) => e.toJson()).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);

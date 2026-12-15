@@ -1,14 +1,16 @@
 import 'dart:collection';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Cached cover image widget supporting custom HTTP headers (User-Agent / Referer),
-/// plus an automatic resilient [Dio] byte-fetch fallback for CDNs that return
-/// `Connection: close` or `Content-Type: binary/octet-stream` (e.g. MangaCopy's
-/// `s*.mangafunb.fun`), with tap-to-retry when offline.
+/// plus an automatic multi-strategy [Dio] byte-fetch fallback (normal headers,
+/// desktop UA, no-Referer, thumbnail suffix stripping, and CopyManga CDN host
+/// normalization) and concise inline error diagnostics with tap-to-retry.
 class MangaCoverImage extends StatefulWidget {
   const MangaCoverImage({
     super.key,
@@ -23,29 +25,71 @@ class MangaCoverImage extends StatefulWidget {
   final double borderRadius;
   final BoxFit fit;
 
+  /// Rewrites legacy/broken CopyManga CDN hosts (e.g. `hi77-overseas.mangafunb.fun`)
+  /// to the active `s<letter>.mangafunb.fun` host based on the URL path prefix.
+  static String? rewriteCopyMangaFallbackUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return null;
+    final hostLower = uri.host.toLowerCase();
+    final isCopyHost = hostLower.contains('mangafunb') ||
+        hostLower.contains('mangacopy') ||
+        hostLower.contains('copy-manga') ||
+        hostLower.contains('hi77');
+    if (!isCopyHost) return null;
+
+    final segments = uri.pathSegments;
+    if (segments.isEmpty) return null;
+    final first = segments.first.toLowerCase();
+    String? targetHost;
+    if (first == 'book' || first == 'topic' || first == 'recommend') {
+      targetHost = 's3.mangafunb.fun';
+    } else if (first.length == 1 && RegExp(r'^[a-z]$').hasMatch(first)) {
+      targetHost = 's$first.mangafunb.fun';
+    }
+    if (targetHost == null || targetHost == hostLower) return null;
+    return uri.replace(scheme: 'https', host: targetHost).toString();
+  }
+
+  /// Strips `.328x422.jpg` / `.328x422.webp` thumbnail suffixes to try original cover.
+  static String? stripThumbnailSuffix(String url) {
+    final stripped = url.replaceFirst(
+      RegExp(r'\.\d+x\d+\.(?:jpg|jpeg|png|webp)$', caseSensitive: false),
+      '',
+    );
+    return stripped != url ? stripped : null;
+  }
+
   @override
   State<MangaCoverImage> createState() => _MangaCoverImageState();
 }
 
 class _MangaCoverImageState extends State<MangaCoverImage> {
+  static const String _desktopUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+  static const String _safeAccept =
+      'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8';
+
   static final Dio _fallbackDio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 12),
       receiveTimeout: const Duration(seconds: 15),
       followRedirects: true,
       responseType: ResponseType.bytes,
-      validateStatus: (status) => status != null && status < 500,
+      validateStatus: (status) => status != null && status < 600,
     ),
   );
 
-  // Small in-memory LRU cache for fallback-recovered cover bytes so scrolling is instant.
+  // In-memory LRU cache for fallback-recovered cover bytes so scrolling is instant.
   static final LinkedHashMap<String, Uint8List> _memoryFallbackCache =
       LinkedHashMap<String, Uint8List>();
-  static const int _maxFallbackCacheEntries = 80;
+  static const int _maxFallbackCacheEntries = 100;
 
   Uint8List? _fallbackBytes;
   bool _fallbackAttempted = false;
   bool _isFallbackLoading = false;
+  String? _shortErrorTag;
+  String? _fullErrorDetail;
   int _retryGeneration = 0;
 
   String get _normalizedUrl {
@@ -56,10 +100,12 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
 
   Map<String, String> get _effectiveHeaders {
     final map = Map<String, String>.from(widget.headers);
-    map.putIfAbsent(
-      'Accept',
-      () => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-    );
+    // Avoid requesting image/avif since Flutter Android does not decode AVIF natively.
+    final accept = map['Accept'] ?? map['accept'];
+    if (accept == null || accept.contains('avif')) {
+      map.remove('accept');
+      map['Accept'] = _safeAccept;
+    }
     return map;
   }
 
@@ -76,6 +122,8 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       _fallbackBytes = _memoryFallbackCache[_normalizedUrl];
       _fallbackAttempted = false;
       _isFallbackLoading = false;
+      _shortErrorTag = null;
+      _fullErrorDetail = null;
       _retryGeneration = 0;
     }
   }
@@ -120,13 +168,49 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
     return false;
   }
 
-  void _triggerFallbackOnce() {
+  static String _summarizeError(Object error) {
+    if (error is DioException) {
+      final code = error.response?.statusCode;
+      if (code != null) return 'HTTP $code';
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return '連線逾時';
+      }
+      final inner = error.error;
+      if (inner is HandshakeException || inner is TlsException) {
+        return 'SSL 錯誤';
+      }
+      if (inner is SocketException) {
+        final msg = inner.message.toLowerCase();
+        if (msg.contains('failed host lookup') || msg.contains('no address')) {
+          return 'DNS 失敗';
+        }
+        return '連線中斷';
+      }
+      return '網路錯誤';
+    }
+    final s = error.toString();
+    final httpMatch = RegExp(r'statusCode[:\s]+(\d{3})').firstMatch(s);
+    if (httpMatch != null) return 'HTTP ${httpMatch.group(1)}';
+    if (s.contains('HandshakeException') || s.contains('TlsException')) {
+      return 'SSL 錯誤';
+    }
+    if (s.contains('Failed host lookup')) return 'DNS 失敗';
+    if (s.contains('SocketException')) return '連線失敗';
+    return '載入失敗';
+  }
+
+  void _triggerFallbackOnce(Object initialError) {
     if (_fallbackAttempted || _isFallbackLoading) return;
     final url = _normalizedUrl;
-    if (url.isEmpty || !(url.startsWith('http://') || url.startsWith('https://'))) {
+    if (url.isEmpty ||
+        !(url.startsWith('http://') || url.startsWith('https://'))) {
       return;
     }
     _fallbackAttempted = true;
+    _shortErrorTag = _summarizeError(initialError);
+    _fullErrorDetail = '$initialError';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _fetchViaDioFallback(url);
@@ -140,40 +224,64 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       setState(() => _isFallbackLoading = true);
     }
 
-    // Attempt 1: full headers + Connection: close to avoid stale keep-alive sockets.
-    // Attempt 2: retry without Referer in case a CDN node rejects Referer.
+    final candidateUrls = <String>[
+      url,
+      if (MangaCoverImage.rewriteCopyMangaFallbackUrl(url) != null)
+        MangaCoverImage.rewriteCopyMangaFallbackUrl(url)!,
+      if (MangaCoverImage.stripThumbnailSuffix(url) != null)
+        MangaCoverImage.stripThumbnailSuffix(url)!,
+    ];
+
     final headerVariants = <Map<String, String>>[
+      _effectiveHeaders,
       {
-        ..._effectiveHeaders,
+        'User-Agent': _desktopUa,
+        if (_effectiveHeaders.containsKey('Referer'))
+          'Referer': _effectiveHeaders['Referer']!,
+        'Accept': _safeAccept,
         'Connection': 'close',
       },
       {
-        if (_effectiveHeaders.containsKey('User-Agent'))
-          'User-Agent': _effectiveHeaders['User-Agent']!,
-        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'User-Agent': _desktopUa,
+        'Accept': _safeAccept,
         'Connection': 'close',
       },
     ];
 
     Uint8List? recovered;
-    for (final hdrs in headerVariants) {
-      try {
-        final response = await _fallbackDio.get<List<int>>(
-          url,
-          options: Options(
-            headers: hdrs,
-            responseType: ResponseType.bytes,
-          ),
-        );
-        if (response.statusCode == 200 && response.data != null) {
-          final bytes = Uint8List.fromList(response.data!);
-          if (_looksLikeImageBytes(bytes)) {
-            recovered = bytes;
-            break;
+    String? lastTag = _shortErrorTag;
+    String? lastDetail = _fullErrorDetail;
+
+    outer:
+    for (final candidate in candidateUrls) {
+      for (final hdrs in headerVariants) {
+        try {
+          final response = await _fallbackDio.get<List<int>>(
+            candidate,
+            options: Options(
+              headers: hdrs,
+              responseType: ResponseType.bytes,
+            ),
+          );
+          final status = response.statusCode ?? 0;
+          if (status == 200 && response.data != null) {
+            final bytes = Uint8List.fromList(response.data!);
+            if (_looksLikeImageBytes(bytes)) {
+              recovered = bytes;
+              break outer;
+            } else {
+              lastTag = '非圖片(${bytes.length}B)';
+              lastDetail =
+                  'HTTP 200 但非支援圖片格式 (ct=${response.headers.value('content-type')}, len=${bytes.length})';
+            }
+          } else {
+            lastTag = 'HTTP $status';
+            lastDetail = 'HTTP $status on $candidate';
           }
+        } catch (e) {
+          lastTag = _summarizeError(e);
+          lastDetail = '$e';
         }
-      } catch (_) {
-        // Try next header variant.
       }
     }
 
@@ -183,9 +291,15 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       setState(() {
         _fallbackBytes = recovered;
         _isFallbackLoading = false;
+        _shortErrorTag = null;
+        _fullErrorDetail = null;
       });
     } else {
-      setState(() => _isFallbackLoading = false);
+      setState(() {
+        _isFallbackLoading = false;
+        _shortErrorTag = lastTag ?? '載入失敗';
+        _fullErrorDetail = lastDetail;
+      });
     }
   }
 
@@ -194,8 +308,43 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       _fallbackBytes = null;
       _fallbackAttempted = false;
       _isFallbackLoading = false;
+      _shortErrorTag = null;
+      _fullErrorDetail = null;
       _retryGeneration++;
     });
+  }
+
+  void _showErrorDetails(BuildContext context) {
+    final detail = 'URL: $_normalizedUrl\n錯誤: ${_fullErrorDetail ?? _shortErrorTag ?? '未知'}';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('封面載入診斷'),
+        content: SelectableText(
+          detail,
+          style: const TextStyle(fontSize: 12),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: detail));
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('已複製封面診斷資訊')),
+              );
+            },
+            child: const Text('複製'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _manualRetry();
+            },
+            child: const Text('重新載入'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -224,7 +373,7 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
           _fallbackBytes!,
           fit: widget.fit,
           gaplessPlayback: true,
-          errorBuilder: (_, __, ___) => _buildErrorBox(colorScheme),
+          errorBuilder: (_, __, ___) => _buildErrorBox(context, colorScheme),
         ),
       );
     }
@@ -246,8 +395,8 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
         ),
-        errorWidget: (context, _, __) {
-          _triggerFallbackOnce();
+        errorWidget: (context, _, error) {
+          _triggerFallbackOnce(error);
           if (_isFallbackLoading) {
             return Container(
               color: colorScheme.surfaceContainerHighest,
@@ -259,21 +408,53 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
               ),
             );
           }
-          return _buildErrorBox(colorScheme);
+          return _buildErrorBox(context, colorScheme);
         },
       ),
     );
   }
 
-  Widget _buildErrorBox(ColorScheme colorScheme) {
+  Widget _buildErrorBox(BuildContext context, ColorScheme colorScheme) {
+    final host = Uri.tryParse(_normalizedUrl)?.host ?? '';
     return GestureDetector(
       onTap: _manualRetry,
+      onLongPress: () => _showErrorDetails(context),
       child: Container(
+        padding: const EdgeInsets.all(4),
         color: colorScheme.surfaceContainerHighest,
         alignment: Alignment.center,
-        child: Icon(
-          Icons.broken_image_outlined,
-          color: colorScheme.onSurfaceVariant,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.broken_image_outlined,
+              size: 20,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            if (_shortErrorTag != null) ...[
+              const SizedBox(height: 3),
+              Text(
+                _shortErrorTag!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 8.5,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (host.isNotEmpty)
+              Text(
+                host.split('.').first,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 8,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                ),
+              ),
+          ],
         ),
       ),
     );

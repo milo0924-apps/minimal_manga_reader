@@ -92,11 +92,15 @@ class ReaderSettings {
     this.chapterGridColumns = 1,
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
-    this.activeNovelSourceId = 'copynovel',
+    this.activeNovelSourceId = 'bilinovel',
     this.novelFontSize = 18.0,
     this.novelLineHeight = 1.75,
     this.novelReaderTheme = NovelReaderTheme.dark,
     this.themePreference = AppThemePreference.dark,
+    this.githubRepo = AppConstants.defaultGitHubRepo,
+    this.githubToken = '',
+    this.autoCheckUpdateOnStartup = true,
+    this.ignoredUpdateVersion = '',
   });
 
   /// Current global content mode: Manga vs Light Novel.
@@ -150,6 +154,18 @@ class ReaderSettings {
 
   final AppThemePreference themePreference;
 
+  /// GitHub repository (`owner/repo`) used for latest version & APK update checks.
+  final String githubRepo;
+
+  /// Optional GitHub Personal Access Token (Contents: Read) for Private Repos.
+  final String githubToken;
+
+  /// Whether to automatically check GitHub for updates when the app launches.
+  final bool autoCheckUpdateOnStartup;
+
+  /// Version string dismissed via "略過此版本" in the startup update dialog.
+  final String ignoredUpdateVersion;
+
   bool get isNovelMode => contentMode == AppContentMode.novel;
 
   /// Returns the active source id corresponding to the current [contentMode].
@@ -188,6 +204,10 @@ class ReaderSettings {
     double? novelLineHeight,
     NovelReaderTheme? novelReaderTheme,
     AppThemePreference? themePreference,
+    String? githubRepo,
+    String? githubToken,
+    bool? autoCheckUpdateOnStartup,
+    String? ignoredUpdateVersion,
   }) {
     return ReaderSettings(
       contentMode: contentMode ?? this.contentMode,
@@ -210,6 +230,11 @@ class ReaderSettings {
       novelLineHeight: novelLineHeight ?? this.novelLineHeight,
       novelReaderTheme: novelReaderTheme ?? this.novelReaderTheme,
       themePreference: themePreference ?? this.themePreference,
+      githubRepo: githubRepo ?? this.githubRepo,
+      githubToken: githubToken ?? this.githubToken,
+      autoCheckUpdateOnStartup:
+          autoCheckUpdateOnStartup ?? this.autoCheckUpdateOnStartup,
+      ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
   }
 
@@ -240,12 +265,23 @@ class ReaderSettings {
         'novelLineHeight': novelLineHeight,
         'novelReaderTheme': novelReaderTheme.name,
         'themePreference': themePreference.name,
+        'githubRepo': githubRepo,
+        'githubToken': githubToken,
+        'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
+        'ignoredUpdateVersion': ignoredUpdateVersion,
       };
+
+  /// Export-safe JSON that omits sensitive credentials (e.g. [githubToken]).
+  Map<String, dynamic> toBackupJson() {
+    final map = toJson();
+    map.remove('githubToken');
+    return map;
+  }
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
     final activeId = json['activeSourceId'] as String? ?? 'mangacopy';
     final activeNovelId =
-        json['activeNovelSourceId'] as String? ?? 'copynovel';
+        json['activeNovelSourceId'] as String? ?? 'bilinovel';
 
     final mergedUrls = Map<String, String>.from(
       AppConstants.defaultSourceBaseUrls,
@@ -317,6 +353,13 @@ class ReaderSettings {
         (t) => t.name == json['themePreference'],
         orElse: () => AppThemePreference.dark,
       ),
+      githubRepo: (json['githubRepo'] as String?)?.trim().isNotEmpty == true
+          ? (json['githubRepo'] as String).trim()
+          : AppConstants.defaultGitHubRepo,
+      githubToken: json['githubToken'] as String? ?? '',
+      autoCheckUpdateOnStartup:
+          json['autoCheckUpdateOnStartup'] as bool? ?? true,
+      ignoredUpdateVersion: json['ignoredUpdateVersion'] as String? ?? '',
     );
   }
 }

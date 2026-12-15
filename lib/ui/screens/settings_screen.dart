@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_constants.dart';
+import '../../core/platform/external_url_launcher.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/update_provider.dart';
+import 'web_browser_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -16,7 +20,10 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _baseUrlController;
+  late final TextEditingController _githubRepoController;
+  late final TextEditingController _githubTokenController;
   String? _syncedSourceId;
+  bool _obscureToken = true;
 
   @override
   void initState() {
@@ -26,12 +33,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _baseUrlController = TextEditingController(
       text: provider.settings.sourceBaseUrl,
     );
+    _githubRepoController = TextEditingController(
+      text: provider.settings.githubRepo,
+    );
+    _githubTokenController = TextEditingController(
+      text: provider.settings.githubToken,
+    );
   }
 
   @override
   void dispose() {
     _baseUrlController.dispose();
+    _githubRepoController.dispose();
+    _githubTokenController.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveGitHubAndCheck() async {
+    final settingsProvider = context.read<SettingsProvider>();
+    final updateProvider = context.read<UpdateProvider>();
+    await settingsProvider.setGitHubConfig(
+      repo: _githubRepoController.text.trim(),
+      token: _githubTokenController.text.trim(),
+    );
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    final info = await updateProvider.checkForUpdates(
+      repoSlug: settingsProvider.settings.githubRepo,
+      token: settingsProvider.settings.githubToken,
+    );
+    if (!mounted) return;
+    if (info != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            info.hasUpdate
+                ? '發現新版本 ${info.latestVersion}！'
+                : '目前已是最新版本（${info.currentVersion}）',
+          ),
+        ),
+      );
+    } else if (updateProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(updateProvider.errorMessage!)),
+      );
+    }
+  }
+
+  Future<void> _openExternalOrWeb(String url) async {
+    final opened = await ExternalUrlLauncher.openUrl(url);
+    if (opened || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WebBrowserScreen(initialUrl: url),
+      ),
+    );
   }
 
   Future<void> _saveBaseUrl() async {
@@ -55,7 +111,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final settingsProvider = context.watch<SettingsProvider>();
     final downloadProvider = context.watch<DownloadProvider>();
+    final updateProvider = context.watch<UpdateProvider>();
     final settings = settingsProvider.settings;
+    final updateInfo = updateProvider.latestInfo;
+    final colorScheme = Theme.of(context).colorScheme;
 
     // Keep text field synced whenever activeSource changes (e.g. switched from SearchScreen).
     if (_syncedSourceId != settingsProvider.activeSource.id) {
@@ -394,6 +453,200 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: OutlinedButton(
               onPressed: () => _showImportBackupDialog(context),
               child: const Text('匯入'),
+            ),
+          ),
+          const Divider(height: 32),
+          const _SectionHeader(title: '版本資訊與 GitHub 更新'),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: updateProvider.hasUpdate
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      updateProvider.hasUpdate
+                          ? Icons.system_update_rounded
+                          : Icons.verified_outlined,
+                      size: 20,
+                      color: updateProvider.hasUpdate
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '現時版本：${AppConstants.fullVersionLabel}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (updateProvider.hasUpdate)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.error,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'NEW',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (updateProvider.isChecking)
+                  const Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text('正在連線 GitHub 檢查最新版本...', style: TextStyle(fontSize: 12)),
+                    ],
+                  )
+                else if (updateInfo != null) ...[
+                  Text(
+                    updateInfo.hasUpdate
+                        ? 'GitHub 最新版本：${updateInfo.latestVersion}${updateInfo.publishedDate != null ? '（${updateInfo.publishedDate}）' : ''}'
+                        : 'GitHub 最新版本：${updateInfo.latestVersion}（已是最新）',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: updateInfo.hasUpdate
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (updateInfo.releaseNotes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      updateInfo.releaseNotes,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ] else if (updateProvider.errorMessage != null)
+                  Text(
+                    updateProvider.errorMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: updateProvider.requiresToken
+                          ? Colors.orange.shade700
+                          : colorScheme.error,
+                    ),
+                  )
+                else
+                  Text(
+                    '尚未檢查 GitHub 最新版本，點擊下方按鈕即可檢查',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed:
+                          updateProvider.isChecking ? null : _saveGitHubAndCheck,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('檢查更新'),
+                    ),
+                    if (updateInfo != null)
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _openExternalOrWeb(updateInfo.bestDownloadUrl),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: Text(
+                          updateInfo.hasUpdate ? '下載新版 APK' : '前往 GitHub',
+                        ),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => _openExternalOrWeb(
+                          'https://github.com/${settings.githubRepo}/releases',
+                        ),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('開啟 GitHub'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('啟動時自動檢查 GitHub 更新'),
+            subtitle: const Text('開啟 App 時自動比對最新版本並彈窗提醒'),
+            value: settings.autoCheckUpdateOnStartup,
+            onChanged: settingsProvider.setAutoCheckUpdateOnStartup,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _githubRepoController,
+            decoration: const InputDecoration(
+              labelText: 'GitHub 倉庫（owner/repo）',
+              hintText: AppConstants.defaultGitHubRepo,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _githubTokenController,
+            obscureText: _obscureToken,
+            decoration: InputDecoration(
+              labelText: 'GitHub Token（Private Repo 專用，選填）',
+              hintText: 'github_pat_...（僅需唯讀 Contents 權限）',
+              helperText: '僅儲存在本機裝置，匯出備份時會自動排除',
+              suffixIcon: IconButton(
+                tooltip: _obscureToken ? '顯示' : '隱藏',
+                icon: Icon(
+                  _obscureToken
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 18,
+                ),
+                onPressed: () => setState(() => _obscureToken = !_obscureToken),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _saveGitHubAndCheck,
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('儲存 GitHub 設定並立即測試連線'),
             ),
           ),
         ],

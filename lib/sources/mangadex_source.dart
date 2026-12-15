@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
@@ -556,6 +557,9 @@ class MangaDexSource extends MangaSource {
       latestChapterTitle: (lastChapter != null && lastChapter.isNotEmpty)
           ? '第 $lastChapter 話'
           : null,
+      lastUpdatedAt: ChapterClassifier.normalizeDate(
+        attrs['updatedAt']?.toString(),
+      ),
     );
   }
 

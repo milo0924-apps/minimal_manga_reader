@@ -1,6 +1,8 @@
 import '../core/constants/app_constants.dart';
 import '../models/reader_settings.dart';
+import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
+import 'esjzone_source.dart';
 import 'manga_source.dart';
 import 'mangacopy_source.dart';
 import 'mangadex_source.dart';
@@ -16,7 +18,7 @@ class SourceRegistry {
     Map<String, String>? initialBaseUrls,
     String? initialBaseUrl,
     String initialSourceId = 'mangacopy',
-    String initialNovelSourceId = 'copynovel',
+    String initialNovelSourceId = 'bilinovel',
     AppContentMode initialContentMode = AppContentMode.manga,
   }) {
     final mergedUrls = Map<String, String>.from(
@@ -45,6 +47,12 @@ class SourceRegistry {
       'mock': MockMangaSource(
         baseUrl: mergedUrls['mock'] ?? AppConstants.defaultSourceBaseUrl,
       ),
+      'bilinovel': BilinovelSource(
+        baseUrl: mergedUrls['bilinovel'] ?? AppConstants.defaultBilinovelBaseUrl,
+      ),
+      'esjzone': EsjZoneSource(
+        baseUrl: mergedUrls['esjzone'] ?? AppConstants.defaultEsjZoneBaseUrl,
+      ),
       'copynovel': CopyNovelSource(
         baseUrl: mergedUrls['copynovel'] ?? AppConstants.defaultCopyNovelBaseUrl,
       ),
@@ -61,7 +69,7 @@ class SourceRegistry {
     _activeNovelSourceId =
         _sources.containsKey(initialNovelSourceId) && _sources[initialNovelSourceId]!.isNovelSource
             ? initialNovelSourceId
-            : 'copynovel';
+            : 'bilinovel';
     _activeSourceId = _contentMode == AppContentMode.novel
         ? _activeNovelSourceId
         : _activeMangaSourceId;
@@ -115,6 +123,10 @@ class SourceRegistry {
         return '漫畫人';
       case 'mock':
         return '測試';
+      case 'bilinovel':
+        return '嗶哩輕小說';
+      case 'esjzone':
+        return 'ESJ Zone';
       case 'copynovel':
         return '拷貝輕小說';
       case 'mock_novel':

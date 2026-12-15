@@ -9,6 +9,8 @@ jobs:
   build-android:
     name: Analyze, Test & Build Release APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -112,3 +114,24 @@ jobs:
           name: minimal-manga-reader-apk
           path: dist-apks/*.apk
           retention-days: 14
+
+      - name: Publish GitHub Release with APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RAW_VER=$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | tr -d '\r')
+          SEM_VER="${RAW_VER%%+*}"
+          BUILD_NUM="${RAW_VER#*+}"
+          if [ "$BUILD_NUM" = "$RAW_VER" ]; then BUILD_NUM="1"; fi
+          TAG="v${SEM_VER}"
+          TITLE="v${SEM_VER} (Build ${BUILD_NUM})"
+          NOTES=$(git log -n 5 --pretty=format:"- %s (%ad)" --date=short)
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Updating existing release $TAG..."
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" dist-apks/*.apk --clobber
+          else
+            echo "Creating new release $TAG..."
+            gh release create "$TAG" dist-apks/*.apk --title "$TITLE" --notes "$NOTES"
+          fi

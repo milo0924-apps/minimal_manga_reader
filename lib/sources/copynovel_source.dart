@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:fast_gbk/fast_gbk.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/network/http_client.dart';
 import '../models/chapter.dart';
@@ -62,7 +63,7 @@ class CopyNovelSource extends MangaSource {
   Map<String, String> get imageHeaders => {
         'User-Agent': AppConstants.mobileUserAgent,
         'Referer': '$_baseUrl/',
-        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept': 'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
       };
 
   Map<String, String> get _h5ApiHeaders => {
@@ -72,7 +73,7 @@ class CopyNovelSource extends MangaSource {
         'Origin': _baseUrl,
         'platform': '1',
         'version': _h5ApiVersion,
-        'webp': '1',
+        'webp': '0',
         'region': '0',
       };
 
@@ -276,6 +277,9 @@ class CopyNovelSource extends MangaSource {
       tags: tags,
       latestChapterTitle:
           lastChapter is Map ? lastChapter['name']?.toString() : null,
+      lastUpdatedAt: ChapterClassifier.normalizeDate(
+        book['datetime_updated']?.toString(),
+      ),
       isNovel: true,
     );
   }
@@ -401,6 +405,9 @@ class CopyNovelSource extends MangaSource {
         latestChapterTitle: (raw['last_chapter'] is Map)
             ? raw['last_chapter']['name']?.toString()
             : null,
+        lastUpdatedAt: ChapterClassifier.normalizeDate(
+          raw['datetime_updated']?.toString(),
+        ),
         isNovel: true,
       );
     }).where((m) => m.id.isNotEmpty).toList();

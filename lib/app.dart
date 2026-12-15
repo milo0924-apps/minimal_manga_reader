@@ -7,8 +7,10 @@ import 'providers/bookshelf_provider.dart';
 import 'providers/download_provider.dart';
 import 'providers/search_provider.dart';
 import 'providers/settings_provider.dart';
+import 'providers/update_provider.dart';
 import 'providers/web_bookmark_provider.dart';
 import 'services/download_service.dart';
+import 'services/github_update_service.dart';
 import 'services/local_storage_service.dart';
 import 'sources/source_registry.dart';
 import 'ui/screens/home_screen.dart';
@@ -19,13 +21,17 @@ class MangaReaderApp extends StatelessWidget {
     required this.storage,
     required this.sourceRegistry,
     this.downloadService,
+    this.updateService,
     this.seedDemoOnLaunch = true,
+    this.checkUpdatesOnLaunch = true,
   });
 
   final LocalStorageService storage;
   final SourceRegistry sourceRegistry;
   final DownloadService? downloadService;
+  final GitHubUpdateService? updateService;
   final bool seedDemoOnLaunch;
+  final bool checkUpdatesOnLaunch;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +72,9 @@ class MangaReaderApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => WebBookmarkProvider(storage: storage),
         ),
+        ChangeNotifierProvider(
+          create: (_) => UpdateProvider(service: updateService),
+        ),
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
@@ -75,7 +84,7 @@ class MangaReaderApp extends StatelessWidget {
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: settings.themeMode,
-            home: const HomeScreen(),
+            home: HomeScreen(checkUpdatesOnLaunch: checkUpdatesOnLaunch),
           );
         },
       ),

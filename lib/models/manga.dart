@@ -1,3 +1,5 @@
+import '../core/chapters/chapter_classifier.dart';
+
 class Manga {
   const Manga({
     required this.id,
@@ -10,6 +12,7 @@ class Manga {
     this.status = '連載中',
     this.tags = const [],
     this.latestChapterTitle,
+    this.lastUpdatedAt,
     this.isNovel = false,
   });
 
@@ -23,9 +26,22 @@ class Manga {
   final String status;
   final List<String> tags;
   final String? latestChapterTitle;
+
+  /// Normalized last update date (e.g. `2026-12-15`) reported by the source.
+  final String? lastUpdatedAt;
+
   final bool isNovel;
 
   bool get isManga => !isNovel;
+
+  String? get normalizedUpdatedDate =>
+      ChapterClassifier.normalizeDate(lastUpdatedAt);
+
+  String? get shortUpdatedDate =>
+      ChapterClassifier.formatShortDate(lastUpdatedAt);
+
+  bool isUpdatedWithinDays([int days = 7]) =>
+      ChapterClassifier.isWithinDays(lastUpdatedAt, days: days);
 
   Manga copyWith({
     String? id,
@@ -38,6 +54,7 @@ class Manga {
     String? status,
     List<String>? tags,
     String? latestChapterTitle,
+    String? lastUpdatedAt,
     bool? isNovel,
   }) {
     return Manga(
@@ -51,6 +68,7 @@ class Manga {
       status: status ?? this.status,
       tags: tags ?? this.tags,
       latestChapterTitle: latestChapterTitle ?? this.latestChapterTitle,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
       isNovel: isNovel ?? this.isNovel,
     );
   }
@@ -66,6 +84,7 @@ class Manga {
         'status': status,
         'tags': tags,
         'latestChapterTitle': latestChapterTitle,
+        'lastUpdatedAt': lastUpdatedAt,
         'isNovel': isNovel,
       };
 
@@ -84,6 +103,7 @@ class Manga {
               .toList() ??
           const [],
       latestChapterTitle: json['latestChapterTitle'] as String?,
+      lastUpdatedAt: json['lastUpdatedAt'] as String?,
       isNovel: json['isNovel'] as bool? ?? false,
     );
   }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/crypto/lz_string_helper.dart';
 import '../models/chapter.dart';
@@ -206,6 +207,12 @@ class ManhuarenSource extends MangaSource {
       final statusCode = item['Status'];
       final isFinished = statusCode == 1 || statusCode?.toString() == '1';
 
+      final updatedDate = ChapterClassifier.normalizeDate(
+        item['LastUpdateTime']?.toString() ??
+            item['UpdateTime']?.toString() ??
+            item['ShowLastPartTime']?.toString(),
+      );
+
       results.add(
         Manga(
           id: slug,
@@ -217,6 +224,7 @@ class ManhuarenSource extends MangaSource {
           description: desc,
           status: isFinished ? '已完結' : '連載中',
           latestChapterTitle: latest.isNotEmpty ? latest : null,
+          lastUpdatedAt: updatedDate,
         ),
       );
     }
@@ -261,6 +269,12 @@ class ManhuarenSource extends MangaSource {
       final statusStr = item['Status']?.toString() ?? '';
       final isFinished = statusStr.contains('完');
 
+      final updatedDate = ChapterClassifier.normalizeDate(
+        item['LastUpdateTime']?.toString() ??
+            item['UpdateTime']?.toString() ??
+            item['LastUpdateInfo']?.toString(),
+      );
+
       results.add(
         Manga(
           id: slug,
@@ -273,6 +287,7 @@ class ManhuarenSource extends MangaSource {
           status: isFinished ? '已完結' : '連載中',
           tags: tags,
           latestChapterTitle: latest.isNotEmpty ? latest : null,
+          lastUpdatedAt: updatedDate,
         ),
       );
     }
@@ -363,6 +378,7 @@ class ManhuarenSource extends MangaSource {
             title: '$prefix$displayTitle',
             url: '$normalizedBase/m$chapterId/',
             index: chapters.length,
+            group: isPrimaryGroup ? null : groupLabel,
           ),
         );
       }
@@ -509,6 +525,13 @@ class ManhuarenSource extends MangaSource {
           '',
     );
 
+    final detailDate = ChapterClassifier.normalizeDate(
+      RegExp(r'''class=["']detail-list-title-3["'][^>]*>([^<]+)<''')
+              .firstMatch(html)
+              ?.group(1) ??
+          RegExp(r'20\d{2}[-/]\d{1,2}[-/]\d{1,2}').firstMatch(html)?.group(0),
+    );
+
     return Manga(
       id: slug,
       sourceId: id,
@@ -520,6 +543,7 @@ class ManhuarenSource extends MangaSource {
       status: isFinished ? '已完結' : '連載中',
       tags: tags,
       latestChapterTitle: latestChapter.isNotEmpty ? latestChapter : null,
+      lastUpdatedAt: detailDate,
     );
   }
 

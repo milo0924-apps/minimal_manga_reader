@@ -1,14 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/platform/external_url_launcher.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/update_provider.dart';
+import '../../services/github_update_service.dart';
 import 'bookshelf_screen.dart';
 import 'history_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'web_browser_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.checkUpdatesOnLaunch = true,
+  });
+
+  final bool checkUpdatesOnLaunch;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -18,8 +28,140 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.checkUpdatesOnLaunch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkUpdatesAtStartup();
+      });
+    }
+  }
+
+  Future<void> _checkUpdatesAtStartup() async {
+    if (!mounted) return;
+    final settingsProvider = context.read<SettingsProvider>();
+    final settings = settingsProvider.settings;
+    if (!settings.autoCheckUpdateOnStartup) return;
+
+    final updateProvider = context.read<UpdateProvider>();
+    final info = await updateProvider.checkForUpdates(
+      repoSlug: settings.githubRepo,
+      token: settings.githubToken,
+      isStartup: true,
+    );
+
+    if (!mounted || info == null || !info.hasUpdate) return;
+    if (settings.ignoredUpdateVersion == info.latestVersion) return;
+
+    await _showUpdateDialog(info);
+  }
+
+  Future<void> _openDownloadUrl(String url) async {
+    final launched = await ExternalUrlLauncher.openUrl(url);
+    if (launched || !mounted) return;
+    // Fallback: open inside built-in WebBrowserScreen and copy link.
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WebBrowserScreen(initialUrl: url),
+      ),
+    );
+  }
+
+  Future<void> _showUpdateDialog(AppUpdateInfo info) async {
+    final colorScheme = Theme.of(context).colorScheme;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(
+          Icons.system_update_rounded,
+          color: colorScheme.primary,
+          size: 32,
+        ),
+        title: const Text('發現新版本'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '目前版本：${info.currentVersion}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Text(
+                    '最新版本：${info.latestVersion}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                  if (info.publishedDate != null) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      info.publishedDate!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const Divider(height: 20),
+              Text(
+                info.releaseTitle,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                info.releaseNotes,
+                style: const TextStyle(fontSize: 13, height: 1.45),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              context
+                  .read<SettingsProvider>()
+                  .setIgnoredUpdateVersion(info.latestVersion);
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('略過此版本'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('稍後提醒'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openDownloadUrl(info.bestDownloadUrl);
+            },
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('前往下載'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isNovelMode = context.watch<SettingsProvider>().isNovelMode;
+    final hasUpdate = context.watch<UpdateProvider>().hasUpdate;
 
     return Scaffold(
       body: IndexedStack(
@@ -60,9 +202,15 @@ class _HomeScreenState extends State<HomeScreen> {
             selectedIcon: const Icon(Icons.search_rounded),
             label: isNovelMode ? '搜小說' : '搜尋',
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: hasUpdate,
+              child: const Icon(Icons.tune_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: hasUpdate,
+              child: const Icon(Icons.tune_rounded),
+            ),
             label: '設定',
           ),
         ],

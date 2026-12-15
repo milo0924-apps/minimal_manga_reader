@@ -1,3 +1,4 @@
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
@@ -47,7 +48,9 @@ class MockNovelSource extends MangaSource {
         ],
       );
 
-  List<Manga> get _catalog => [
+  List<Manga> get _catalog {
+    final today = ChapterClassifier.normalizeDate(DateTime.now().toIso8601String());
+    return [
         Manga(
           id: 'novel_demo_1',
           sourceId: id,
@@ -59,6 +62,7 @@ class MockNovelSource extends MangaSource {
           status: '連載中',
           tags: const ['奇幻', '治癒', '冒險'],
           latestChapterTitle: '第02卷',
+          lastUpdatedAt: today,
           isNovel: true,
         ),
         Manga(
@@ -72,9 +76,11 @@ class MockNovelSource extends MangaSource {
           status: '已完結',
           tags: const ['校園', '青春', '日常'],
           latestChapterTitle: '第01卷',
+          lastUpdatedAt: '2025-11-20',
           isNovel: true,
         ),
       ];
+  }
 
   @override
   Future<List<Manga>> browseManga({

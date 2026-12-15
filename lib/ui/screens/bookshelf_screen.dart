@@ -163,7 +163,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: isNovelMode ? '輕小說網頁模式（Wenku8）' : '網頁模式（WebView 閱讀）',
+            tooltip: isNovelMode ? '輕小說網頁模式（WebView 閱讀）' : '網頁模式（WebView 閱讀）',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -428,6 +428,29 @@ class _BookshelfGridCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                  )
+                else if (entry.isRecentlyUpdated)
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade700,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Text(
+                        '新',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   ),
                 if (entry.lastChapterTitle != null)
                   Positioned(
@@ -473,10 +496,21 @@ class _BookshelfGridCard extends StatelessWidget {
               fontSize: compact ? 11.5 : 13,
             ),
           ),
-          if (!compact) ...[
+          if (compact && entry.shortLastUpdatedDate != null) ...[
+            const SizedBox(height: 1),
+            Text(
+              '更新 ${entry.shortLastUpdatedDate}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ] else if (!compact) ...[
             const SizedBox(height: 2),
             Text(
-              entry.latestChapterTitle ?? entry.manga.latestChapterTitle ?? '',
+              _subtitleLine(entry),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -488,6 +522,14 @@ class _BookshelfGridCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static String _subtitleLine(ReadingProgress entry) {
+    final latest = entry.latestChapterTitle ?? entry.manga.latestChapterTitle ?? '';
+    final date = entry.shortLastUpdatedDate;
+    if (latest.isNotEmpty && date != null) return '$latest · $date';
+    if (date != null) return '更新 $date';
+    return latest;
   }
 }
 
@@ -557,6 +599,29 @@ class _BookshelfDetailTile extends StatelessWidget {
                         ),
                         child: const Text(
                           'NEW',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (entry.isRecentlyUpdated)
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade700,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: const Text(
+                          '新',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 9,
@@ -654,6 +719,23 @@ class _BookshelfDetailTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11,
                         color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (entry.effectiveLastUpdatedDate != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '最後更新：${entry.effectiveLastUpdatedDate}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: entry.isRecentlyUpdated
+                            ? Colors.orange.shade700
+                            : colorScheme.onSurfaceVariant,
+                        fontWeight: entry.isRecentlyUpdated
+                            ? FontWeight.w600
+                            : FontWeight.normal,
                       ),
                     ),
                   ],

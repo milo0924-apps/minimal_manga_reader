@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/crypto/aes_cbc_helper.dart';
 import '../core/network/http_client.dart';
@@ -81,7 +82,7 @@ class MangaCopySource extends MangaSource {
   Map<String, String> get imageHeaders => {
         'User-Agent': AppConstants.mobileUserAgent,
         'Referer': '$_baseUrl/',
-        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept': 'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
       };
 
   @override
@@ -136,7 +137,7 @@ class MangaCopySource extends MangaSource {
         'Origin': _baseUrl,
         'platform': '1',
         'version': _h5ApiVersion,
-        'webp': '1',
+        'webp': '0',
         'region': '0',
       };
 
@@ -238,6 +239,9 @@ class MangaCopySource extends MangaSource {
         latestChapterTitle: (raw['last_chapter'] is Map)
             ? raw['last_chapter']['name']?.toString()
             : null,
+        lastUpdatedAt: ChapterClassifier.normalizeDate(
+          raw['datetime_updated']?.toString(),
+        ),
       );
     }).where((m) => m.id.isNotEmpty).toList();
   }
@@ -273,6 +277,9 @@ class MangaCopySource extends MangaSource {
         tags: tags,
         latestChapterTitle:
             lastChapter is Map ? lastChapter['name']?.toString() : null,
+        lastUpdatedAt: ChapterClassifier.normalizeDate(
+          comic['datetime_updated']?.toString(),
+        ),
       );
     } catch (_) {
       // Fallback: parse metadata directly from desktop HTML page.
@@ -399,56 +406,91 @@ class MangaCopySource extends MangaSource {
   }
 
   Future<List<Chapter>> _fetchChaptersFromH5Api(String pathWord) async {
-    // Determine default group key (usually 'default', fallback to first group from comic2)
-    var groupKey = 'default';
+    // Discover all available groups (e.g. default=默認, tankobon=单行本, extra=番外).
+    final groupEntries = <({String key, String name})>[];
     try {
       final detailPayload = await _getJsonApi(
         '$apiBaseUrl/api/v3/comic2/$pathWord',
         queryParameters: {'platform': '1'},
       );
       final groups = _extractResultsMap(detailPayload)['groups'];
-      if (groups is Map && groups.isNotEmpty && !groups.containsKey('default')) {
-        groupKey = groups.keys.first.toString();
+      if (groups is Map && groups.isNotEmpty) {
+        // Put 'default' first, then remaining groups (capped at 4 to keep load snappy).
+        if (groups.containsKey('default')) {
+          final g = groups['default'];
+          final gName = g is Map ? (g['name']?.toString().trim() ?? '默認') : '默認';
+          groupEntries.add((key: 'default', name: gName));
+        }
+        for (final entry in groups.entries) {
+          final k = entry.key.toString();
+          if (k == 'default') continue;
+          final g = entry.value;
+          final gName = g is Map ? (g['name']?.toString().trim() ?? k) : k;
+          groupEntries.add((key: k, name: gName));
+          if (groupEntries.length >= 4) break;
+        }
       }
     } catch (_) {
-      // Keep 'default'.
+      // Fall back to default group.
+    }
+    if (groupEntries.isEmpty) {
+      groupEntries.add((key: 'default', name: '默認'));
     }
 
     final allChapters = <Chapter>[];
-    var offset = 0;
-    var total = 1;
+    final seenIds = <String>{};
 
-    while (offset < total) {
-      final payload = await _getJsonApi(
-        '$apiBaseUrl/api/v3/comic/$pathWord/group/$groupKey/chapters',
-        queryParameters: {
-          'limit': _chapterPageSize,
-          'offset': offset,
-          'platform': '1',
-        },
-      );
-      final results = _extractResultsMap(payload);
-      total = (results['total'] as num?)?.toInt() ?? 0;
-      final list = results['list'] as List<dynamic>? ?? const [];
-      if (list.isEmpty) break;
+    for (final grp in groupEntries) {
+      var offset = 0;
+      var total = 1;
+      final isDefault = grp.key == 'default';
 
-      for (final raw in list) {
-        if (raw is! Map) continue;
-        final uuid = raw['uuid']?.toString() ?? '';
-        if (uuid.isEmpty) continue;
-        allChapters.add(
-          Chapter(
-            id: uuid,
-            title: raw['name']?.toString() ?? '第 ${allChapters.length + 1} 話',
-            url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
-            index: (raw['index'] as num?)?.toInt() ?? allChapters.length,
-            publishedAt: raw['datetime_created']?.toString(),
-          ),
-        );
+      while (offset < total) {
+        Map<String, dynamic> payload;
+        try {
+          payload = await _getJsonApi(
+            '$apiBaseUrl/api/v3/comic/$pathWord/group/${grp.key}/chapters',
+            queryParameters: {
+              'limit': _chapterPageSize,
+              'offset': offset,
+              'platform': '1',
+            },
+          );
+        } catch (_) {
+          if (isDefault && allChapters.isEmpty) rethrow;
+          break;
+        }
+        final results = _extractResultsMap(payload);
+        total = (results['total'] as num?)?.toInt() ?? 0;
+        final list = results['list'] as List<dynamic>? ?? const [];
+        if (list.isEmpty) break;
+
+        for (final raw in list) {
+          if (raw is! Map) continue;
+          final uuid = raw['uuid']?.toString() ?? '';
+          if (uuid.isEmpty || !seenIds.add(uuid)) continue;
+          final rawName = raw['name']?.toString().trim() ?? '第 ${allChapters.length + 1} 話';
+          final groupLabel = isDefault ? null : grp.name;
+          final prefix = (!isDefault && grp.name.isNotEmpty && !rawName.startsWith('['))
+              ? '[${grp.name}] '
+              : '';
+          allChapters.add(
+            Chapter(
+              id: uuid,
+              title: '$prefix$rawName',
+              url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
+              index: allChapters.length,
+              publishedAt: ChapterClassifier.normalizeDate(
+                raw['datetime_created']?.toString(),
+              ),
+              group: groupLabel,
+            ),
+          );
+        }
+
+        offset += list.length;
+        if (list.length < _chapterPageSize) break;
       }
-
-      offset += list.length;
-      if (list.length < _chapterPageSize) break;
     }
 
     return allChapters;
@@ -499,20 +541,40 @@ class MangaCopySource extends MangaSource {
     ) as Map<String, dynamic>;
 
     final groups = decryptedJson['groups'] as Map<dynamic, dynamic>? ?? const {};
-    final groupData = (groups['default'] ??
-        (groups.isNotEmpty ? groups.values.first : null)) as Map?;
-    final rawChapters = groupData?['chapters'] as List<dynamic>? ?? const [];
+    final chapters = <Chapter>[];
+    final seenIds = <String>{};
+    final orderedKeys = <dynamic>[
+      if (groups.containsKey('default')) 'default',
+      ...groups.keys.where((k) => k != 'default'),
+    ];
 
-    return List<Chapter>.generate(rawChapters.length, (i) {
-      final item = rawChapters[i] as Map<dynamic, dynamic>;
-      final uuid = item['id']?.toString() ?? item['uuid']?.toString() ?? '';
-      return Chapter(
-        id: uuid,
-        title: item['name']?.toString() ?? '第 ${i + 1} 話',
-        url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
-        index: i,
-      );
-    }).where((c) => c.id.isNotEmpty).toList();
+    for (final key in orderedKeys) {
+      final groupData = groups[key];
+      if (groupData is! Map) continue;
+      final isDefault = key.toString() == 'default';
+      final groupName = groupData['name']?.toString().trim() ?? key.toString();
+      final rawChapters = groupData['chapters'] as List<dynamic>? ?? const [];
+      for (final raw in rawChapters) {
+        if (raw is! Map) continue;
+        final uuid = raw['id']?.toString() ?? raw['uuid']?.toString() ?? '';
+        if (uuid.isEmpty || !seenIds.add(uuid)) continue;
+        final rawName = raw['name']?.toString().trim() ?? '第 ${chapters.length + 1} 話';
+        final prefix = (!isDefault && groupName.isNotEmpty && !rawName.startsWith('['))
+            ? '[$groupName] '
+            : '';
+        chapters.add(
+          Chapter(
+            id: uuid,
+            title: '$prefix$rawName',
+            url: '$_baseUrl/comic/$pathWord/chapter/$uuid',
+            index: chapters.length,
+            group: isDefault ? null : groupName,
+          ),
+        );
+      }
+    }
+
+    return chapters;
   }
 
   Future<List<String>> _fetchPagesFromWebAes(
@@ -635,6 +697,9 @@ class MangaCopySource extends MangaSource {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return '';
     if (trimmed.startsWith('//')) return 'https:$trimmed';
+    if (trimmed.startsWith('http://')) {
+      return 'https://${trimmed.substring(7)}';
+    }
     return trimmed;
   }
 

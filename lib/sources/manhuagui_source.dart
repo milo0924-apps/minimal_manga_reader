@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/crypto/lz_string_helper.dart';
 import '../models/chapter.dart';
@@ -214,6 +215,7 @@ class ManhuaguiSource extends MangaSource {
           sectionBody: sectionBody,
           baseUrl: normalizedBase,
           groupPrefix: isPrimaryGroup ? '' : '[$groupName] ',
+          groupName: isPrimaryGroup ? null : groupName,
           chapters: chapters,
           seenIds: seenIds,
         );
@@ -228,6 +230,7 @@ class ManhuaguiSource extends MangaSource {
           sectionBody: div.group(1)!,
           baseUrl: normalizedBase,
           groupPrefix: '',
+          groupName: null,
           chapters: chapters,
           seenIds: seenIds,
         );
@@ -241,6 +244,7 @@ class ManhuaguiSource extends MangaSource {
     required String sectionBody,
     required String baseUrl,
     required String groupPrefix,
+    required String? groupName,
     required List<Chapter> chapters,
     required Set<String> seenIds,
   }) {
@@ -265,6 +269,7 @@ class ManhuaguiSource extends MangaSource {
             title: '$groupPrefix$rawTitle',
             url: '$baseUrl$relPath',
             index: chapters.length,
+            group: groupName,
           ),
         );
       }
@@ -395,6 +400,12 @@ class ManhuaguiSource extends MangaSource {
         '';
     final description = _stripHtml(introRaw);
 
+    final detailDate = ChapterClassifier.normalizeDate(
+      RegExp(r'''更新(?:于|於)[：:]?\s*([^<\s]+)''')
+          .firstMatch(html)
+          ?.group(1),
+    );
+
     return Manga(
       id: comicId,
       sourceId: id,
@@ -406,6 +417,7 @@ class ManhuaguiSource extends MangaSource {
       status: isFinished ? '已完結' : '連載中',
       tags: tags,
       latestChapterTitle: latestChapter.isNotEmpty ? latestChapter : null,
+      lastUpdatedAt: detailDate,
     );
   }
 
@@ -478,6 +490,12 @@ class ManhuaguiSource extends MangaSource {
       );
       final finished = block.contains('class="fd"') || tt.contains('[完]');
 
+      final updateOn = ChapterClassifier.normalizeDate(
+        RegExp(r'''class=["']updateon["'][^>]*>([^<]+)<''')
+            .firstMatch(block)
+            ?.group(1),
+      );
+
       results.add(
         Manga(
           id: comicId,
@@ -487,6 +505,7 @@ class ManhuaguiSource extends MangaSource {
           coverUrl: normalizeImageUrl(coverRaw),
           status: finished ? '已完結' : '連載中',
           latestChapterTitle: tt.isNotEmpty ? tt : null,
+          lastUpdatedAt: updateOn,
         ),
       );
     }
@@ -567,6 +586,12 @@ class ManhuaguiSource extends MangaSource {
           .replaceAll(RegExp(r'\[详情\]$'), '')
           .trim();
 
+      final searchDate = ChapterClassifier.normalizeDate(
+        RegExp(r'''更新(?:于|於)[：:]?\s*([^<\s]+)''')
+            .firstMatch(block)
+            ?.group(1),
+      );
+
       results.add(
         Manga(
           id: comicId,
@@ -579,6 +604,7 @@ class ManhuaguiSource extends MangaSource {
           status: status,
           tags: tags,
           latestChapterTitle: tt.isNotEmpty ? tt : null,
+          lastUpdatedAt: searchDate,
         ),
       );
     }

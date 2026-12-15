@@ -224,7 +224,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: isNovelMode ? '輕小說文庫（網頁模式）' : '網頁模式（WebView 閱讀）',
+            tooltip: isNovelMode ? '輕小說網頁模式（WebView 閱讀）' : '網頁模式（WebView 閱讀）',
             icon: const Icon(Icons.language_rounded),
             onPressed: () {
               Navigator.of(context).push(
@@ -250,26 +250,9 @@ class _SearchScreenState extends State<SearchScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               scrollDirection: Axis.horizontal,
-              itemCount: sources.length + (isNovelMode ? 1 : 0),
+              itemCount: sources.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
-                if (isNovelMode && index == sources.length) {
-                  return ActionChip(
-                    avatar: const Icon(Icons.public_rounded, size: 16),
-                    label: const Text('輕小說文庫 (網頁模式)'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const WebBrowserScreen(
-                            initialUrl: AppConstants.defaultNovelWebBrowserUrl,
-                            isNovelMode: true,
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                }
                 final src = sources[index];
                 final selected = src.id == activeId;
                 return ChoiceChip(
@@ -588,7 +571,31 @@ class _SearchGridCard extends StatelessWidget {
                   imageUrl: manga.coverUrl,
                   headers: headers,
                 ),
-                if (manga.latestChapterTitle != null)
+                if (manga.isUpdatedWithinDays(7))
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade700,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Text(
+                        '新',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (manga.latestChapterTitle != null ||
+                    manga.shortUpdatedDate != null)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -609,7 +616,8 @@ class _SearchGridCard extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        manga.latestChapterTitle!,
+                        manga.latestChapterTitle ??
+                            '更新 ${manga.shortUpdatedDate}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -632,10 +640,23 @@ class _SearchGridCard extends StatelessWidget {
               fontSize: compact ? 11.5 : 13,
             ),
           ),
-          if (!compact) ...[
+          if (compact && manga.shortUpdatedDate != null) ...[
+            const SizedBox(height: 1),
+            Text(
+              '更新 ${manga.shortUpdatedDate}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ] else if (!compact) ...[
             const SizedBox(height: 2),
             Text(
-              manga.author,
+              manga.shortUpdatedDate != null
+                  ? '${manga.author} · ${manga.shortUpdatedDate}'
+                  : manga.author,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -695,18 +716,48 @@ class _SearchResultTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    manga.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          manga.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (manga.isUpdatedWithinDays(7))
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.shade700,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Text(
+                            '新',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${manga.author} · ${manga.status}',
+                    manga.normalizedUpdatedDate != null
+                        ? '${manga.author} · ${manga.status} · 更新 ${manga.normalizedUpdatedDate}'
+                        : '${manga.author} · ${manga.status}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/chapters/chapter_classifier.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../providers/bookshelf_provider.dart';
@@ -31,6 +32,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   bool _expandDescription = false;
   bool _selectionMode = false;
   final Set<String> _selectedChapterIds = {};
+  /// Null represents "全部"; otherwise filters by 話 (serial) / 卷 (volume) / 番外 (extra).
+  ChapterCategory? _selectedCategory;
+  bool _didAutoSelectCategory = false;
 
   @override
   void initState() {
@@ -55,11 +59,42 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       ]);
 
       if (!mounted) return;
+      final fetchedManga = results[0] as Manga;
+      final fetchedChapters = results[1] as List<Chapter>;
+      final fallbackDate = fetchedManga.normalizedUpdatedDate ??
+          ChapterClassifier.extractLatestDate(fetchedChapters) ??
+          _manga.normalizedUpdatedDate;
+      final mergedManga = fallbackDate != null
+          ? fetchedManga.copyWith(lastUpdatedAt: fallbackDate)
+          : fetchedManga;
+
+      // Auto-select 話 tab when multiple categories (話/卷/番外) exist so main chapters stay clean.
+      if (!_didAutoSelectCategory && fetchedChapters.isNotEmpty) {
+        final hasSerial = fetchedChapters
+            .any((c) => c.effectiveCategory == ChapterCategory.serial);
+        final hasVolume = fetchedChapters
+            .any((c) => c.effectiveCategory == ChapterCategory.volume);
+        final hasExtra = fetchedChapters
+            .any((c) => c.effectiveCategory == ChapterCategory.extra);
+        final categoryCount =
+            (hasSerial ? 1 : 0) + (hasVolume ? 1 : 0) + (hasExtra ? 1 : 0);
+        if (categoryCount > 1 && hasSerial) {
+          _selectedCategory = ChapterCategory.serial;
+        }
+        _didAutoSelectCategory = true;
+      }
+
       setState(() {
-        _manga = results[0] as Manga;
-        _chapters = results[1] as List<Chapter>;
+        _manga = mergedManga;
+        _chapters = fetchedChapters;
         _isLoading = false;
       });
+
+      // Keep saved bookshelf/history entry synced with latest date & chapter info.
+      await context.read<BookshelfProvider>().syncDetailMetadata(
+            manga: mergedManga,
+            chapters: fetchedChapters,
+          );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -69,14 +104,19 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     }
   }
 
-  void _openReader({required int chapterIndex, int initialPage = 0}) {
-    if (_chapters.isEmpty) return;
+  void _openReader({
+    required int chapterIndex,
+    int initialPage = 0,
+    List<Chapter>? chapterList,
+  }) {
+    final targetList = chapterList ?? _chapters;
+    if (targetList.isEmpty) return;
     if (_manga.isNovel) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => NovelReaderScreen(
             manga: _manga,
-            chapters: _chapters,
+            chapters: targetList,
             initialChapterIndex: chapterIndex,
             initialSectionIndex: initialPage,
           ),
@@ -88,7 +128,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
           manga: _manga,
-          chapters: _chapters,
+          chapters: targetList,
           initialChapterIndex: chapterIndex,
           initialPageIndex: initialPage,
         ),
@@ -147,8 +187,56 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final downloadedCount = downloads.downloadedCountForManga(_manga);
     final chapterColumns = settings.settings.chapterGridColumns;
 
-    final displayedChapters =
-        _descending ? _chapters.reversed.toList() : _chapters;
+    final serialChapters = _chapters
+        .where((c) => c.effectiveCategory == ChapterCategory.serial)
+        .toList();
+    final volumeChapters = _chapters
+        .where((c) => c.effectiveCategory == ChapterCategory.volume)
+        .toList();
+    final extraChapters = _chapters
+        .where((c) => c.effectiveCategory == ChapterCategory.extra)
+        .toList();
+
+    final nonEmptyCategoryCount = (serialChapters.isNotEmpty ? 1 : 0) +
+        (volumeChapters.isNotEmpty ? 1 : 0) +
+        (extraChapters.isNotEmpty ? 1 : 0);
+
+    final List<Chapter> activeCategoryChapters;
+    switch (_selectedCategory) {
+      case ChapterCategory.serial:
+        activeCategoryChapters =
+            serialChapters.isNotEmpty ? serialChapters : _chapters;
+        break;
+      case ChapterCategory.volume:
+        activeCategoryChapters =
+            volumeChapters.isNotEmpty ? volumeChapters : _chapters;
+        break;
+      case ChapterCategory.extra:
+        activeCategoryChapters =
+            extraChapters.isNotEmpty ? extraChapters : _chapters;
+        break;
+      case null:
+        activeCategoryChapters = _chapters;
+        break;
+    }
+
+    final displayedChapters = _descending
+        ? activeCategoryChapters.reversed.toList()
+        : activeCategoryChapters;
+
+    final newChapterIdSet =
+        (progress?.newChapterIds ?? const <String>[]).toSet();
+    final effectiveUpdatedDate = _manga.normalizedUpdatedDate ??
+        ChapterClassifier.extractLatestDate(_chapters) ??
+        progress?.effectiveLastUpdatedDate;
+    final isWorkRecentlyUpdated =
+        (progress?.isRecentlyUpdated ?? false) ||
+            ChapterClassifier.isWithinDays(effectiveUpdatedDate, days: 7);
+    final latestChapterInActiveId = activeCategoryChapters.isNotEmpty
+        ? activeCategoryChapters.last.id
+        : null;
+    final latestPrimaryChapter =
+        ChapterClassifier.pickLatestPrimaryChapter(_chapters);
 
     int? resumeChapterIndex;
     if (progress?.lastChapterId != null) {
@@ -283,6 +371,67 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                   color: colorScheme.onSurfaceVariant,
                                 ),
                               ),
+                              if (effectiveUpdatedDate != null) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        '最後更新：$effectiveUpdatedDate',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isWorkRecentlyUpdated
+                                              ? Colors.orange.shade700
+                                              : colorScheme.onSurfaceVariant,
+                                          fontWeight: isWorkRecentlyUpdated
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isWorkRecentlyUpdated)
+                                      Container(
+                                        margin: const EdgeInsets.only(left: 6),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: newChapterIdSet.isNotEmpty
+                                              ? colorScheme.error
+                                              : Colors.orange.shade700,
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          newChapterIdSet.isNotEmpty
+                                              ? 'NEW'
+                                              : '新',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              if (latestPrimaryChapter != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '最新：${latestPrimaryChapter.title}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colorScheme.secondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                               if (progress?.lastChapterTitle != null) ...[
                                 const SizedBox(height: 8),
                                 Text(
@@ -434,6 +583,63 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         ),
                       ],
                     ),
+                    if (!_isLoading && nonEmptyCategoryCount > 1) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            if (serialChapters.isNotEmpty)
+                              _buildCategoryChip(
+                                label: '話 (${serialChapters.length})',
+                                selected:
+                                    _selectedCategory == ChapterCategory.serial,
+                                hasNew: serialChapters
+                                    .any((c) => newChapterIdSet.contains(c.id)),
+                                onTap: () => setState(
+                                  () => _selectedCategory =
+                                      ChapterCategory.serial,
+                                ),
+                                colorScheme: colorScheme,
+                              ),
+                            if (volumeChapters.isNotEmpty)
+                              _buildCategoryChip(
+                                label: '卷 (${volumeChapters.length})',
+                                selected:
+                                    _selectedCategory == ChapterCategory.volume,
+                                hasNew: volumeChapters
+                                    .any((c) => newChapterIdSet.contains(c.id)),
+                                onTap: () => setState(
+                                  () => _selectedCategory =
+                                      ChapterCategory.volume,
+                                ),
+                                colorScheme: colorScheme,
+                              ),
+                            if (extraChapters.isNotEmpty)
+                              _buildCategoryChip(
+                                label: '番外 (${extraChapters.length})',
+                                selected:
+                                    _selectedCategory == ChapterCategory.extra,
+                                hasNew: extraChapters
+                                    .any((c) => newChapterIdSet.contains(c.id)),
+                                onTap: () => setState(
+                                  () => _selectedCategory =
+                                      ChapterCategory.extra,
+                                ),
+                                colorScheme: colorScheme,
+                              ),
+                            _buildCategoryChip(
+                              label: '全部 (${_chapters.length})',
+                              selected: _selectedCategory == null,
+                              hasNew: newChapterIdSet.isNotEmpty,
+                              onTap: () =>
+                                  setState(() => _selectedCategory = null),
+                              colorScheme: colorScheme,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -473,8 +679,17 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   delegate: SliverChildBuilderDelegate(
                     (context, idx) {
                       final chapter = displayedChapters[idx];
-                      final canonicalIndex = _chapters.indexOf(chapter);
+                      final canonicalIndex =
+                          activeCategoryChapters.indexOf(chapter);
                       final isLastRead = progress?.lastChapterId == chapter.id;
+                      final isTrackedNew = newChapterIdSet.contains(chapter.id);
+                      final isRecentLatest = !isTrackedNew &&
+                          chapter.id == latestChapterInActiveId &&
+                          (isWorkRecentlyUpdated ||
+                              ChapterClassifier.isWithinDays(
+                                chapter.publishedAt,
+                                days: 7,
+                              ));
                       final isDownloaded =
                           downloads.isDownloaded(_manga, chapter);
                       final isDownloading =
@@ -504,13 +719,16 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                             }
                             _openReader(
                               chapterIndex: canonicalIndex,
+                              chapterList: activeCategoryChapters,
                               initialPage: isLastRead
                                   ? (progress?.lastPageIndex ?? 0)
                                   : 0,
                             );
                           },
                           onLongPress: () {
-                            if (!isDownloaded && !isDownloading) {
+                            if (!_manga.isNovel &&
+                                !isDownloaded &&
+                                !isDownloading) {
                               downloads.enqueueChapters(
                                 manga: _manga,
                                 chapters: [chapter],
@@ -534,7 +752,13 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                       color: colorScheme.primary,
                                       width: 1.2,
                                     )
-                                  : null,
+                                  : (isTrackedNew
+                                      ? Border.all(
+                                          color: colorScheme.error
+                                              .withValues(alpha: 0.7),
+                                          width: 1,
+                                        )
+                                      : null),
                             ),
                             child: Row(
                               children: [
@@ -560,7 +784,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                     style: TextStyle(
                                       fontSize:
                                           chapterColumns >= 4 ? 11.5 : 12.5,
-                                      fontWeight: isLastRead
+                                      fontWeight: (isLastRead || isTrackedNew)
                                           ? FontWeight.w700
                                           : FontWeight.w500,
                                       color: isLastRead
@@ -569,6 +793,28 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                     ),
                                   ),
                                 ),
+                                if (isTrackedNew || isRecentLatest)
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 3),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isTrackedNew
+                                          ? colorScheme.error
+                                          : Colors.orange.shade700,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      isTrackedNew ? 'NEW' : '新',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
                                 if (isDownloading)
                                   const SizedBox(
                                     width: 12,
@@ -601,8 +847,17 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, idx) {
                     final chapter = displayedChapters[idx];
-                    final canonicalIndex = _chapters.indexOf(chapter);
+                    final canonicalIndex =
+                        activeCategoryChapters.indexOf(chapter);
                     final isLastRead = progress?.lastChapterId == chapter.id;
+                    final isTrackedNew = newChapterIdSet.contains(chapter.id);
+                    final isRecentLatest = !isTrackedNew &&
+                        chapter.id == latestChapterInActiveId &&
+                        (isWorkRecentlyUpdated ||
+                            ChapterClassifier.isWithinDays(
+                              chapter.publishedAt,
+                              days: 7,
+                            ));
                     final isDownloaded = downloads.isDownloaded(_manga, chapter);
                     final isDownloading =
                         downloads.isDownloading(_manga, chapter);
@@ -641,13 +896,35 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontWeight: isLastRead
+                                  fontWeight: (isLastRead || isTrackedNew)
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                                   color: isLastRead ? colorScheme.primary : null,
                                 ),
                               ),
                             ),
+                            if (isTrackedNew || isRecentLatest)
+                              Container(
+                                margin: const EdgeInsets.only(left: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isTrackedNew
+                                      ? colorScheme.error
+                                      : Colors.orange.shade700,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  isTrackedNew ? 'NEW' : '新',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
                             if (isDownloaded)
                               Container(
                                 margin: const EdgeInsets.only(left: 6),
@@ -702,6 +979,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                           }
                           _openReader(
                             chapterIndex: canonicalIndex,
+                            chapterList: activeCategoryChapters,
                             initialPage: isLastRead
                                 ? (progress?.lastPageIndex ?? 0)
                                 : 0,
@@ -714,6 +992,39 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryChip({
+    required String label,
+    required bool selected,
+    required bool hasNew,
+    required VoidCallback onTap,
+    required ColorScheme colorScheme,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 12)),
+            if (hasNew)
+              Container(
+                margin: const EdgeInsets.only(left: 5),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: colorScheme.error,
+                  shape: BoxShape.circle,
+                ),
+              ),
+          ],
+        ),
+        selected: selected,
+        visualDensity: VisualDensity.compact,
+        onSelected: (_) => onTap(),
       ),
     );
   }

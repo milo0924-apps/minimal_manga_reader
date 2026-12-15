@@ -3,19 +3,29 @@ class AppConstants {
 
   static const String appName = '極簡漫畫';
 
+  /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
+  static const String appVersion = '1.1.0';
+  static const int appBuildNumber = 2;
+  static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
+
+  /// Default GitHub repository (`owner/repo`) used for version & release update checks.
+  static const String defaultGitHubRepo = 'tobychau/minimal_manga_reader';
+
   /// Default base URLs per manga source (independently configurable in Settings).
   static const String defaultMangaCopyBaseUrl = 'https://www.mangacopy.com';
   static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
   static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
   static const String defaultManhuarenBaseUrl = 'https://www.manhuaren.com';
+  static const String defaultBilinovelBaseUrl = 'https://www.bilinovel.com';
+  static const String defaultEsjZoneBaseUrl = 'https://www.esjzone.cc';
   static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
   static const String defaultWebBrowserUrl = 'https://www.baozimh.com';
 
-  /// Default starting URL for Light Novel WebView browsing (Wenku8).
-  static const String defaultNovelWebBrowserUrl = 'https://www.wenku8.net';
+  /// Default starting URL for Light Novel WebView browsing.
+  static const String defaultNovelWebBrowserUrl = defaultBilinovelBaseUrl;
 
   static const Map<String, String> defaultSourceBaseUrls = {
     'mangacopy': defaultMangaCopyBaseUrl,
@@ -23,6 +33,8 @@ class AppConstants {
     'manhuagui': defaultManhuaguiBaseUrl,
     'manhuaren': defaultManhuarenBaseUrl,
     'mock': defaultMangaCopyBaseUrl,
+    'bilinovel': defaultBilinovelBaseUrl,
+    'esjzone': defaultEsjZoneBaseUrl,
     'copynovel': defaultCopyNovelBaseUrl,
     'mock_novel': defaultCopyNovelBaseUrl,
   };

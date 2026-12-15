@@ -39,15 +39,19 @@
      - 章節頁透過 [lz_string_helper.dart](../lib/core/crypto/lz_string_helper.dart) 的 `extractAllPackedScripts()` 解包 Dean Edwards Packer `eval(...)` 取得 `var newImgs=[...]`；所有 `*.cdndm5.com` 封面與漫畫圖皆帶 `Referer: <baseUrl>/`。
      - **重要避雷**：詳情頁包含多個倒序章節分頁（`detail-list-select-1` 連載、`-2` 卷／單行本、`-3` 番外，且舊章節以 `display:none` 隱藏於 DOM），需解析全部 `<ul>` 並逐一反轉還原正序；部分受版權限制作品（如《葬送的芙莉蓮》）站方會導向「第三方搜索引擎－搜漫」，已於程式內偵測並顯示友善切換來源提示。
   5. **測試來源（`mock`）** — [mock_manga_source.dart](../lib/sources/mock_manga_source.dart)，供離線介面測試與單元測試使用。
-  6. **拷貝輕小說（`copynovel`，輕小說預設來源）** — [copynovel_source.dart](../lib/sources/copynovel_source.dart)
+  6. **嗶哩輕小說（`bilinovel`，輕小說預設來源）** — [bilinovel_source.dart](../lib/sources/bilinovel_source.dart)
+     - 預設 `https://www.bilinovel.com`（可切換 `https://www.linovelib.com`），支援人氣總榜、月點擊榜、最近更新、最新上架、推薦排行與全站書庫無限捲動分頁；支援分卷目錄（`/novel/{id}/catalog`）、純文字正文＋自動串接章節多分頁（`url_next` `_2.html`...）與卷內插圖。（站方 `/search` 設有圖片驗證碼，依合規原則不繞過，於搜尋時在熱門／最新榜內做本地繁簡比對，並建議關鍵字搜書改用 ESJ Zone 或拷貝輕小說。）
+  7. **ESJ Zone（`esjzone`，繁體中文輕小說推薦來源）** — [esjzone_source.dart](../lib/sources/esjzone_source.dart)
+     - 預設 `https://www.esjzone.cc`（可切換 `https://www.esjzone.one`），免驗證碼支援熱門點擊／最新更新／最多收藏／日輕翻譯／原創小說瀏覽、10 種繁中標籤分類與關鍵字搜尋（`/tags/{keyword}/{page}.html`），完整解析繁中章節與插圖。
+  8. **拷貝輕小說（`copynovel`）** — [copynovel_source.dart](../lib/sources/copynovel_source.dart)
      - 透過公開 H5 REST API（`/api/v3/books`、`/api/v3/search/books`、`/api/v3/book/{pw}`、`/volumes`、`/volume/{id}`）提供輕小說搜尋、分類瀏覽、卷次目錄、UTF-8／GBK 自動解碼正文（使用 `fast_gbk`）與卷內插圖載入。
-     - **關於輕小說文庫（Wenku8）**：`www.wenku8.net`／`www.wenku8.cc` 設有 Cloudflare `Just a moment...` 驗證閘道（HTTP 403），`app.wenku8.com` 存在 SSL 憑證網域不符，依合規原則不做任何繞過或關閉憑證驗證；改於「輕小說模式」搜尋頁與內建瀏覽器預設書籤提供一鍵開啟 `https://www.wenku8.net`，由使用者於可見瀏覽器自行瀏覽後，點擊右下角「提取本頁文字閱讀」轉入原生 `NovelReaderScreen`。
-  7. **測試輕小說（`mock_novel`）** — [mock_novel_source.dart](../lib/sources/mock_novel_source.dart)，供輕小說模式離線驗證與單元測試使用。
+  9. **測試輕小說（`mock_novel`）** — [mock_novel_source.dart](../lib/sources/mock_novel_source.dart)，供輕小說模式離線驗證與單元測試使用。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
 - **書架與搜尋檢視／排序**：支援小圖示／中圖示／詳細資料（Z Fold 6 寬度 ≥ 600dp 自動增加欄數）；書架支援最近閱讀、最新更新、加入書架時間、書名排序與來源／有更新篩選列。
-- **章節列表多欄設定**：[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart) 支援切換 1 欄詳細列表或每行顯示 2／3／4／5 個章節，並支援批次勾選下載與單話下載。
+- **章節列表多欄設定與「話／卷／番外」分類**：[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart) ＋ [chapter_classifier.dart](../lib/core/chapters/chapter_classifier.dart) 自動將各來源章節（含拷貝漫畫多組 `default`/`tankobon`、漫畫櫃、漫畫人、輕小說等）分為「話／卷／番外／全部」獨立頁籤，預設優先顯示「話」以清晰辨識最新連載進度；同時支援 1 欄詳細列表或每行顯示 2～5 個章節與批次下載。
+- **最後更新日期與 `NEW／新` 章節提示**：所有來源皆擷取正規化最後更新日期（`Manga.lastUpdatedAt`／`ReadingProgress.latestChapterDate`），於書架、搜尋、詳情頁顯示；下拉檢查更新會記錄具體新章節 ID（`ReadingProgress.newChapterIds`），書架卡片與詳情頁最新更新的該一話均會標示 `NEW`（或近 7 日更新標示 `新`），閱讀該話後自動清除。
 - **離線章節下載快取**：[download_service.dart](../lib/services/download_service.dart) ＋ [download_provider.dart](../lib/providers/download_provider.dart)，圖片帶防盜鏈標頭存於 App 文件目錄，閱讀器離線優先讀取。
 - **Z Fold 6 專屬閱讀器體驗（[reader_screen.dart](../lib/ui/screens/reader_screen.dart)）**：
   - 條漫畫面比例：滿版 / **4:3 比例** / 9:16 比例 / 自訂寬度滑桿（45%～100%）。
@@ -58,8 +62,12 @@
 - **輕小說模式與專屬閱讀器（[novel_reader_screen.dart](../lib/ui/screens/novel_reader_screen.dart)）**：
   - 書架頁 AppBar 內建一鍵切換按鈕（「輕小說」／「切回漫畫」），切換後**書架、閱讀歷史、搜尋來源與網頁模式**同步切換為輕小說專用模式（漫畫與輕小說收藏及歷史透過 `Manga.isNovel` 完全隔離，相容既有 Hive 舊資料）。
   - 專屬輕小說閱讀器支援字體大小（14–28）、行距（1.4–2.2）、四種閱讀底色主題（深色／護眼米黃／淺色／護眼綠）、Z Fold 6 居中排版（最大寬度 720dp）、本卷分節目錄＋全書卷次目錄抽屜、插圖渲染與軟體亮度遮罩。
-- **可見互動式內建瀏覽器（WebView 閱讀模式）**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart)，支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤（預設含包子漫畫與輕小說文庫 Wenku8），以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
-- **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入）。
+- **可見互動式內建瀏覽器（WebView 閱讀模式）**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart)，支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤（預設含包子漫畫、嗶哩輕小說與 ESJ Zone），以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
+- **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入，匯出時會自動排除敏感的 `githubToken`）。
+- **現時版本顯示 ＋ GitHub 自動更新檢查與啟動提醒**：
+  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.1.0 (Build 2)`）與 GitHub 最新版本資訊，優先讀取 `/releases/latest`（含 `arm64-v8a` APK 下載連結與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
+  - 支援 Public Repo 免 Token 直接檢查，以及 Private Repo 選填本機唯讀 GitHub PAT（`Contents: Read`）；啟動 App 時於 [home_screen.dart](../lib/ui/screens/home_screen.dart) 自動在背景檢查，有新版本即彈窗提醒（「前往下載」透過 `MainActivity.kt` 開啟系統瀏覽器直接下載 APK，並支援「略過此版本」）。
+  - [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml) 已新增自動發佈 GitHub Release 步驟（依 `pubspec.yaml` 版號建立／更新 `vX.Y.Z` Release 並附上編譯完成的 APK）。
 
 ---
 
@@ -69,7 +77,7 @@
 3. **Android Manifest 與 SDK**：`android/app/src/main/AndroidManifest.xml` 已包含 `INTERNET` 權限、`android:usesCleartextTraffic="true"` 與 `android:label="極簡漫畫"`；`minSdk = maxOf(flutter.minSdkVersion, 21)`。
 4. **漫畫櫃分頁限流與拷貝封面載入穩定性**：
    - `ManhuaguiSource._getHtml()` 已加入 350ms 最低請求間隔、503／逾時自動退避重試，以及 `www.manhuagui.com` ↔ `tw.manhuagui.com` 鏡像自動備援；`SearchProvider` 搜尋逾時放寬至 25 秒，分頁失敗列亦會顯示簡要錯誤原因。
-   - `MangaCoverImage` 已加入自動 `Dio` 位元組備援重試（使用 `Connection: close` 避免 `s*.mangafunb.fun` 長連線中斷與 `Content-Type: binary/octet-stream` 問題，失敗時自動嘗試無 Referer 備援與記憶體 LRU 快取，並支援點擊死圖手動重試）。
+   - `MangaCoverImage` 已移除 `image/avif` 請求標頭（避免 Flutter Android 不支援 AVIF 解碼），加入多階段 `Dio` 位元組備援（正常標頭 → 桌面 UA → 無 Referer → 自動重寫舊拷貝 CDN 主機 → 去除 `.328x422` 縮圖後綴），並於破圖格內顯示簡要錯誤碼與主機名（長按可檢視／複製完整診斷、點擊立即重試）；`MangaCopySource` 與 `CopyNovelSource` 亦改為 `webp: '0'` 優先取得標準 JPG 封面。
 
 ---
 
@@ -85,6 +93,7 @@ flutter test
 - `python tools/verify_manhuagui.py --keyword "一拳超人"`
 - `python tools/verify_manhuaren.py --keyword "一拳超人"`
 - `python tools/verify_copynovel.py`
+- `python tools/verify_bilinovel_esj.py`
 
 ### 編譯 Android APK
 - **雲端自動編譯（最省事）**：推送到 `main` 分支即自動觸發 [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml)，約 3～4 分鐘可從 Actions Artifacts 下載 `minimal-manga-reader-arm64-v8a.apk`（Z Fold 6 推薦）與通用版 APK。

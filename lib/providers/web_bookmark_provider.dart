@@ -17,9 +17,15 @@ class WebBookmarkProvider extends ChangeNotifier {
           createdAt: DateTime.now(),
         ),
         WebBookmark(
-          id: 'default_wenku8',
-          title: '輕小說文庫 (Wenku8)',
-          url: AppConstants.defaultNovelWebBrowserUrl,
+          id: 'default_bilinovel',
+          title: '嗶哩輕小說',
+          url: AppConstants.defaultBilinovelBaseUrl,
+          createdAt: DateTime.now(),
+        ),
+        WebBookmark(
+          id: 'default_esjzone',
+          title: 'ESJ Zone',
+          url: AppConstants.defaultEsjZoneBaseUrl,
           createdAt: DateTime.now(),
         ),
       ];

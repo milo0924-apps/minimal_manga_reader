@@ -11,7 +11,7 @@ import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 
 /// Visible interactive in-app WebView browser for sites that require normal
-/// user interaction in a browser (e.g. https://www.baozimh.com, https://www.wenku8.net, or any custom site).
+/// user interaction in a browser (e.g. https://www.baozimh.com, https://www.bilinovel.com, or any custom site).
 ///
 /// Features:
 /// - Editable address bar, Back / Forward / Reload navigation controls

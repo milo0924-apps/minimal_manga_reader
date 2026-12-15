@@ -1,6 +1,7 @@
+import '../core/chapters/chapter_classifier.dart';
 import 'manga.dart';
 
-/// Persisted bookshelf record + independent reading history & progress for a single manga.
+/// Persisted bookshelf record + independent reading history & progress for a single manga/novel.
 class ReadingProgress {
   const ReadingProgress({
     required this.manga,
@@ -12,7 +13,9 @@ class ReadingProgress {
     this.totalPages = 0,
     this.knownChapterCount = 0,
     this.latestChapterTitle,
+    this.latestChapterDate,
     this.hasNewChapters = false,
+    this.newChapterIds = const [],
     this.addedAt,
     this.lastReadAt,
     required this.updatedAt,
@@ -27,25 +30,49 @@ class ReadingProgress {
   final int totalPages;
   final int knownChapterCount;
   final String? latestChapterTitle;
+
+  /// Latest known release date (`YYYY-MM-DD`) of this work.
+  final String? latestChapterDate;
+
+  /// True when pull-to-refresh detected unseen new chapters.
   final bool hasNewChapters;
 
-  /// Timestamp when this manga was added to the Bookshelf (used for addedAt sorting).
+  /// Exact chapter IDs newly discovered during update checks so the Detail screen
+  /// highlights those specific chapter(s) with a `NEW` badge until read.
+  final List<String> newChapterIds;
+
+  /// Timestamp when this work was added to the Bookshelf (used for addedAt sorting).
   final DateTime? addedAt;
 
-  /// Non-null when this manga appears in the Reading History tab.
-  /// Clearing [lastReadAt] removes the manga from History without removing it from Bookshelf.
+  /// Non-null when this work appears in the Reading History tab.
+  /// Clearing [lastReadAt] removes the item from History without removing it from Bookshelf.
   final DateTime? lastReadAt;
 
   final DateTime updatedAt;
 
   bool get isInHistory => lastChapterId != null && lastReadAt != null;
 
+  /// Best available normalized `YYYY-MM-DD` update date.
+  String? get effectiveLastUpdatedDate =>
+      ChapterClassifier.normalizeDate(latestChapterDate) ??
+      manga.normalizedUpdatedDate;
+
+  String? get shortLastUpdatedDate =>
+      ChapterClassifier.formatShortDate(effectiveLastUpdatedDate);
+
+  /// True if updated within the last 7 days or has unread new chapter notifications.
+  bool get isRecentlyUpdated =>
+      hasNewChapters ||
+      newChapterIds.isNotEmpty ||
+      ChapterClassifier.isWithinDays(effectiveLastUpdatedDate, days: 7);
+
   String get progressSummary {
     if (lastChapterTitle == null) return '尚未閱讀';
+    final unit = manga.isNovel ? '節' : '頁';
     if (totalPages > 0) {
-      return '$lastChapterTitle · 第 ${lastPageIndex + 1}/$totalPages 頁';
+      return '$lastChapterTitle · 第 ${lastPageIndex + 1}/$totalPages $unit';
     }
-    return '$lastChapterTitle · 第 ${lastPageIndex + 1} 頁';
+    return '$lastChapterTitle · 第 ${lastPageIndex + 1} $unit';
   }
 
   ReadingProgress copyWith({
@@ -58,7 +85,9 @@ class ReadingProgress {
     int? totalPages,
     int? knownChapterCount,
     String? latestChapterTitle,
+    String? latestChapterDate,
     bool? hasNewChapters,
+    List<String>? newChapterIds,
     DateTime? addedAt,
     DateTime? lastReadAt,
     bool clearLastReadAt = false,
@@ -74,7 +103,9 @@ class ReadingProgress {
       totalPages: totalPages ?? this.totalPages,
       knownChapterCount: knownChapterCount ?? this.knownChapterCount,
       latestChapterTitle: latestChapterTitle ?? this.latestChapterTitle,
+      latestChapterDate: latestChapterDate ?? this.latestChapterDate,
       hasNewChapters: hasNewChapters ?? this.hasNewChapters,
+      newChapterIds: newChapterIds ?? this.newChapterIds,
       addedAt: addedAt ?? this.addedAt,
       lastReadAt: clearLastReadAt ? null : (lastReadAt ?? this.lastReadAt),
       updatedAt: updatedAt ?? this.updatedAt,
@@ -91,7 +122,9 @@ class ReadingProgress {
         'totalPages': totalPages,
         'knownChapterCount': knownChapterCount,
         'latestChapterTitle': latestChapterTitle,
+        'latestChapterDate': latestChapterDate,
         'hasNewChapters': hasNewChapters,
+        'newChapterIds': newChapterIds,
         'addedAt': addedAt?.toIso8601String(),
         'lastReadAt': lastReadAt?.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
@@ -119,6 +152,11 @@ class ReadingProgress {
       lastReadAt = updated;
     }
 
+    final rawNewIds = json['newChapterIds'];
+    final newIds = rawNewIds is List
+        ? rawNewIds.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+
     return ReadingProgress(
       manga: Manga.fromJson(
         Map<String, dynamic>.from(json['manga'] as Map? ?? const {}),
@@ -131,7 +169,9 @@ class ReadingProgress {
       totalPages: (json['totalPages'] as num?)?.toInt() ?? 0,
       knownChapterCount: (json['knownChapterCount'] as num?)?.toInt() ?? 0,
       latestChapterTitle: json['latestChapterTitle'] as String?,
+      latestChapterDate: json['latestChapterDate'] as String?,
       hasNewChapters: json['hasNewChapters'] as bool? ?? false,
+      newChapterIds: newIds,
       addedAt: addedAt,
       lastReadAt: lastReadAt,
       updatedAt: updated,

@@ -81,6 +81,7 @@ class MockMangaSource extends MangaSource {
       status: '連載中',
       tags: ['科幻', '冒險', '條漫測試'],
       latestChapterTitle: '第 6 話 邊境星港',
+      lastUpdatedAt: '2026-12-15',
       description:
           '在遙遠的開拓紀元，一位修理老舊航行記錄儀的技師，意外解鎖了一段消失百年的星圖座標。'
           '本作品為 Step 1 介面測試用資料，適合用來驗證條漫模式與日漫模式翻頁體驗。',
@@ -95,6 +96,7 @@ class MockMangaSource extends MangaSource {
       status: '連載中',
       tags: ['奇幻', '日常', '治癒'],
       latestChapterTitle: '第 5 話 遺失的書籤',
+      lastUpdatedAt: '2026-12-10',
       description:
           '只在下著細雨的深夜營業的巷弄古書店，每本泛黃的舊書裡都藏著某人曾經想忘卻的記憶。',
     ),
