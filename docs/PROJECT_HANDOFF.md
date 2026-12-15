@@ -70,7 +70,8 @@
   - 搜尋頁頂部來源列支援**長按左右拖曳排序**，亦提供右側「調整來源順序」按鈕開啟直向拖曳抽屜，各模式排序獨立保存於 `ReaderSettings.sourceOrderByMode`；測試資料來源（`mock`／`mock_novel`）預設隱藏。
   - 專屬輕小說閱讀器（[novel_reader_screen.dart](../lib/ui/screens/novel_reader_screen.dart)）支援字體大小（14–28）、行距（1.4–2.2）、四種閱讀底色主題（深色／護眼米黃／淺色／護眼綠）、Z Fold 6 居中排版（最大寬度 720dp）、本卷分節目錄＋全書卷次目錄抽屜、插圖渲染與軟體亮度遮罩。
 - **設定頁排版最佳化（[settings_screen.dart](../lib/ui/screens/settings_screen.dart)）**：
-  - **「版本資訊與 GitHub 更新」移至最上方**方便隨時檢查更新（目前 `v1.2.0 (Build 4)`，倉庫與 Token 進階設定收合於其下）。
+  - **「跨裝置雲端同步（Google 帳號）」置於最上方**（`v1.4.0` 新增）：整合 Firebase Authentication（Google 登入）與 Cloud Firestore（`asia-east1`，每帳號獨立隔離 `users/{uid}/sync/snapshot`），支援 Z Fold 6 Android App 與 iPad／iPhone Safari 網頁版自動雙向合併書架收藏、閱讀進度、刪除同步墓碑與介面設定（自動保留本機 `githubToken` 不上傳）。
+  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.4.0 (Build 10)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
   - **「資料來源與網域設定」移至最底部並預設收合最小化**（`ExpansionTile`），內含 Base URL 設定與「顯示測試資料來源（Mock）」開發開關（預設關閉）。
 - **可見互動式內建瀏覽器（WebView 閱讀模式）**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart)，支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤（預設含包子漫畫、嗶哩輕小說與 ESJ Zone），以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
 - **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入，匯出時會自動排除敏感的 `githubToken`）。
@@ -84,7 +85,7 @@
 ## 3. 已修正的關鍵問題（切勿退化）
 1. **不可變空清單導致搜尋轉圈卡死**：`HiveLocalStorageService.loadSearchHistory()` 與 `loadWebBookmarks()` 必須回傳可變清單（`<String>[]` / `<WebBookmark>[]`），不可回傳 `const []`，且 `SearchProvider` / `WebBookmarkProvider` 初始化時一律 `List.from(...)` 並將歷史寫入包在 `try / finally` 內。
 2. **Android Release Lint 與 JDK 17 相容性**：`android/build.gradle.kts` 與 `android/app/build.gradle.kts` 已關閉 `lintVital`（避免 `webview_flutter_android` 在 JDK 17 下因 `List.removeLast()` 報錯；GitHub Actions 則直接使用 JDK 21）。
-3. **Android Manifest 與 SDK**：`android/app/src/main/AndroidManifest.xml` 已包含 `INTERNET` 權限、`android:usesCleartextTraffic="true"` 與 `android:label="極簡漫畫"`；`minSdk = maxOf(flutter.minSdkVersion, 21)`。
+3. **Android Manifest 與 SDK**：`android/app/src/main/AndroidManifest.xml` 已包含 `INTERNET` 權限、`android:usesCleartextTraffic="true"` 與 `android:label="極簡漫畫"`；`minSdk = maxOf(flutter.minSdkVersion, 23)`（相容 Firebase Auth / Firestore Android SDK）。
 4. **漫畫櫃分頁限流與拷貝封面載入穩定性**：
    - `ManhuaguiSource._getHtml()` 已加入 350ms 最低請求間隔、503／逾時自動退避重試，以及 `www.manhuagui.com` ↔ `tw.manhuagui.com` 鏡像自動備援；`SearchProvider` 搜尋逾時放寬至 25 秒，分頁失敗列亦會顯示簡要錯誤原因。
    - `MangaCoverImage` 已移除 `image/avif` 請求標頭（避免 Flutter Android 不支援 AVIF 解碼），加入多階段 `Dio` 位元組備援（正常標頭 → 桌面 UA → 無 Referer → 自動重寫舊拷貝 CDN 主機 → 去除 `.328x422` 縮圖後綴），並於破圖格內顯示簡要錯誤碼與主機名（長按可檢視／複製完整診斷、點擊立即重試）；`MangaCopySource` 與 `CopyNovelSource` 亦改為 `webp: '0'` 優先取得標準 JPG 封面。
@@ -115,7 +116,8 @@ flutter test
 ### 網頁版（iOS Safari / PWA）與 Vercel 部署
 - **跨平台 Web 相容層**：[web_proxy.dart](../lib/core/network/web_proxy.dart) 在 `kIsWeb == true` 時自動將所有來源的 HTTP 請求與防盜鏈圖片改道至同源 `/api/proxy`，Android 原生建置完全零影響；所有 `dart:io` 與 `path_provider` 均透過條件匯入隔離（`download_service_io/web.dart`、`local_file_image_io/web.dart`、`external_url_launcher_io/web.dart`）。
 - **Vercel Serverless Proxy**：[api/proxy.js](../api/proxy.js) 支援 GET／POST 轉發、`Referer`/`User-Agent`/`Cookie` 還原、SSRF 內網防護與 Vercel Edge 圖片快取（24 小時）。
-- **一鍵部署設定**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。在 Vercel 匯入 `milo0924-apps/minimal_manga_reader` 即可自動建置與部署。
+- **一鍵部署設定**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。在 Vercel 匯入 `milo0924-apps/minimal_manga_reader` 即可自動建置與部署（正式站：`https://minimalmangareader.vercel.app`）。
+- **Google 帳號跨裝置雲端同步（Firebase Auth + Cloud Firestore）**：[firebase_options.dart](../lib/firebase_options.dart) ＋ [cloud_sync_service.dart](../lib/services/cloud_sync_service.dart) ＋ [sync_provider.dart](../lib/providers/sync_provider.dart)。純 Dart `DefaultFirebaseOptions`（無需 `google-services.json` Gradle 外掛），Web 採 `signInWithPopup`＋iOS PWA `signInWithRedirect` 備援，Android 採 `signInWithProvider(GoogleAuthProvider())` Chrome Custom Tabs OAuth；離線測試預設注入 `NoOpCloudSyncService()` 確保 100% 離線可重現。
 
 ---
 

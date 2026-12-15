@@ -1,12 +1,24 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'firebase_options.dart';
+import 'services/cloud_sync_service.dart';
 import 'services/download_service.dart';
 import 'services/local_storage_service.dart';
 import 'sources/source_registry.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  final firebaseOptions = DefaultFirebaseOptions.currentPlatformOrNull;
+  if (firebaseOptions != null) {
+    try {
+      await Firebase.initializeApp(options: firebaseOptions);
+    } catch (_) {
+      // Never block app startup if Firebase initialization fails offline.
+    }
+  }
 
   final storage = HiveLocalStorageService();
   await storage.init();
@@ -23,11 +35,14 @@ Future<void> main() async {
     initialContentMode: savedSettings.contentMode,
   );
 
+  final cloudSyncService = FirebaseCloudSyncService();
+
   runApp(
     MangaReaderApp(
       storage: storage,
       downloadService: downloadService,
       sourceRegistry: sourceRegistry,
+      cloudSyncService: cloudSyncService,
     ),
   );
 }

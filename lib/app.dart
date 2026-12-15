@@ -7,8 +7,10 @@ import 'providers/bookshelf_provider.dart';
 import 'providers/download_provider.dart';
 import 'providers/search_provider.dart';
 import 'providers/settings_provider.dart';
+import 'providers/sync_provider.dart';
 import 'providers/update_provider.dart';
 import 'providers/web_bookmark_provider.dart';
+import 'services/cloud_sync_service.dart';
 import 'services/download_service.dart';
 import 'services/github_update_service.dart';
 import 'services/local_storage_service.dart';
@@ -22,6 +24,7 @@ class MangaReaderApp extends StatelessWidget {
     required this.sourceRegistry,
     this.downloadService,
     this.updateService,
+    this.cloudSyncService,
     this.seedDemoOnLaunch = true,
     this.checkUpdatesOnLaunch = true,
   });
@@ -30,12 +33,15 @@ class MangaReaderApp extends StatelessWidget {
   final SourceRegistry sourceRegistry;
   final DownloadService? downloadService;
   final GitHubUpdateService? updateService;
+  final CloudSyncService? cloudSyncService;
   final bool seedDemoOnLaunch;
   final bool checkUpdatesOnLaunch;
 
   @override
   Widget build(BuildContext context) {
     final effectiveDownloadService = downloadService ?? MemoryDownloadService();
+    final effectiveCloudSyncService =
+        cloudSyncService ?? const NoOpCloudSyncService();
 
     return MultiProvider(
       providers: [
@@ -74,6 +80,15 @@ class MangaReaderApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => UpdateProvider(service: updateService),
+        ),
+        ChangeNotifierProvider(
+          lazy: false,
+          create: (ctx) => SyncProvider(
+            syncService: effectiveCloudSyncService,
+            storage: storage,
+            bookshelfProvider: ctx.read<BookshelfProvider>(),
+            settingsProvider: ctx.read<SettingsProvider>(),
+          ),
         ),
       ],
       child: Consumer<SettingsProvider>(

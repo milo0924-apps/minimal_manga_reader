@@ -8,6 +8,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import 'web_browser_screen.dart';
 
@@ -107,11 +108,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  String _formatSyncTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    final syncProvider = context.read<SyncProvider>();
+    final ok = await syncProvider.signInWithGoogle();
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(syncProvider.statusMessage ?? '已登入 Google 帳號並完成同步'),
+        ),
+      );
+    } else if (syncProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(syncProvider.errorMessage!)),
+      );
+    }
+  }
+
+  Future<void> _handleManualSync() async {
+    final syncProvider = context.read<SyncProvider>();
+    final ok = await syncProvider.syncNow(silent: false);
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(syncProvider.statusMessage ?? '已完成雲端雙向同步'),
+        ),
+      );
+    } else if (syncProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(syncProvider.errorMessage!)),
+      );
+    }
+  }
+
+  Future<void> _handleGoogleSignOut() async {
+    await context.read<SyncProvider>().signOut();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已登出 Google 帳號（本機書架與紀錄仍會保留）')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsProvider = context.watch<SettingsProvider>();
     final downloadProvider = context.watch<DownloadProvider>();
     final updateProvider = context.watch<UpdateProvider>();
+    final syncProvider = context.watch<SyncProvider>();
     final settings = settingsProvider.settings;
     final updateInfo = updateProvider.latestInfo;
     final colorScheme = Theme.of(context).colorScheme;
@@ -134,6 +184,214 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          // 0. TOP: Google Account Cross-Device Cloud Sync
+          const _SectionHeader(title: '跨裝置雲端同步（Google 帳號）'),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: syncProvider.isSignedIn
+                    ? colorScheme.primary.withValues(alpha: 0.6)
+                    : colorScheme.outlineVariant,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (syncProvider.isSignedIn && syncProvider.user != null) ...[
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: colorScheme.primaryContainer,
+                        child: Text(
+                          (syncProvider.user!.displayName?.isNotEmpty == true
+                                  ? syncProvider.user!.displayName![0]
+                                  : (syncProvider.user!.email.isNotEmpty
+                                      ? syncProvider.user!.email[0]
+                                      : 'G'))
+                              .toUpperCase(),
+                          style: TextStyle(
+                            color: colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              syncProvider.user!.displayName?.isNotEmpty == true
+                                  ? syncProvider.user!.displayName!
+                                  : 'Google 帳號已連線',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (syncProvider.user!.email.isNotEmpty)
+                              Text(
+                                syncProvider.user!.email,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '自動同步中',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.green.shade700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (syncProvider.isSyncing)
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          '正在與雲端雙向合併書架與閱讀進度...',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      syncProvider.statusMessage ??
+                          (syncProvider.lastSyncedAt != null
+                              ? '上次同步時間：${_formatSyncTime(syncProvider.lastSyncedAt!)}'
+                              : '變更書架或閱讀進度時，系統會自動背景同步至雲端。'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  if (syncProvider.errorMessage != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      syncProvider.errorMessage!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed:
+                            syncProvider.isSyncing ? null : _handleManualSync,
+                        icon: const Icon(Icons.cloud_sync_rounded, size: 18),
+                        label: const Text('立即同步'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: syncProvider.isSyncing
+                            ? null
+                            : _handleGoogleSignOut,
+                        icon: const Icon(Icons.logout_rounded, size: 16),
+                        label: const Text('登出帳號'),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_sync_outlined,
+                        size: 20,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          '跨裝置自動同步書架與閱讀紀錄',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '在手機 App（Android）與 iPad／iPhone 網頁版登入同一個 Google 帳號，即可自動雙向同步收藏書架、章節閱讀進度與介面設定；每位使用者的資料皆各自獨立隔離。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (syncProvider.errorMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      syncProvider.errorMessage!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: (!syncProvider.isAvailable ||
+                            syncProvider.isSigningIn)
+                        ? null
+                        : _handleGoogleSignIn,
+                    icon: syncProvider.isSigningIn
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(
+                      syncProvider.isSigningIn
+                          ? '正在開啟 Google 登入...'
+                          : (syncProvider.isAvailable
+                              ? '使用 Google 帳號登入並同步'
+                              : '目前環境未啟用雲端同步'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 28),
+
           // 1. TOP: System Updates & Version Info (placed first for convenience)
           const _SectionHeader(title: '版本資訊與 GitHub 更新'),
           const SizedBox(height: 10),

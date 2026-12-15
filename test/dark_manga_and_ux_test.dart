@@ -614,6 +614,8 @@ void main() {
       expect(find.text('儲存網域'), findsNothing);
 
       // Expanding reveals Base URL editor and Mock toggle
+      await tester.drag(settingsScrollable, const Offset(0, -160));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings_sources_expansion')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(

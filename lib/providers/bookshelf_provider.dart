@@ -24,8 +24,11 @@ class BookshelfProvider extends ChangeNotifier {
   final SourceRegistry _sourceRegistry;
 
   List<ReadingProgress> _allEntries = [];
+  final Map<String, DateTime> _deletedAtByKey = {};
   bool _isCheckingUpdates = false;
   String? _lastRefreshMessage;
+
+  Map<String, DateTime> get deletedAtByKey => Map.unmodifiable(_deletedAtByKey);
 
   List<ReadingProgress> get favorites =>
       _allEntries.where((e) => e.isFavorite).toList(growable: false);
@@ -218,8 +221,11 @@ class BookshelfProvider extends ChangeNotifier {
     );
 
     if (!updated.isFavorite && !updated.isInHistory) {
-      await _storage.deleteProgress(_keyOf(manga));
+      final key = _keyOf(manga);
+      await _storage.deleteProgress(key);
+      _deletedAtByKey[key] = now;
     } else {
+      _deletedAtByKey.remove(_keyOf(manga));
       await _storage.saveProgress(updated);
     }
     _reload();
@@ -266,6 +272,7 @@ class BookshelfProvider extends ChangeNotifier {
       updatedAt: now,
     );
 
+    _deletedAtByKey.remove(_keyOf(manga));
     await _storage.saveProgress(updated);
     _reload();
     notifyListeners();
@@ -277,9 +284,13 @@ class BookshelfProvider extends ChangeNotifier {
     if (existing == null) return;
 
     if (existing.isFavorite) {
-      await _storage.saveProgress(existing.copyWith(clearLastReadAt: true));
+      await _storage.saveProgress(
+        existing.copyWith(clearLastReadAt: true, updatedAt: DateTime.now()),
+      );
     } else {
-      await _storage.deleteProgress(_keyOf(manga));
+      final key = _keyOf(manga);
+      await _storage.deleteProgress(key);
+      _deletedAtByKey[key] = DateTime.now();
     }
     _reload();
     notifyListeners();
@@ -298,11 +309,16 @@ class BookshelfProvider extends ChangeNotifier {
     final targets = resolvedMode == null
         ? readingHistory
         : readingHistoryForMode(contentMode: resolvedMode);
+    final now = DateTime.now();
     for (final entry in targets) {
       if (entry.isFavorite) {
-        await _storage.saveProgress(entry.copyWith(clearLastReadAt: true));
+        await _storage.saveProgress(
+          entry.copyWith(clearLastReadAt: true, updatedAt: now),
+        );
       } else {
-        await _storage.deleteProgress(_keyOf(entry.manga));
+        final key = _keyOf(entry.manga);
+        await _storage.deleteProgress(key);
+        _deletedAtByKey[key] = now;
       }
     }
     _reload();
@@ -470,6 +486,31 @@ class BookshelfProvider extends ChangeNotifier {
     }
 
     return updatedCount;
+  }
+
+  /// Applies a merged cloud-sync snapshot into local Hive storage, removing
+  /// entries that were deleted on another device.
+  Future<void> applySyncedEntries({
+    required List<ReadingProgress> entries,
+    required Map<String, DateTime> deletedAtByKey,
+  }) async {
+    final nextKeys = <String>{};
+    for (final entry in entries) {
+      final key = _keyOf(entry.manga);
+      nextKeys.add(key);
+      await _storage.saveProgress(entry);
+    }
+    for (final existing in List<ReadingProgress>.from(_allEntries)) {
+      final key = _keyOf(existing.manga);
+      if (!nextKeys.contains(key)) {
+        await _storage.deleteProgress(key);
+      }
+    }
+    _deletedAtByKey
+      ..clear()
+      ..addAll(deletedAtByKey);
+    _reload();
+    notifyListeners();
   }
 
   /// Exports all bookshelf & history entries as JSON for backup/migration.
