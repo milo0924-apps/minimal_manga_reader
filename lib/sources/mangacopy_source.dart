@@ -24,7 +24,7 @@ import 'manga_source.dart';
 ///    - Decrypts full chapter lists and full `contentKey` page image lists (avoiding H5 5-page preview truncation)
 /// 3. **Hotlink Protection Handling**:
 ///    - Every cover and chapter image carries `User-Agent` and `Referer: <webBaseUrl>/` headers.
-class MangaCopySource implements MangaSource {
+class MangaCopySource extends MangaSource {
   MangaCopySource({
     String baseUrl = AppConstants.defaultSourceBaseUrl,
     Dio? dio,
@@ -81,6 +81,7 @@ class MangaCopySource implements MangaSource {
   Map<String, String> get imageHeaders => {
         'User-Agent': AppConstants.mobileUserAgent,
         'Referer': '$_baseUrl/',
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
       };
 
   @override
@@ -230,7 +231,7 @@ class MangaCopySource implements MangaSource {
         sourceId: id,
         title: raw['name']?.toString() ?? '',
         url: '$_baseUrl/comic/$pathWord',
-        coverUrl: raw['cover']?.toString() ?? '',
+        coverUrl: _normalizeImageUrl(raw['cover']?.toString() ?? ''),
         author: authors.isNotEmpty ? authors : '未知作者',
         tags: themes,
         status: _parseStatus(raw['status']),
@@ -265,7 +266,7 @@ class MangaCopySource implements MangaSource {
         sourceId: id,
         title: comic['name']?.toString() ?? pathWord,
         url: '$_baseUrl/comic/$pathWord',
-        coverUrl: comic['cover']?.toString() ?? '',
+        coverUrl: _normalizeImageUrl(comic['cover']?.toString() ?? ''),
         author: authors.isNotEmpty ? authors : '未知作者',
         description: comic['brief']?.toString().trim() ?? '',
         status: _parseStatus(comic['status']),
@@ -628,6 +629,13 @@ class MangaCopySource implements MangaSource {
       return status == 1 ? '已完結' : '連載中';
     }
     return '連載中';
+  }
+
+  static String _normalizeImageUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('//')) return 'https:$trimmed';
+    return trimmed;
   }
 
   static String _normalizeBaseUrl(String url) {

@@ -13,13 +13,15 @@ class HistoryScreen extends StatelessWidget {
   Future<void> _confirmClearAll(
     BuildContext context,
     BookshelfProvider bookshelf,
+    bool isNovelMode,
   ) async {
+    final noun = isNovelMode ? '輕小說' : '漫畫';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('清空閱讀歷史'),
-        content: const Text(
-          '確定要清除所有最近閱讀紀錄嗎？（不會移除已收藏在書架上的漫畫）',
+        title: Text('清空$noun閱讀歷史'),
+        content: Text(
+          '確定要清除所有最近$noun閱讀紀錄嗎？（不會移除已收藏在書架上的$noun）',
         ),
         actions: [
           TextButton(
@@ -34,10 +36,10 @@ class HistoryScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      await bookshelf.clearReadingHistory();
+      await bookshelf.clearReadingHistory(isNovelMode: isNovelMode);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已清空閱讀歷史紀錄')),
+        SnackBar(content: Text('已清空$noun閱讀歷史紀錄')),
       );
     }
   }
@@ -58,36 +60,41 @@ class HistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final bookshelf = context.watch<BookshelfProvider>();
     final settings = context.watch<SettingsProvider>();
+    final isNovelMode = settings.isNovelMode;
+    final noun = isNovelMode ? '輕小說' : '漫畫';
     final registry = settings.sourceRegistry;
-    final history = bookshelf.readingHistory;
+    final history = bookshelf.readingHistoryForMode(isNovelMode: isNovelMode);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('閱讀歷史'),
+        title: Text(isNovelMode ? '輕小說歷史' : '閱讀歷史'),
         actions: [
           if (history.isNotEmpty)
             TextButton.icon(
-              onPressed: () => _confirmClearAll(context, bookshelf),
+              onPressed: () => _confirmClearAll(context, bookshelf, isNovelMode),
               icon: const Icon(Icons.delete_sweep_outlined, size: 18),
               label: const Text('清空'),
             ),
         ],
       ),
       body: history.isEmpty
-          ? const Center(
+          ? Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.history_rounded, size: 56, color: Colors.grey),
-                  SizedBox(height: 12),
+                  const Icon(Icons.history_rounded, size: 56, color: Colors.grey),
+                  const SizedBox(height: 12),
                   Text(
-                    '尚無閱讀歷史紀錄',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    '尚無$noun閱讀歷史紀錄',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    '閱讀過的漫畫會自動紀錄於此，無需先加入書架',
-                    style: TextStyle(color: Colors.grey),
+                    '閱讀過的$noun會自動紀錄於此，無需先加入書架',
+                    style: const TextStyle(color: Colors.grey),
                   ),
                 ],
               ),

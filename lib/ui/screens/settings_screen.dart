@@ -68,6 +68,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          const _SectionHeader(title: '閱讀模式切換（漫畫 / 輕小說）'),
+          const SizedBox(height: 8),
+          SegmentedButton<AppContentMode>(
+            segments: const [
+              ButtonSegment(
+                value: AppContentMode.manga,
+                icon: Icon(Icons.menu_book_rounded),
+                label: Text('漫畫模式'),
+              ),
+              ButtonSegment(
+                value: AppContentMode.novel,
+                icon: Icon(Icons.auto_stories_rounded),
+                label: Text('輕小說模式'),
+              ),
+            ],
+            selected: {settings.contentMode},
+            onSelectionChanged: (sel) async {
+              await settingsProvider.setContentMode(sel.first);
+              if (!mounted) return;
+              _baseUrlController.text = settingsProvider.settings.sourceBaseUrl;
+            },
+          ),
+          const Divider(height: 28),
           const _SectionHeader(title: '資料來源與網域設定'),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
@@ -75,7 +98,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: const InputDecoration(
               labelText: '目前啟用的來源模組',
             ),
-            items: settingsProvider.sourceRegistry.allSources
+            items: settingsProvider.sourcesForCurrentMode
                 .map(
                   (source) => DropdownMenuItem<String>(
                     value: source.id,
@@ -209,6 +232,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+          const Divider(height: 32),
+          const _SectionHeader(title: '輕小說閱讀體驗'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text('預設字體大小', style: TextStyle(fontSize: 13)),
+              Expanded(
+                child: Slider(
+                  value: settings.novelFontSize,
+                  min: 14.0,
+                  max: 28.0,
+                  divisions: 14,
+                  onChanged: settingsProvider.setNovelFontSize,
+                ),
+              ),
+              Text(
+                '${settings.novelFontSize.round()}',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const Text('預設行距倍數', style: TextStyle(fontSize: 13)),
+              Expanded(
+                child: Slider(
+                  value: settings.novelLineHeight,
+                  min: 1.4,
+                  max: 2.2,
+                  divisions: 8,
+                  onChanged: settingsProvider.setNovelLineHeight,
+                ),
+              ),
+              Text(
+                settings.novelLineHeight.toStringAsFixed(1),
+                style: const TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SegmentedButton<NovelReaderTheme>(
+            segments: const [
+              ButtonSegment(value: NovelReaderTheme.dark, label: Text('深色')),
+              ButtonSegment(value: NovelReaderTheme.sepia, label: Text('米黃')),
+              ButtonSegment(value: NovelReaderTheme.light, label: Text('淺色')),
+              ButtonSegment(value: NovelReaderTheme.sage, label: Text('護眼綠')),
+            ],
+            selected: {settings.novelReaderTheme},
+            onSelectionChanged: (sel) =>
+                settingsProvider.setNovelReaderTheme(sel.first),
+          ),
           const Divider(height: 32),
           const _SectionHeader(title: '外觀主題'),
           const SizedBox(height: 10),

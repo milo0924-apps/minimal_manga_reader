@@ -83,8 +83,9 @@ void main() {
       await storage.init();
       final provider = WebBookmarkProvider(storage: storage);
 
-      expect(provider.bookmarks.length, 1);
+      expect(provider.bookmarks.length, 2);
       expect(provider.isBookmarked('https://www.baozimh.com'), isTrue);
+      expect(provider.isBookmarked('https://www.wenku8.net'), isTrue);
 
       final added = await provider.toggleBookmark(
         title: '自訂漫畫站',
@@ -92,7 +93,7 @@ void main() {
       );
       expect(added, isTrue);
       expect(provider.isBookmarked('https://comic.example.org/book/42'), isTrue);
-      expect(storage.loadWebBookmarks().length, 2);
+      expect(storage.loadWebBookmarks().length, 3);
 
       // Toggling same URL again removes it
       final removed = await provider.toggleBookmark(

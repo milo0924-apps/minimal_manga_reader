@@ -20,7 +20,7 @@ import 'manga_source.dart';
 /// - Automatically deduplicates chapters that appear in both `zh-hk` and `zh`
 ///   (preferring `zh-hk`) and sorts chapters numerically in ascending order.
 /// - Fetches chapter images from `/at-home/server/{chapterId}`.
-class MangaDexSource implements MangaSource {
+class MangaDexSource extends MangaSource {
   MangaDexSource({
     String baseUrl = AppConstants.defaultMangaDexBaseUrl,
     Dio? dio,

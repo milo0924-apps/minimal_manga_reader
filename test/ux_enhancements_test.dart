@@ -14,7 +14,7 @@ import 'package:minimal_manga_reader/sources/manhuagui_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/ui/screens/reader_screen.dart';
 
-class _SimplifiedOnlySource implements MangaSource {
+class _SimplifiedOnlySource extends MangaSource {
   @override
   String get id => 'simp_only';
 

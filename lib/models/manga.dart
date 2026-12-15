@@ -10,6 +10,7 @@ class Manga {
     this.status = '連載中',
     this.tags = const [],
     this.latestChapterTitle,
+    this.isNovel = false,
   });
 
   final String id;
@@ -22,6 +23,9 @@ class Manga {
   final String status;
   final List<String> tags;
   final String? latestChapterTitle;
+  final bool isNovel;
+
+  bool get isManga => !isNovel;
 
   Manga copyWith({
     String? id,
@@ -34,6 +38,7 @@ class Manga {
     String? status,
     List<String>? tags,
     String? latestChapterTitle,
+    bool? isNovel,
   }) {
     return Manga(
       id: id ?? this.id,
@@ -46,6 +51,7 @@ class Manga {
       status: status ?? this.status,
       tags: tags ?? this.tags,
       latestChapterTitle: latestChapterTitle ?? this.latestChapterTitle,
+      isNovel: isNovel ?? this.isNovel,
     );
   }
 
@@ -60,6 +66,7 @@ class Manga {
         'status': status,
         'tags': tags,
         'latestChapterTitle': latestChapterTitle,
+        'isNovel': isNovel,
       };
 
   factory Manga.fromJson(Map<String, dynamic> json) {
@@ -77,6 +84,7 @@ class Manga {
               .toList() ??
           const [],
       latestChapterTitle: json['latestChapterTitle'] as String?,
+      isNovel: json['isNovel'] as bool? ?? false,
     );
   }
 }

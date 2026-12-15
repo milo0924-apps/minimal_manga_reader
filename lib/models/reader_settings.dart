@@ -1,5 +1,27 @@
 import '../core/constants/app_constants.dart';
 
+enum AppContentMode {
+  /// 漫畫模式
+  manga,
+
+  /// 輕小說模式
+  novel,
+}
+
+enum NovelReaderTheme {
+  /// 深色 AMOLED（夜間閱讀）
+  dark,
+
+  /// 護眼米黃（羊皮紙）
+  sepia,
+
+  /// 淺色紙張
+  light,
+
+  /// 柔綠護眼
+  sage,
+}
+
 enum ReadingMode {
   /// 條漫模式：垂直無縫捲動
   webtoon,
@@ -55,6 +77,7 @@ enum WebtoonAspectMode {
 
 class ReaderSettings {
   const ReaderSettings({
+    this.contentMode = AppContentMode.manga,
     this.readingMode = ReadingMode.webtoon,
     this.rightToLeft = true,
     this.doublePageSpread = false,
@@ -69,8 +92,15 @@ class ReaderSettings {
     this.chapterGridColumns = 1,
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
+    this.activeNovelSourceId = 'copynovel',
+    this.novelFontSize = 18.0,
+    this.novelLineHeight = 1.75,
+    this.novelReaderTheme = NovelReaderTheme.dark,
     this.themePreference = AppThemePreference.dark,
   });
+
+  /// Current global content mode: Manga vs Light Novel.
+  final AppContentMode contentMode;
 
   final ReadingMode readingMode;
   final bool rightToLeft;
@@ -100,13 +130,31 @@ class ReaderSettings {
   /// Number of chapters per row in MangaDetailScreen (1 = detailed list, 2..5 = multi-column grid).
   final int chapterGridColumns;
 
-  /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, manhuaren, mock).
+  /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, manhuaren, copynovel, mock).
   final Map<String, String> sourceBaseUrls;
 
-  /// Currently selected MangaSource id for Search / browsing.
+  /// Currently selected MangaSource id for Manga Search / browsing.
   final String activeSourceId;
 
+  /// Currently selected Novel source id for Light Novel Search / browsing.
+  final String activeNovelSourceId;
+
+  /// Font size (sp) inside NovelReaderScreen (14.0..28.0).
+  final double novelFontSize;
+
+  /// Line height multiplier inside NovelReaderScreen (1.4..2.2).
+  final double novelLineHeight;
+
+  /// Reading background/text color theme inside NovelReaderScreen.
+  final NovelReaderTheme novelReaderTheme;
+
   final AppThemePreference themePreference;
+
+  bool get isNovelMode => contentMode == AppContentMode.novel;
+
+  /// Returns the active source id corresponding to the current [contentMode].
+  String get currentModeSourceId =>
+      isNovelMode ? activeNovelSourceId : activeSourceId;
 
   /// Returns the configured Base URL for [sourceId], falling back to defaults.
   String baseUrlFor(String sourceId) {
@@ -117,9 +165,10 @@ class ReaderSettings {
   }
 
   /// Convenience getter for the active source's Base URL.
-  String get sourceBaseUrl => baseUrlFor(activeSourceId);
+  String get sourceBaseUrl => baseUrlFor(currentModeSourceId);
 
   ReaderSettings copyWith({
+    AppContentMode? contentMode,
     ReadingMode? readingMode,
     bool? rightToLeft,
     bool? doublePageSpread,
@@ -134,9 +183,14 @@ class ReaderSettings {
     int? chapterGridColumns,
     Map<String, String>? sourceBaseUrls,
     String? activeSourceId,
+    String? activeNovelSourceId,
+    double? novelFontSize,
+    double? novelLineHeight,
+    NovelReaderTheme? novelReaderTheme,
     AppThemePreference? themePreference,
   }) {
     return ReaderSettings(
+      contentMode: contentMode ?? this.contentMode,
       readingMode: readingMode ?? this.readingMode,
       rightToLeft: rightToLeft ?? this.rightToLeft,
       doublePageSpread: doublePageSpread ?? this.doublePageSpread,
@@ -151,6 +205,10 @@ class ReaderSettings {
       chapterGridColumns: chapterGridColumns ?? this.chapterGridColumns,
       sourceBaseUrls: sourceBaseUrls ?? this.sourceBaseUrls,
       activeSourceId: activeSourceId ?? this.activeSourceId,
+      activeNovelSourceId: activeNovelSourceId ?? this.activeNovelSourceId,
+      novelFontSize: novelFontSize ?? this.novelFontSize,
+      novelLineHeight: novelLineHeight ?? this.novelLineHeight,
+      novelReaderTheme: novelReaderTheme ?? this.novelReaderTheme,
       themePreference: themePreference ?? this.themePreference,
     );
   }
@@ -162,6 +220,7 @@ class ReaderSettings {
   }
 
   Map<String, dynamic> toJson() => {
+        'contentMode': contentMode.name,
         'readingMode': readingMode.name,
         'rightToLeft': rightToLeft,
         'doublePageSpread': doublePageSpread,
@@ -176,11 +235,17 @@ class ReaderSettings {
         'chapterGridColumns': chapterGridColumns,
         'sourceBaseUrls': sourceBaseUrls,
         'activeSourceId': activeSourceId,
+        'activeNovelSourceId': activeNovelSourceId,
+        'novelFontSize': novelFontSize,
+        'novelLineHeight': novelLineHeight,
+        'novelReaderTheme': novelReaderTheme.name,
         'themePreference': themePreference.name,
       };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
     final activeId = json['activeSourceId'] as String? ?? 'mangacopy';
+    final activeNovelId =
+        json['activeNovelSourceId'] as String? ?? 'copynovel';
 
     final mergedUrls = Map<String, String>.from(
       AppConstants.defaultSourceBaseUrls,
@@ -202,6 +267,10 @@ class ReaderSettings {
     }
 
     return ReaderSettings(
+      contentMode: AppContentMode.values.firstWhere(
+        (m) => m.name == json['contentMode'],
+        orElse: () => AppContentMode.manga,
+      ),
       readingMode: ReadingMode.values.firstWhere(
         (m) => m.name == json['readingMode'],
         orElse: () => ReadingMode.webtoon,
@@ -235,6 +304,15 @@ class ReaderSettings {
           ((json['chapterGridColumns'] as num?)?.toInt() ?? 1).clamp(1, 5),
       sourceBaseUrls: mergedUrls,
       activeSourceId: activeId,
+      activeNovelSourceId: activeNovelId,
+      novelFontSize: ((json['novelFontSize'] as num?)?.toDouble() ?? 18.0)
+          .clamp(14.0, 28.0),
+      novelLineHeight: ((json['novelLineHeight'] as num?)?.toDouble() ?? 1.75)
+          .clamp(1.4, 2.2),
+      novelReaderTheme: NovelReaderTheme.values.firstWhere(
+        (t) => t.name == json['novelReaderTheme'],
+        orElse: () => NovelReaderTheme.dark,
+      ),
       themePreference: AppThemePreference.values.firstWhere(
         (t) => t.name == json['themePreference'],
         orElse: () => AppThemePreference.dark,

@@ -36,7 +36,7 @@ class SearchProvider extends ChangeNotifier {
   String? _loadMoreError;
   int _requestEpoch = 0;
 
-  static const Duration _searchTimeout = Duration(seconds: 15);
+  static const Duration _searchTimeout = Duration(seconds: 25);
 
   List<Manga> get results => List.unmodifiable(_results);
   List<String> get history => List.unmodifiable(_history);

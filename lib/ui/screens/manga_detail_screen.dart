@@ -7,6 +7,7 @@ import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/manga_cover_image.dart';
+import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 
 class MangaDetailScreen extends StatefulWidget {
@@ -62,7 +63,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = '載入漫畫詳情失敗：$e';
+        _error = '載入${_manga.isNovel ? '輕小說' : '漫畫'}詳情失敗：$e';
         _isLoading = false;
       });
     }
@@ -70,6 +71,19 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
 
   void _openReader({required int chapterIndex, int initialPage = 0}) {
     if (_chapters.isEmpty) return;
+    if (_manga.isNovel) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NovelReaderScreen(
+            manga: _manga,
+            chapters: _chapters,
+            initialChapterIndex: chapterIndex,
+            initialSectionIndex: initialPage,
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -153,7 +167,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (_chapters.isNotEmpty)
+          if (_chapters.isNotEmpty && !_manga.isNovel)
             IconButton(
               tooltip: _selectionMode ? '退出批次下載' : '批次下載章節',
               icon: Icon(
@@ -371,9 +385,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            downloadedCount > 0
-                                ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
-                                : '章節列表（共 ${_chapters.length} 話）',
+                            _manga.isNovel
+                                ? '卷次／章節列表（共 ${_chapters.length} 卷）'
+                                : (downloadedCount > 0
+                                    ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
+                                    : '章節列表（共 ${_chapters.length} 話）'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -660,8 +676,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 style: const TextStyle(fontSize: 12),
                               )
                             : null,
-                        trailing: _selectionMode
-                            ? null
+                        trailing: (_selectionMode || _manga.isNovel)
+                            ? (_manga.isNovel
+                                ? const Icon(Icons.chevron_right_rounded, size: 20)
+                                : null)
                             : _buildChapterTrailing(
                                 chapter: chapter,
                                 downloads: downloads,

@@ -11,7 +11,7 @@ import 'package:minimal_manga_reader/services/local_storage_service.dart';
 import 'package:minimal_manga_reader/sources/manga_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 
-class _PaginatedFakeSource implements MangaSource {
+class _PaginatedFakeSource extends MangaSource {
   @override
   String get id => 'fake_paged';
 

@@ -18,7 +18,9 @@ class SettingsProvider extends ChangeNotifier {
         _settings.baseUrlFor(source.id),
       );
     }
+    _sourceRegistry.setContentMode(_settings.contentMode);
     _sourceRegistry.setActiveSource(_settings.activeSourceId);
+    _sourceRegistry.setActiveSource(_settings.activeNovelSourceId);
   }
 
   final LocalStorageService _storage;
@@ -27,7 +29,12 @@ class SettingsProvider extends ChangeNotifier {
 
   ReaderSettings get settings => _settings;
   SourceRegistry get sourceRegistry => _sourceRegistry;
+  AppContentMode get contentMode => _settings.contentMode;
+  bool get isNovelMode => _settings.isNovelMode;
   MangaSource get activeSource => _sourceRegistry.activeSource;
+
+  List<MangaSource> get sourcesForCurrentMode =>
+      _sourceRegistry.sourcesForMode(_settings.contentMode);
 
   String get defaultBaseUrlForActiveSource =>
       SourceRegistry.defaultBaseUrlFor(activeSource.id);
@@ -47,6 +54,35 @@ class SettingsProvider extends ChangeNotifier {
     _settings = next;
     await _storage.saveSettings(_settings);
     notifyListeners();
+  }
+
+  Future<void> setContentMode(AppContentMode mode) async {
+    if (_settings.contentMode == mode) return;
+    _sourceRegistry.setContentMode(mode);
+    await _update(_settings.copyWith(contentMode: mode));
+  }
+
+  Future<void> toggleContentMode() async {
+    await setContentMode(
+      isNovelMode ? AppContentMode.manga : AppContentMode.novel,
+    );
+  }
+
+  Future<void> setNovelFontSize(double size) async {
+    final clamped = size.clamp(14.0, 28.0);
+    if ((_settings.novelFontSize - clamped).abs() < 0.05) return;
+    await _update(_settings.copyWith(novelFontSize: clamped));
+  }
+
+  Future<void> setNovelLineHeight(double height) async {
+    final clamped = height.clamp(1.4, 2.2);
+    if ((_settings.novelLineHeight - clamped).abs() < 0.02) return;
+    await _update(_settings.copyWith(novelLineHeight: clamped));
+  }
+
+  Future<void> setNovelReaderTheme(NovelReaderTheme theme) async {
+    if (_settings.novelReaderTheme == theme) return;
+    await _update(_settings.copyWith(novelReaderTheme: theme));
   }
 
   Future<void> setReadingMode(ReadingMode mode) async {
@@ -134,9 +170,22 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setActiveSource(String sourceId) async {
-    if (_sourceRegistry.getById(sourceId) == null) return;
+    final target = _sourceRegistry.getById(sourceId);
+    if (target == null) return;
     _sourceRegistry.setActiveSource(sourceId);
-    await _update(_settings.copyWith(activeSourceId: _sourceRegistry.activeSourceId));
+    if (target.isNovelSource) {
+      await _update(
+        _settings.copyWith(
+          activeNovelSourceId: _sourceRegistry.activeNovelSourceId,
+        ),
+      );
+    } else {
+      await _update(
+        _settings.copyWith(
+          activeSourceId: _sourceRegistry.activeMangaSourceId,
+        ),
+      );
+    }
   }
 
   Future<void> restoreSettings(ReaderSettings restored) async {
@@ -146,7 +195,9 @@ class SettingsProvider extends ChangeNotifier {
         restored.baseUrlFor(source.id),
       );
     }
+    _sourceRegistry.setContentMode(restored.contentMode);
     _sourceRegistry.setActiveSource(restored.activeSourceId);
+    _sourceRegistry.setActiveSource(restored.activeNovelSourceId);
     await _update(restored);
   }
 }

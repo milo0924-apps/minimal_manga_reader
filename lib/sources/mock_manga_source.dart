@@ -9,7 +9,7 @@ import 'manga_source.dart';
 /// Step 1 Mock implementation of [MangaSource] using public placeholder images.
 /// Lets you test bookshelf persistence, pull-to-refresh update detection, search,
 /// chapter sorting, webtoon scrolling, manga page turning, pinch-zoom, and caching.
-class MockMangaSource implements MangaSource {
+class MockMangaSource extends MangaSource {
   MockMangaSource({String baseUrl = AppConstants.defaultSourceBaseUrl})
       : _baseUrl = baseUrl;
 

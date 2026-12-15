@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../providers/settings_provider.dart';
 import 'bookshelf_screen.dart';
 import 'history_screen.dart';
 import 'search_screen.dart';
@@ -17,6 +19,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isNovelMode = context.watch<SettingsProvider>().isNovelMode;
+
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
@@ -32,23 +36,31 @@ class _HomeScreenState extends State<HomeScreen> {
         onDestinationSelected: (index) {
           setState(() => _currentIndex = index);
         },
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.bookmarks_outlined),
-            selectedIcon: Icon(Icons.bookmarks_rounded),
-            label: '書架',
+            icon: Icon(
+              isNovelMode
+                  ? Icons.auto_stories_outlined
+                  : Icons.bookmarks_outlined,
+            ),
+            selectedIcon: Icon(
+              isNovelMode
+                  ? Icons.auto_stories_rounded
+                  : Icons.bookmarks_rounded,
+            ),
+            label: isNovelMode ? '小說書架' : '書架',
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history_rounded),
-            label: '歷史',
+            icon: const Icon(Icons.history_outlined),
+            selectedIcon: const Icon(Icons.history_rounded),
+            label: isNovelMode ? '小說歷史' : '歷史',
           ),
           NavigationDestination(
-            icon: Icon(Icons.search_outlined),
-            selectedIcon: Icon(Icons.search_rounded),
-            label: '搜尋',
+            icon: const Icon(Icons.search_outlined),
+            selectedIcon: const Icon(Icons.search_rounded),
+            label: isNovelMode ? '搜小說' : '搜尋',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.tune_outlined),
             selectedIcon: Icon(Icons.tune_rounded),
             label: '設定',

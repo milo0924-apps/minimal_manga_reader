@@ -7,24 +7,28 @@ import '../../core/web/web_image_extractor.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../providers/web_bookmark_provider.dart';
+import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 
 /// Visible interactive in-app WebView browser for sites that require normal
-/// user interaction in a browser (e.g. https://www.baozimh.com or any custom site).
+/// user interaction in a browser (e.g. https://www.baozimh.com, https://www.wenku8.net, or any custom site).
 ///
 /// Features:
 /// - Editable address bar, Back / Forward / Reload navigation controls
 /// - Optional user-toggled cosmetic CSS filter to hide floating ad banners
 /// - Hive-backed web bookmarks shortcut sheet
-/// - User-triggered FloatingActionButton ("提取本頁圖片閱讀") that reads
-///   already-rendered `<img>` URLs from the active page and opens them in [ReaderScreen]
+/// - User-triggered FloatingActionButton ("提取本頁圖片閱讀" or "提取本頁文字閱讀")
+///   that reads already-rendered images/text from the active page and opens them
+///   in [ReaderScreen] or [NovelReaderScreen].
 class WebBrowserScreen extends StatefulWidget {
   const WebBrowserScreen({
     super.key,
     this.initialUrl = AppConstants.defaultWebBrowserUrl,
+    this.isNovelMode = false,
   });
 
   final String initialUrl;
+  final bool isNovelMode;
 
   @override
   State<WebBrowserScreen> createState() => _WebBrowserScreenState();
@@ -41,10 +45,12 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
   bool _canGoForward = false;
   bool _adFilterEnabled = false;
   bool _isExtracting = false;
+  late bool _extractAsNovel;
 
   @override
   void initState() {
     super.initState();
+    _extractAsNovel = widget.isNovelMode;
     _currentUrl = _normalizeInputUrl(widget.initialUrl);
     _urlController = TextEditingController(text: _currentUrl);
 
@@ -155,6 +161,57 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     setState(() => _isExtracting = true);
 
     try {
+      if (_extractAsNovel) {
+        final rawResult = await _controller.runJavaScriptReturningResult(
+          WebImageExtractor.extractNovelTextJs,
+        );
+        final extracted =
+            WebImageExtractor.parseNovelExtractionResult(rawResult);
+
+        if (!mounted) return;
+        if (extracted.content.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('目前畫面未偵測到小說正文，請先進入章節閱讀頁並確認文字已載入'),
+            ),
+          );
+          return;
+        }
+
+        final pageUrl =
+            extracted.pageUrl.isNotEmpty ? extracted.pageUrl : _currentUrl;
+        final pageTitle =
+            extracted.title.isNotEmpty ? extracted.title : '網頁輕小說章節';
+
+        final virtualNovel = Manga(
+          id: pageUrl,
+          sourceId: 'web_browser',
+          title: pageTitle,
+          url: pageUrl,
+          coverUrl: '',
+          isNovel: true,
+        );
+        final virtualChapter = Chapter(
+          id: pageUrl,
+          title: pageTitle,
+          url: pageUrl,
+          index: 0,
+        );
+
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => NovelReaderScreen(
+              manga: virtualNovel,
+              chapters: [virtualChapter],
+              initialChapterIndex: 0,
+              preloadedContent: extracted.content,
+              saveProgress: false,
+            ),
+          ),
+        );
+        return;
+      }
+
       final rawResult = await _controller.runJavaScriptReturningResult(
         WebImageExtractor.extractImagesJs,
       );
@@ -203,7 +260,7 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('提取圖片失敗：$e')),
+        SnackBar(content: Text('提取內容失敗：$e')),
       );
     } finally {
       if (mounted) {
@@ -377,8 +434,16 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Icon(Icons.auto_stories_rounded),
-        label: Text(_isExtracting ? '提取中...' : '提取本頁圖片閱讀'),
+            : Icon(
+                _extractAsNovel
+                    ? Icons.article_outlined
+                    : Icons.auto_stories_rounded,
+              ),
+        label: Text(
+          _isExtracting
+              ? '提取中...'
+              : (_extractAsNovel ? '提取本頁文字閱讀' : '提取本頁圖片閱讀'),
+        ),
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
@@ -406,6 +471,28 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                 tooltip: '重新整理',
                 onPressed: () => _controller.reload(),
                 icon: const Icon(Icons.refresh_rounded),
+              ),
+              IconButton(
+                tooltip: _extractAsNovel ? '目前：文字提取（點此切換圖片提取）' : '目前：圖片提取（點此切換文字提取）',
+                onPressed: () {
+                  setState(() => _extractAsNovel = !_extractAsNovel);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        _extractAsNovel
+                            ? '已切換為輕小說文字提取模式'
+                            : '已切換為漫畫圖片提取模式',
+                      ),
+                      duration: const Duration(seconds: 1),
+                    ),
+                  );
+                },
+                icon: Icon(
+                  _extractAsNovel
+                      ? Icons.text_fields_rounded
+                      : Icons.photo_library_outlined,
+                  color: colorScheme.primary,
+                ),
               ),
               IconButton(
                 tooltip: _adFilterEnabled ? '已開啟廣告橫幅過濾' : '開啟懸浮廣告橫幅過濾',

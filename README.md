@@ -32,7 +32,13 @@
 - **離線章節下載快取**：[download_service.dart](lib/services/download_service.dart) ＋ [download_provider.dart](lib/providers/download_provider.dart) 支援詳情頁批次勾選下載與單話一鍵下載（依來源 `imageHeaders` 背景佇列下載圖片並儲存至 App 本地目錄）；閱讀器優先讀取本地檔案支援離線閱讀，設定頁可查看佔用空間與一鍵清空。
 - **搜尋結果無限捲動分頁**：[search_provider.dart](lib/providers/search_provider.dart) ＋ [search_screen.dart](lib/ui/screens/search_screen.dart) 捲動至底部自動載入下一頁並自動去重，附帶底部載入動畫與「沒有更多結果了」提示。
 - **獨立閱讀歷史紀錄**：[history_screen.dart](lib/ui/screens/history_screen.dart) 成為主導航列獨立「歷史」分頁，自動紀錄所有閱讀過的作品（含未收藏漫畫），支援左滑／單筆刪除與一鍵清空，且清除歷史時不會影響書架收藏。
-- **可見互動式內建瀏覽器 ＋ 一鍵提取原生閱讀器**：[web_browser_screen.dart](lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](lib/core/web/web_image_extractor.dart) 使用官方 `webview_flutter`，從書架或搜尋頁右上角地球圖示即可進入（預設開啟 `https://www.baozimh.com`，亦可輸入任意網址或使用 Hive 書籤）；支援網址列、上下頁、重整、手動開關懸浮廣告 CSS 過濾，待使用者自行瀏覽至漫畫章節頁後，點擊右下角「提取本頁圖片閱讀」即可將已渲染的圖片連同 `User-Agent` / `Referer` / `Cookie` 轉入純淨原生閱讀器。
+- **可見互動式內建瀏覽器 ＋ 一鍵提取原生閱讀器**：[web_browser_screen.dart](lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](lib/core/web/web_image_extractor.dart) 使用官方 `webview_flutter`，從書架或搜尋頁右上角地球圖示即可進入（漫畫模式預設開啟 `https://www.baozimh.com`，輕小說模式預設開啟 `https://www.wenku8.net`，亦可輸入任意網址或使用 Hive 書籤）；支援網址列、上下頁、重整、手動開關懸浮廣告 CSS 過濾，待使用者自行瀏覽至章節頁後，點擊右下角「提取本頁圖片閱讀」或「提取本頁文字閱讀」轉入純淨原生閱讀器。
+
+### 第六步：輕小說模式 ＋ 漫畫櫃分頁／拷貝封面穩定性修復
+- **書架一鍵切換輕小說模式**：書架頁 AppBar 新增「輕小說」／「切回漫畫」切換按鈕，一鍵將書架、閱讀歷史、搜尋來源與網頁模式同步切換為輕小說專用模式（漫畫與輕小說資料完全隔離）。
+- **拷貝輕小說來源（`copynovel`）＋ 專屬輕小說閱讀器**：[copynovel_source.dart](lib/sources/copynovel_source.dart) ＋ [novel_reader_screen.dart](lib/ui/screens/novel_reader_screen.dart) 透過公開 H5 REST API 支援熱門／最新瀏覽、分類篩選、搜尋、UTF-8／GBK 自動解碼正文、卷內插圖、本卷分節與全書卷次目錄，並支援字級、行距、四種閱讀底色主題與 Z Fold 6 居中排版。
+- **輕小說文庫（Wenku8）合規網頁閱讀整合**：因 `www.wenku8.net` 設有 Cloudflare 前端驗證閘道，已內建為輕小說模式搜尋列快捷入口與預設書籤，使用者於可見內建瀏覽器開啟章節後可一鍵「提取本頁文字閱讀」轉入原生輕小說閱讀器。
+- **連線穩定性修復**：漫畫櫃加入請求間隔節流、HTTP 503／逾時退避重試與 `tw.manhuagui.com` 鏡像自動備援；`MangaCoverImage` 加入 `Dio` 位元組自動備援重試與點擊手動重試，改善拷貝漫畫圖床死圖問題。
 
 ## 免 Flutter SDK 快速驗證腳本（Python 3 標準函式庫）
 
@@ -50,6 +56,9 @@ python tools/verify_manhuagui.py --keyword "一拳超人"
 
 # 驗證漫畫人來源（目錄瀏覽、搜尋、多組章節、Packer newImgs 解包與圖片載入）
 python tools/verify_manhuaren.py --keyword "一拳超人"
+
+# 驗證拷貝輕小說來源（熱門、搜尋、詳情、卷次、UTF-8/GBK 正文下載）
+python tools/verify_copynovel.py
 ```
 
 ## 在本機編譯與執行（Android APK / 雲端編譯）

@@ -21,19 +21,20 @@ import 'manga_source.dart';
 ///   properly percent-encoding Chinese path segments and attaching `e` / `m` tokens.
 /// - Sends `User-Agent` + `Referer: <baseUrl>/` on all cover and chapter images
 ///   to satisfy `i.hamreus.com` hotlink checks.
-class ManhuaguiSource implements MangaSource {
+class ManhuaguiSource extends MangaSource {
   ManhuaguiSource({
     String baseUrl = AppConstants.defaultManhuaguiBaseUrl,
     Dio? dio,
-  }) : _baseUrl = _normalizeBaseUrl(baseUrl) {
+  })  : _baseUrl = _normalizeBaseUrl(baseUrl),
+        _isInjectedDio = dio != null {
     _dio = dio ??
         Dio(
           BaseOptions(
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 20),
-            sendTimeout: const Duration(seconds: 15),
+            connectTimeout: const Duration(seconds: 12),
+            receiveTimeout: const Duration(seconds: 15),
+            sendTimeout: const Duration(seconds: 12),
             followRedirects: true,
-            validateStatus: (status) => status != null && status < 500,
+            validateStatus: (status) => status != null && status < 600,
           ),
         );
   }
@@ -42,9 +43,12 @@ class ManhuaguiSource implements MangaSource {
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+  static const Duration _minRequestInterval = Duration(milliseconds: 350);
 
   late final Dio _dio;
+  final bool _isInjectedDio;
   String _baseUrl;
+  DateTime? _lastRequestAt;
 
   @override
   String get id => 'manhuagui';
@@ -582,18 +586,81 @@ class ManhuaguiSource implements MangaSource {
     return results;
   }
 
-  Future<String> _getHtml(String url, {String? referer}) async {
-    final response = await _dio.get<String>(
-      url,
-      options: Options(
-        headers: _pageHeaders(referer: referer),
-        responseType: ResponseType.plain,
-      ),
-    );
-    if (response.statusCode != 200) {
-      throw StateError('漫畫櫃伺服器回應異常（HTTP ${response.statusCode}）');
+  static String? alternateMirrorUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    if (uri.host == 'www.manhuagui.com') {
+      return uri.replace(host: 'tw.manhuagui.com').toString();
     }
-    return response.data ?? '';
+    if (uri.host == 'tw.manhuagui.com') {
+      return uri.replace(host: 'www.manhuagui.com').toString();
+    }
+    return null;
+  }
+
+  Future<void> _throttleIfNeeded() async {
+    if (_isInjectedDio) return;
+    final last = _lastRequestAt;
+    if (last != null) {
+      final elapsed = DateTime.now().difference(last);
+      if (elapsed < _minRequestInterval) {
+        await Future<void>.delayed(_minRequestInterval - elapsed);
+      }
+    }
+    _lastRequestAt = DateTime.now();
+  }
+
+  static bool _isRetryableStatus(int? status) =>
+      status == 429 || status == 502 || status == 503 || status == 504;
+
+  Future<String> _getHtml(String url, {String? referer}) async {
+    final candidates = <String>[
+      url,
+      if (!_isInjectedDio && alternateMirrorUrl(url) != null)
+        alternateMirrorUrl(url)!,
+    ];
+
+    Object? lastError;
+    for (var hostIdx = 0; hostIdx < candidates.length; hostIdx++) {
+      final targetUrl = candidates[hostIdx];
+      final targetUri = Uri.tryParse(targetUrl);
+      final targetReferer = hostIdx == 0
+          ? referer
+          : (targetUri != null ? '${targetUri.scheme}://${targetUri.host}/' : referer);
+
+      final maxAttempts = _isInjectedDio ? 1 : 2;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        await _throttleIfNeeded();
+        try {
+          final response = await _dio.get<String>(
+            targetUrl,
+            options: Options(
+              headers: _pageHeaders(referer: targetReferer),
+              responseType: ResponseType.plain,
+            ),
+          );
+          if (response.statusCode == 200) {
+            return response.data ?? '';
+          }
+          lastError = StateError('漫畫櫃伺服器回應異常（HTTP ${response.statusCode}）');
+          if (!_isRetryableStatus(response.statusCode)) {
+            break;
+          }
+        } catch (e) {
+          lastError = e;
+        }
+
+        if (attempt + 1 < maxAttempts) {
+          await Future<void>.delayed(
+            Duration(milliseconds: 650 * (attempt + 1)),
+          );
+        }
+      }
+    }
+
+    if (lastError is Error) throw lastError;
+    if (lastError is Exception) throw lastError;
+    throw StateError('漫畫櫃連線逾時或暫時限流，請稍後重試');
   }
 
   static String _stripHtml(String input) {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../models/manga_page.dart';
+import '../../models/novel_content.dart';
 
 class WebExtractionResult {
   const WebExtractionResult({
@@ -12,6 +13,18 @@ class WebExtractionResult {
   final String title;
   final String pageUrl;
   final List<MangaPage> pages;
+}
+
+class WebNovelExtractionResult {
+  const WebNovelExtractionResult({
+    required this.title,
+    required this.pageUrl,
+    required this.content,
+  });
+
+  final String title;
+  final String pageUrl;
+  final NovelChapterContent content;
 }
 
 /// Pure DOM query scripts and result parser for the visible [WebBrowserScreen].
@@ -147,6 +160,107 @@ class WebImageExtractor {
       title: title,
       pageUrl: pageUrl,
       pages: filteredPages,
+    );
+  }
+
+  /// JavaScript executed ONLY on user tap in Light Novel WebView mode to read
+  /// already-rendered chapter text (e.g. Wenku8 `#content`, `<article>`, or body).
+  static const String extractNovelTextJs = r'''
+(function() {
+  var selectors = ['#content', '#acontent', '#TextContent', '.read-content', '.chapter-content', 'article', 'main'];
+  var root = null;
+  for (var i = 0; i < selectors.length; i++) {
+    var el = document.querySelector(selectors[i]);
+    if (el && (el.innerText || '').trim().length > 80) {
+      root = el;
+      break;
+    }
+  }
+  if (!root) root = document.body;
+
+  var titleEl = document.querySelector('#title, h1, .chapter-title');
+  var heading = (titleEl && titleEl.innerText ? titleEl.innerText.trim() : '') || (document.title || '');
+  var text = root && root.innerText ? root.innerText : '';
+
+  var imgs = [];
+  if (root) {
+    var nodes = root.querySelectorAll('img');
+    for (var j = 0; j < nodes.length; j++) {
+      var img = nodes[j];
+      var src = (img.getAttribute('data-src') || img.currentSrc || img.getAttribute('src') || '').trim();
+      if (!src || src.indexOf('data:') === 0) continue;
+      try { src = new URL(src, window.location.href).href; } catch (e) {}
+      var w = img.naturalWidth || 0;
+      var h = img.naturalHeight || 0;
+      if ((w > 0 && w < 180) || (h > 0 && h < 180)) continue;
+      imgs.push(src);
+    }
+  }
+
+  return JSON.stringify({
+    title: heading,
+    url: window.location.href || '',
+    userAgent: navigator.userAgent || '',
+    cookie: document.cookie || '',
+    text: text,
+    images: imgs
+  });
+})();
+''';
+
+  static WebNovelExtractionResult parseNovelExtractionResult(Object? rawResult) {
+    final map = _decodeJsPayload(rawResult);
+    final title = (map['title']?.toString().trim() ?? '').isNotEmpty
+        ? map['title'].toString().trim()
+        : '網頁輕小說章節';
+    final pageUrl = map['url']?.toString().trim() ?? '';
+    final userAgent = map['userAgent']?.toString().trim() ?? '';
+    final cookie = map['cookie']?.toString().trim() ?? '';
+    final rawText = map['text']?.toString() ?? '';
+    final rawImages = map['images'] as List<dynamic>? ?? const [];
+
+    final headers = <String, String>{};
+    if (userAgent.isNotEmpty) headers['User-Agent'] = userAgent;
+    if (pageUrl.isNotEmpty) headers['Referer'] = pageUrl;
+    if (cookie.isNotEmpty) headers['Cookie'] = cookie;
+
+    final paragraphs = rawText
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n')
+        .map((line) => line.replaceAll('\u3000', ' ').trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+
+    final sections = <NovelSection>[];
+    if (paragraphs.isNotEmpty) {
+      sections.add(
+        NovelSection(
+          title: title,
+          text: paragraphs.join('\n\n'),
+        ),
+      );
+    }
+    final seenImgs = <String>{};
+    for (final rawImg in rawImages) {
+      final url = rawImg.toString().trim();
+      if (url.isEmpty ||
+          !(url.startsWith('http://') || url.startsWith('https://')) ||
+          _ignoredUrlPattern.hasMatch(url) ||
+          !seenImgs.add(url)) {
+        continue;
+      }
+      sections.add(NovelSection(title: '插圖', imageUrl: url));
+    }
+
+    return WebNovelExtractionResult(
+      title: title,
+      pageUrl: pageUrl,
+      content: NovelChapterContent(
+        title: title,
+        sections: sections,
+        imageHeaders: Map<String, String>.unmodifiable(headers),
+      ),
     );
   }
 

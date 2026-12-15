@@ -23,7 +23,7 @@ import 'manga_source.dart';
 ///   `-3` 番外) and reverses each descending list into true ascending order.
 /// - Unpacks `eval(function(p,a,c,k,e,d)...)` -> `var newImgs=[...]` and sends
 ///   `User-Agent` + `Referer: <baseUrl>/` for `*.cdndm5.com` cover/page images.
-class ManhuarenSource implements MangaSource {
+class ManhuarenSource extends MangaSource {
   ManhuarenSource({
     String baseUrl = AppConstants.defaultManhuarenBaseUrl,
     Dio? dio,

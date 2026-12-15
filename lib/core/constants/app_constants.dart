@@ -8,10 +8,14 @@ class AppConstants {
   static const String defaultMangaDexBaseUrl = 'https://api.mangadex.org';
   static const String defaultManhuaguiBaseUrl = 'https://www.manhuagui.com';
   static const String defaultManhuarenBaseUrl = 'https://www.manhuaren.com';
+  static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
   static const String defaultWebBrowserUrl = 'https://www.baozimh.com';
+
+  /// Default starting URL for Light Novel WebView browsing (Wenku8).
+  static const String defaultNovelWebBrowserUrl = 'https://www.wenku8.net';
 
   static const Map<String, String> defaultSourceBaseUrls = {
     'mangacopy': defaultMangaCopyBaseUrl,
@@ -19,6 +23,8 @@ class AppConstants {
     'manhuagui': defaultManhuaguiBaseUrl,
     'manhuaren': defaultManhuarenBaseUrl,
     'mock': defaultMangaCopyBaseUrl,
+    'copynovel': defaultCopyNovelBaseUrl,
+    'mock_novel': defaultCopyNovelBaseUrl,
   };
 
   /// Mobile browser User-Agent used for web-based sources and image loading.

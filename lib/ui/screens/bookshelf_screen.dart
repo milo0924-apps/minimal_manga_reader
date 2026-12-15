@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
@@ -22,7 +23,8 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
 
   Future<void> _handleRefresh(BuildContext context) async {
     final provider = context.read<BookshelfProvider>();
-    await provider.checkForUpdates();
+    final isNovelMode = context.read<SettingsProvider>().isNovelMode;
+    await provider.checkForUpdates(isNovelMode: isNovelMode);
     if (!context.mounted) return;
     final message = provider.lastRefreshMessage;
     if (message != null) {
@@ -75,12 +77,14 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     final bookshelf = context.watch<BookshelfProvider>();
     final settingsProvider = context.watch<SettingsProvider>();
     final settings = settingsProvider.settings;
+    final isNovelMode = settingsProvider.isNovelMode;
     final registry = settingsProvider.sourceRegistry;
-    final allFavorites = bookshelf.favorites;
+    final allFavorites = bookshelf.favoritesForMode(isNovelMode: isNovelMode);
     final filteredFavorites = bookshelf.sortedFavorites(
       sortOrder: settings.bookshelfSortOrder,
       sourceFilter: _sourceFilter,
       onlyUpdated: _onlyUpdated,
+      isNovelMode: isNovelMode,
     );
 
     final availableSourceIds = allFavorites
@@ -91,7 +95,44 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('我的書架'),
+        titleSpacing: 12,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                isNovelMode ? '輕小說書架' : '我的書架',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              key: const ValueKey('bookshelf_mode_toggle_btn'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: () async {
+                setState(() {
+                  _sourceFilter = null;
+                  _onlyUpdated = false;
+                });
+                await settingsProvider.toggleContentMode();
+              },
+              icon: Icon(
+                isNovelMode
+                    ? Icons.menu_book_rounded
+                    : Icons.auto_stories_rounded,
+                size: 16,
+              ),
+              label: Text(
+                isNovelMode ? '切回漫畫' : '輕小說',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
         actions: [
           PopupMenuButton<MangaViewMode>(
             tooltip: '檢視方式',
@@ -122,11 +163,16 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: '網頁模式（WebView 閱讀）',
+            tooltip: isNovelMode ? '輕小說網頁模式（Wenku8）' : '網頁模式（WebView 閱讀）',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const WebBrowserScreen(),
+                  builder: (_) => WebBrowserScreen(
+                    initialUrl: isNovelMode
+                        ? AppConstants.defaultNovelWebBrowserUrl
+                        : AppConstants.defaultWebBrowserUrl,
+                    isNovelMode: isNovelMode,
+                  ),
                 ),
               );
             },
@@ -218,22 +264,30 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     required SettingsProvider settingsProvider,
   }) {
     if (favorites.isEmpty) {
+      final isNovel = settingsProvider.isNovelMode;
+      final noun = isNovel ? '輕小說' : '漫畫';
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 150),
-          const Icon(Icons.menu_book_outlined, size: 56, color: Colors.grey),
+          Icon(
+            isNovel ? Icons.auto_stories_outlined : Icons.menu_book_outlined,
+            size: 56,
+            color: Colors.grey,
+          ),
           const SizedBox(height: 12),
           Center(
             child: Text(
-              isTotalEmpty ? '書架目前是空的' : '此篩選條件下尚無漫畫',
+              isTotalEmpty
+                  ? (isNovel ? '輕小說書架目前是空的' : '書架目前是空的')
+                  : '此篩選條件下尚無$noun',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(height: 6),
           Center(
             child: Text(
-              isTotalEmpty ? '前往「搜尋」分頁找尋漫畫並加入收藏' : '切換上方篩選標籤以檢視其他收藏',
+              isTotalEmpty ? '前往「搜尋」分頁找尋$noun並加入收藏' : '切換上方篩選標籤以檢視其他收藏',
               style: const TextStyle(color: Colors.grey),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../models/manga.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/search_provider.dart';
@@ -25,6 +26,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _hasTriggeredInitialSearch = false;
+  AppContentMode? _lastObservedMode;
 
   @override
   void initState() {
@@ -35,6 +37,22 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final mode = context.read<SettingsProvider>().contentMode;
+    if (_lastObservedMode != null && _lastObservedMode != mode) {
+      _lastObservedMode = mode;
+      _controller.clear();
+      if (widget.isActive) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.read<SearchProvider>().search('');
+          }
+        });
+      } else {
+        _hasTriggeredInitialSearch = false;
+      }
+      return;
+    }
+    _lastObservedMode = mode;
     _maybeTriggerInitialSearch();
   }
 
@@ -42,7 +60,19 @@ class _SearchScreenState extends State<SearchScreen> {
   void didUpdateWidget(covariant SearchScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && !oldWidget.isActive) {
-      _maybeTriggerInitialSearch();
+      final mode = context.read<SettingsProvider>().contentMode;
+      if (_lastObservedMode != mode) {
+        _lastObservedMode = mode;
+        _controller.clear();
+        _hasTriggeredInitialSearch = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.read<SearchProvider>().search('');
+          }
+        });
+      } else {
+        _maybeTriggerInitialSearch();
+      }
     }
   }
 
@@ -52,7 +82,10 @@ class _SearchScreenState extends State<SearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final search = context.read<SearchProvider>();
-      if (search.results.isEmpty && !search.isLoading) {
+      final activeId = context.read<SettingsProvider>().activeSource.id;
+      final needsReload = search.results.isEmpty ||
+          search.results.first.sourceId != activeId;
+      if (needsReload && !search.isLoading) {
         search.search('');
       }
     });
@@ -117,13 +150,27 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final search = context.watch<SearchProvider>();
     final settings = context.watch<SettingsProvider>();
-    final registry = settings.sourceRegistry;
-    final sources = registry.allSources;
+    final isNovelMode = settings.isNovelMode;
+    final sources = settings.sourcesForCurrentMode;
     final activeId = settings.activeSource.id;
     final viewMode = settings.settings.searchViewMode;
     final browseOptions = search.activeBrowseOptions;
     final activeFilter = search.activeFilter;
     final isBrowsingCatalog = _controller.text.trim().isEmpty;
+
+    if (_lastObservedMode != null && _lastObservedMode != settings.contentMode) {
+      _lastObservedMode = settings.contentMode;
+      _controller.clear();
+      if (widget.isActive) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.read<SearchProvider>().search('');
+          }
+        });
+      } else {
+        _hasTriggeredInitialSearch = false;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -133,7 +180,9 @@ class _SearchScreenState extends State<SearchScreen> {
           textInputAction: TextInputAction.search,
           onSubmitted: _submit,
           decoration: InputDecoration(
-            hintText: '搜尋漫畫（繁簡共用）...',
+            hintText: isNovelMode
+                ? '搜尋輕小說（繁簡共用）...'
+                : '搜尋漫畫（繁簡共用）...',
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: _controller.text.isNotEmpty
                 ? Row(
@@ -175,12 +224,17 @@ class _SearchScreenState extends State<SearchScreen> {
                 .toList(),
           ),
           IconButton(
-            tooltip: '網頁模式（WebView 閱讀）',
+            tooltip: isNovelMode ? '輕小說文庫（網頁模式）' : '網頁模式（WebView 閱讀）',
             icon: const Icon(Icons.language_rounded),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const WebBrowserScreen(),
+                  builder: (_) => WebBrowserScreen(
+                    initialUrl: isNovelMode
+                        ? AppConstants.defaultNovelWebBrowserUrl
+                        : AppConstants.defaultWebBrowserUrl,
+                    isNovelMode: isNovelMode,
+                  ),
                 ),
               );
             },
@@ -196,9 +250,26 @@ class _SearchScreenState extends State<SearchScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               scrollDirection: Axis.horizontal,
-              itemCount: sources.length,
+              itemCount: sources.length + (isNovelMode ? 1 : 0),
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
+                if (isNovelMode && index == sources.length) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.public_rounded, size: 16),
+                    label: const Text('輕小說文庫 (網頁模式)'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const WebBrowserScreen(
+                            initialUrl: AppConstants.defaultNovelWebBrowserUrl,
+                            isNovelMode: true,
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                }
                 final src = sources[index];
                 final selected = src.id == activeId;
                 return ChoiceChip(
@@ -338,8 +409,10 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
     if (search.results.isEmpty) {
-      return const Center(
-        child: Text('找不到符合的漫畫'),
+      return Center(
+        child: Text(
+          settings.isNovelMode ? '找不到符合的輕小說' : '找不到符合的漫畫',
+        ),
       );
     }
 
@@ -429,13 +502,26 @@ class _SearchScreenState extends State<SearchScreen> {
 
     if (search.loadMoreError != null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Center(
-          child: TextButton.icon(
-            onPressed: search.loadMore,
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('載入失敗，點擊重試'),
-          ),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton.icon(
+              onPressed: search.loadMore,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('載入失敗，點擊重試'),
+            ),
+            Text(
+              search.loadMoreError!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       );
     }
