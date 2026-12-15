@@ -122,7 +122,9 @@ flutter test
 ### 網頁版（iOS Safari / PWA）與 Vercel 部署
 - **跨平台 Web 相容層**：[web_proxy.dart](../lib/core/network/web_proxy.dart) 在 `kIsWeb == true` 時自動將所有來源的 HTTP 請求與防盜鏈圖片改道至同源 `/api/proxy`，Android 原生建置完全零影響；所有 `dart:io` 與 `path_provider` 均透過條件匯入隔離（`download_service_io/web.dart`、`local_file_image_io/web.dart`、`external_url_launcher_io/web.dart`）。
 - **Vercel Serverless Proxy**：[api/proxy.js](../api/proxy.js) 支援 GET／POST 轉發、`Referer`/`User-Agent`/`Cookie` 還原、SSRF 內網防護與 Vercel Edge 圖片快取（24 小時）。
-- **一鍵部署設定**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。在 Vercel 匯入 `milo0924-apps/minimal_manga_reader` 即可自動建置與部署（正式站：`https://minimalmangareader.vercel.app`）。
+- **一鍵部署設定與電腦／手機跨裝置體驗**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。正式站：`https://minimalmangareader.vercel.app`。
+  - **網頁版分享 QR Code（`v1.5.1`）**：[web_share_qr_card.dart](../lib/ui/widgets/web_share_qr_card.dart) 使用 `qr_flutter` 離線繪製高對比可掃描 QR Code 與「放大掃描」彈窗，內建於設定頁、使用說明頁與電腦版左側導航欄。
+  - **電腦版響應式介面（`width >= 900dp`）**：[home_screen.dart](../lib/ui/screens/home_screen.dart) 自動切換為左側 `NavigationRail` 側邊欄（寬螢幕自動展開文字與「手機掃碼開啟」按鈕）；書架／搜尋／歷史於寬螢幕自動擴充至 6～8 欄網格、設定與教學頁自動居中限寬（820dp）；閱讀器（[reader_screen.dart](../lib/ui/screens/reader_screen.dart)）完整支援方向鍵、`WASD`、`Space`、`PageUp`/`PageDown`、`+`/`-`/`0` 縮放與 `Esc` 鍵盤快捷鍵。
 - **Google 帳號跨裝置雲端同步（Firebase Auth + Cloud Firestore）**：[firebase_options.dart](../lib/firebase_options.dart) ＋ [cloud_sync_service.dart](../lib/services/cloud_sync_service.dart) ＋ [sync_provider.dart](../lib/providers/sync_provider.dart)。純 Dart `DefaultFirebaseOptions`（無需 `google-services.json` Gradle 外掛），Web 採 `signInWithPopup`＋iOS PWA `signInWithRedirect` 備援，Android 採 `signInWithProvider(GoogleAuthProvider())` Chrome Custom Tabs OAuth；離線測試預設注入 `NoOpCloudSyncService()` 確保 100% 離線可重現。
 
 ---

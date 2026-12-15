@@ -408,5 +408,61 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('章節列表（共 1 話）'), findsOneWidget);
     });
+
+    testWidgets('Settings displays Web URL & scannable QR Code card with zoom dialog',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      await storage.init();
+      final registry = SourceRegistry();
+
+      await tester.pumpWidget(
+        MangaReaderApp(
+          storage: storage,
+          sourceRegistry: registry,
+          seedDemoOnLaunch: false,
+          checkUpdatesOnLaunch: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('設定'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('web_share_qr_card')), findsOneWidget);
+      expect(find.text('https://minimalmangareader.vercel.app'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('web_qr_zoom_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('掃描開啟網頁版'), findsOneWidget);
+    });
+
+    testWidgets('Wide desktop viewport (>= 900dp) switches HomeScreen to Left NavigationRail',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = MemoryLocalStorageService();
+      await storage.init();
+      final registry = SourceRegistry();
+
+      await tester.pumpWidget(
+        MangaReaderApp(
+          storage: storage,
+          sourceRegistry: registry,
+          seedDemoOnLaunch: false,
+          checkUpdatesOnLaunch: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('desktop_navigation_rail')),
+        findsOneWidget,
+      );
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('手機掃碼開啟'), findsOneWidget);
+    });
   });
 }

@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/platform/external_url_launcher.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
+import '../widgets/web_share_qr_card.dart';
 import 'bookshelf_screen.dart';
 import 'history_screen.dart';
 import 'search_screen.dart';
@@ -192,16 +194,123 @@ class _HomeScreenState extends State<HomeScreen> {
       AppContentMode.manga => '搜尋',
     };
 
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktopLayout = screenWidth >= 900;
+    final isWideDesktop = screenWidth >= 1180;
+
+    final bodyStack = IndexedStack(
+      index: _currentIndex,
+      children: [
+        const BookshelfScreen(),
+        const HistoryScreen(),
+        SearchScreen(isActive: _currentIndex == 2),
+        const SettingsScreen(),
+      ],
+    );
+
+    if (isDesktopLayout) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return Scaffold(
+        body: Row(
+          children: [
+            NavigationRail(
+              key: const ValueKey('desktop_navigation_rail'),
+              extended: isWideDesktop,
+              selectedIndex: _currentIndex,
+              onDestinationSelected: (index) {
+                setState(() => _currentIndex = index);
+              },
+              leading: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isWideDesktop ? 16 : 8,
+                  14,
+                  isWideDesktop ? 16 : 8,
+                  16,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 16,
+                      backgroundColor: colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.auto_stories_rounded,
+                        size: 18,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    if (isWideDesktop) ...[
+                      const SizedBox(width: 10),
+                      const Text(
+                        AppConstants.appName,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: isWideDesktop
+                        ? OutlinedButton.icon(
+                            onPressed: () =>
+                                WebShareQrCard.showFullScreenQrDialog(context),
+                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                            label: const Text('手機掃碼開啟'),
+                          )
+                        : IconButton(
+                            tooltip: '顯示網頁版 QR Code（手機掃碼開啟）',
+                            onPressed: () =>
+                                WebShareQrCard.showFullScreenQrDialog(context),
+                            icon: const Icon(Icons.qr_code_2_rounded),
+                          ),
+                  ),
+                ),
+              ),
+              destinations: [
+                NavigationRailDestination(
+                  icon: Icon(bookshelfIcon),
+                  selectedIcon: Icon(bookshelfSelectedIcon),
+                  label: Text(bookshelfLabel),
+                ),
+                NavigationRailDestination(
+                  icon: const Icon(Icons.history_outlined),
+                  selectedIcon: const Icon(Icons.history_rounded),
+                  label: Text(historyLabel),
+                ),
+                NavigationRailDestination(
+                  icon: const Icon(Icons.search_outlined),
+                  selectedIcon: const Icon(Icons.search_rounded),
+                  label: Text(searchLabel),
+                ),
+                NavigationRailDestination(
+                  icon: Badge(
+                    isLabelVisible: hasUpdate,
+                    child: const Icon(Icons.tune_outlined),
+                  ),
+                  selectedIcon: Badge(
+                    isLabelVisible: hasUpdate,
+                    child: const Icon(Icons.tune_rounded),
+                  ),
+                  label: const Text('設定'),
+                ),
+              ],
+            ),
+            const VerticalDivider(width: 1, thickness: 1),
+            Expanded(child: bodyStack),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          const BookshelfScreen(),
-          const HistoryScreen(),
-          SearchScreen(isActive: _currentIndex == 2),
-          const SettingsScreen(),
-        ],
-      ),
+      body: bodyStack,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {

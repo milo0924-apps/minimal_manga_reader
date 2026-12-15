@@ -437,9 +437,15 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     final isCompact = viewMode == MangaViewMode.compactGrid;
     final isLargeGrid = viewMode == MangaViewMode.largeGrid;
     final crossAxisCount = switch (viewMode) {
-      MangaViewMode.compactGrid => isLargeScreen ? 6 : 4,
-      MangaViewMode.mediumGrid => isLargeScreen ? 4 : 3,
-      MangaViewMode.largeGrid => isLargeScreen ? 3 : 2,
+      MangaViewMode.compactGrid => screenWidth >= 1200
+          ? 8
+          : (screenWidth >= 900 ? 7 : (isLargeScreen ? 6 : 4)),
+      MangaViewMode.mediumGrid => screenWidth >= 1200
+          ? 6
+          : (screenWidth >= 900 ? 5 : (isLargeScreen ? 4 : 3)),
+      MangaViewMode.largeGrid => screenWidth >= 1200
+          ? 4
+          : (isLargeScreen ? 3 : 2),
       MangaViewMode.detailedList => 1,
     };
 

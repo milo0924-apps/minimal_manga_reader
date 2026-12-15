@@ -10,6 +10,7 @@ import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
+import '../widgets/web_share_qr_card.dart';
 import 'user_guide_screen.dart';
 import 'web_browser_screen.dart';
 
@@ -214,20 +215,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('設定')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-        children: [
-          // =================================================================
-          // 1. 最常用：跨裝置雲端同步（Google 帳號）
-          // =================================================================
-          _buildCloudSyncSection(syncProvider, colorScheme),
-          const SizedBox(height: 12),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+            children: [
+              // =================================================================
+              // 1. 最常用：跨裝置雲端同步（Google 帳號）
+              // =================================================================
+              _buildCloudSyncSection(syncProvider, colorScheme),
+              const SizedBox(height: 12),
 
-          // =================================================================
-          // 2. 新手與跨平台必看：使用說明與教學頁面入口
-          // =================================================================
-          _buildUserGuideBanner(context, colorScheme),
-          const Divider(height: 28),
+              // =================================================================
+              // 2. 新手與跨平台必看：使用說明與教學頁面入口 ＋ 網頁版 QR Code 分享
+              // =================================================================
+              _buildUserGuideBanner(context, colorScheme),
+              const SizedBox(height: 10),
+              const WebShareQrCard(),
+              const Divider(height: 28),
 
           // =================================================================
           // 3. 日常常用功能：閱讀器體驗與顯示設定
@@ -272,9 +279,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _buildBackupExpansion(context, settings, colorScheme),
           const SizedBox(height: 8),
           _buildGitHubAdvancedExpansion(settings, colorScheme),
-          const SizedBox(height: 8),
-          _buildSourcesExpansion(settingsProvider, settings, colorScheme),
-        ],
+              const SizedBox(height: 8),
+              _buildSourcesExpansion(settingsProvider, settings, colorScheme),
+            ],
+          ),
+        ),
       ),
     );
   }

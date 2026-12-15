@@ -696,6 +696,101 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final settings = context.read<SettingsProvider>().settings;
+
+    if (key == LogicalKeyboardKey.escape) {
+      if (_showOverlay) {
+        _toggleOverlay();
+      } else {
+        Navigator.of(context).maybePop();
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (settings.readingMode == ReadingMode.webtoon) {
+      if (key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.keyS ||
+          key == LogicalKeyboardKey.space ||
+          key == LogicalKeyboardKey.pageDown) {
+        _scrollWebtoonBy(key == LogicalKeyboardKey.pageDown ? 640 : 320);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.keyW ||
+          key == LogicalKeyboardKey.pageUp) {
+        _scrollWebtoonBy(key == LogicalKeyboardKey.pageUp ? -640 : -320);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.add ||
+          key == LogicalKeyboardKey.numpadAdd) {
+        final next = (_webtoonScale + 0.25).clamp(1.0, 4.0);
+        _webtoonTransformController.value = Matrix4.identity()..scale(next);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.numpadSubtract) {
+        final next = (_webtoonScale - 0.25).clamp(1.0, 4.0);
+        _webtoonTransformController.value =
+            next <= 1.02 ? Matrix4.identity() : (Matrix4.identity()..scale(next));
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.digit0 ||
+          key == LogicalKeyboardKey.numpad0) {
+        _resetWebtoonZoom();
+        return KeyEventResult.handled;
+      }
+    } else {
+      final rtl = settings.rightToLeft;
+      if (key == LogicalKeyboardKey.arrowRight ||
+          key == LogicalKeyboardKey.keyD) {
+        _stepMangaSlot(rtl ? -1 : 1, settings.doublePageSpread);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.keyA ||
+          key == LogicalKeyboardKey.space) {
+        _stepMangaSlot(
+          key == LogicalKeyboardKey.space ? 1 : (rtl ? 1 : -1),
+          settings.doublePageSpread,
+        );
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _scrollWebtoonBy(double delta) {
+    if (!_webtoonScrollController.hasClients) return;
+    final pos = _webtoonScrollController.position;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    _webtoonScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _stepMangaSlot(int delta, bool doublePage) {
+    final controller = _pageController;
+    if (controller == null || !controller.hasClients) return;
+    final current = controller.page?.round() ?? 0;
+    final maxSlot = _spreadCount(doublePage) - 1;
+    final next = (current + delta).clamp(0, maxSlot < 0 ? 0 : maxSlot);
+    if (next != current) {
+      controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsProvider = context.watch<SettingsProvider>();
@@ -703,7 +798,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final dimmerAlpha =
         ((1.0 - settings.brightness) * 200).round().clamp(0, 180);
 
-    return Scaffold(
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
@@ -798,6 +896,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 

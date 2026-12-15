@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/constants/app_constants.dart';
+import '../widgets/web_share_qr_card.dart';
+
 class UserGuideScreen extends StatelessWidget {
   const UserGuideScreen({super.key});
 
-  static const String webAppUrl = 'https://minimalmangareader.vercel.app';
+  static const String webAppUrl = AppConstants.webAppUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -14,9 +17,15 @@ class UserGuideScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('使用說明與教學'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
-        children: [
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
+            children: [
+              const WebShareQrCard(compact: true),
+              const SizedBox(height: 14),
           _GuideCard(
             icon: Icons.phone_iphone_rounded,
             title: 'iPhone / iPad 如何把網頁版當成 App 使用（PWA）',
@@ -161,11 +170,16 @@ class UserGuideScreen extends StatelessWidget {
                 text: '電腦版快速切換靠後來源：點擊來源列左右兩側的「<」「>」箭頭按鈕，或直接按住滑鼠拖曳即可快速滑動。',
               ),
               _BulletItem(
+                text: '電腦版鍵盤快捷鍵：閱讀時可用方向鍵（←／→／↑／↓）、WASD 或空白鍵翻頁／捲動，按 +／-／0 縮放與還原，按 Esc 顯示或退出工具列。',
+              ),
+              _BulletItem(
                 text: '分類自動收合：在搜尋頁往下滑動瀏覽漫畫時，分類列會自動向上收起來騰出畫面空間；往上滑或點收合列即可重新展開。',
               ),
             ],
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

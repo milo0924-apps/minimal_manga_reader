@@ -944,8 +944,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
                   sliver: SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount:
-                          MediaQuery.of(context).size.width >= 600 ? 5 : 3,
+                      crossAxisCount: MediaQuery.of(context).size.width >= 1000
+                          ? 6
+                          : (MediaQuery.of(context).size.width >= 600 ? 5 : 3),
                       mainAxisSpacing: 8,
                       crossAxisSpacing: 8,
                       childAspectRatio: 0.70,
