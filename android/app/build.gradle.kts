@@ -13,14 +13,14 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
-val releaseStoreFilePath = System.getenv("ANDROID_KEYSTORE_PATH")
-    ?: keystoreProperties.getProperty("storeFile")
-val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-    ?: keystoreProperties.getProperty("storePassword")
-val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
-    ?: keystoreProperties.getProperty("keyAlias")
-val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-    ?: keystoreProperties.getProperty("keyPassword")
+val releaseStoreFilePath = (System.getenv("ANDROID_KEYSTORE_PATH")
+    ?: keystoreProperties.getProperty("storeFile"))?.trim()
+val releaseStorePassword = (System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    ?: keystoreProperties.getProperty("storePassword"))?.trim()
+val releaseKeyAlias = (System.getenv("ANDROID_KEY_ALIAS")
+    ?: keystoreProperties.getProperty("keyAlias"))?.trim()
+val releaseKeyPassword = (System.getenv("ANDROID_KEY_PASSWORD")
+    ?: keystoreProperties.getProperty("keyPassword"))?.trim()
 val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
