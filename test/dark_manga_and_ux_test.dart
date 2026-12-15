@@ -3,15 +3,113 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:minimal_manga_reader/app.dart';
 import 'package:minimal_manga_reader/models/chapter.dart';
 import 'package:minimal_manga_reader/models/manga.dart';
+import 'package:minimal_manga_reader/models/manga_page.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
 import 'package:minimal_manga_reader/models/source_browse.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
+import 'package:minimal_manga_reader/providers/download_provider.dart';
+import 'package:minimal_manga_reader/providers/search_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
+import 'package:minimal_manga_reader/services/download_service.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
+import 'package:minimal_manga_reader/sources/manga_source.dart';
 import 'package:minimal_manga_reader/sources/nhentai_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/sources/wnacg_source.dart';
+import 'package:minimal_manga_reader/ui/screens/manga_detail_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/settings_screen.dart';
+import 'package:provider/provider.dart';
+
+class _FakeDarkMangaSource extends MangaSource {
+  String? lastSearchedKeyword;
+  String? lastSearchedGenre;
+
+  @override
+  String get id => 'nhentai';
+
+  @override
+  String get name => 'nhentai';
+
+  @override
+  AppContentMode get contentMode => AppContentMode.darkManga;
+
+  @override
+  String baseUrl = 'https://nhentai.net';
+
+  @override
+  Map<String, String> get imageHeaders => const {};
+
+  @override
+  SourceBrowseOptions get browseOptions => const SourceBrowseOptions(
+        genreOptions: [
+          SourceFilterOption(key: 'artist', label: '畫師'),
+          SourceFilterOption(key: 'group', label: '社團'),
+          SourceFilterOption(key: 'uncensored', label: '無修正'),
+        ],
+        showFiltersDuringSearch: true,
+      );
+
+  static const Manga sampleWork = Manga(
+    id: '999001',
+    sourceId: 'nhentai',
+    title: '[Dagashiya (Misa Wasabi)] 測試作品',
+    url: 'https://nhentai.net/g/999001/',
+    coverUrl: '',
+    author: '社團：Dagashiya · 畫師：Misa Wasabi',
+    tags: ['畫師:Misa Wasabi', '社團:Dagashiya', '中文'],
+    contentMode: AppContentMode.darkManga,
+  );
+
+  @override
+  Future<List<Manga>> browseManga({
+    SourceBrowseFilter filter = const SourceBrowseFilter(),
+    int page = 1,
+  }) async =>
+      page == 1 ? [sampleWork] : const [];
+
+  @override
+  Future<List<Manga>> searchManga(String keyword, {int page = 1}) async =>
+      page == 1 ? [sampleWork] : const [];
+
+  @override
+  Future<List<Manga>> searchMangaWithFilter(
+    String keyword, {
+    SourceBrowseFilter filter = const SourceBrowseFilter(),
+    int page = 1,
+  }) async {
+    lastSearchedKeyword = keyword;
+    lastSearchedGenre = filter.genreKey;
+    return page == 1
+        ? [
+            Manga(
+              id: '999002',
+              sourceId: 'nhentai',
+              title: '[$keyword] 相關作品結果',
+              url: 'https://nhentai.net/g/999002/',
+              coverUrl: '',
+              author: '畫師：$keyword',
+              contentMode: AppContentMode.darkManga,
+            ),
+          ]
+        : const [];
+  }
+
+  @override
+  Future<Manga> getMangaDetail(String url) async => sampleWork;
+
+  @override
+  Future<List<Chapter>> getChapterList(String url) async => const [
+        Chapter(
+          id: 'nh_999001',
+          title: '全一冊（24 頁）',
+          url: 'https://nhentai.net/g/999001/',
+          index: 0,
+        ),
+      ];
+
+  @override
+  Future<List<MangaPage>> getPageImages(String chapterUrl) async => const [];
+}
 
 void main() {
   group('NhentaiSource offline parsing & top-pinned Artist/Group categories', () {
@@ -296,6 +394,54 @@ void main() {
         'https://img5.qy0.ru/data/4136/47/0000.jpg?verify=xyz',
       );
     });
+
+    test('parses wnacg multi-chapter series (#dv-ch-list + pagination JSON)', () {
+      const seriesHtml = '''
+      <div class="dv-section dv-ch">
+        <span class="dv-ch-cnt">共 15 話</span>
+        <ul class="Drama autoHeight" id="dv-ch-list" data-aid="413505">
+          <li data-chid="409351"><a href="/photos-slide-aid-409351-sid-413505.html" title="第1話《[社團A (畫師B)] 第一篇故事 [中國翻譯]》"><span>第 1 話</span></a></li>
+          <li data-chid="411801"><a href="/photos-slide-aid-411801-sid-413505.html" title="第2話《[畫師B] 第二篇故事 [漢化]》"><span>第 2 話</span></a></li>
+        </ul>
+        <div class="dv-ch-more" id="dv-ch-more" data-sid="413505" data-order="asc" data-total="15" data-limit="12" data-page="1"></div>
+      </div>
+      ''';
+
+      final chs = WnacgSource.parseSeriesChaptersHtml(
+        seriesHtml,
+        baseUrl: 'https://www.wnacg.com',
+      );
+      expect(chs.length, 2);
+      expect(chs[0].id, 'wnacg_ch_409351');
+      expect(chs[0].title, '第 1 話 第一篇故事');
+      expect(chs[0].url, 'https://www.wnacg.com/photos-gallery-aid-409351.html');
+      expect(chs[1].id, 'wnacg_ch_411801');
+
+      final meta = WnacgSource.parseSeriesPaginationMeta(seriesHtml);
+      expect(meta, isNotNull);
+      expect(meta!.sid, '413505');
+      expect(meta.total, 15);
+      expect(meta.limit, 12);
+
+      final page2 = WnacgSource.parseSeriesChaptersJson(
+        {
+          'code': 0,
+          'total': 15,
+          'list': [
+            {'id': 409349, 'idx': 13, 'name': '[畫師B] 第十三篇 [漢化]'},
+          ],
+        },
+        baseUrl: 'https://www.wnacg.com',
+        startIndex: 12,
+      );
+      expect(page2.length, 1);
+      expect(page2.first.id, 'wnacg_ch_409349');
+      expect(page2.first.title, '第 13 話 第十三篇');
+      expect(
+        page2.first.url,
+        'https://www.wnacg.com/photos-gallery-aid-409349.html',
+      );
+    });
   });
 
   group('3-mode isolation, hidden mock sources & drag-reorder persistence', () {
@@ -469,6 +615,72 @@ void main() {
         scrollable: settingsScrollable,
       );
       expect(find.text('顯示測試資料來源（Mock）'), findsOneWidget);
+    });
+
+    testWidgets('Dark manga detail screen turns Artist and Group into 1-tap search buttons',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry(initialContentMode: AppContentMode.darkManga);
+      final fakeDark = _FakeDarkMangaSource();
+      registry.register(fakeDark);
+      registry.setContentMode(AppContentMode.darkManga);
+      registry.setActiveSource('nhentai');
+
+      final settingsProvider = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      await settingsProvider.setContentMode(AppContentMode.darkManga);
+      final bookshelfProvider = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final searchProvider = SearchProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final downloadProvider = DownloadProvider(
+        downloadService: MemoryDownloadService(),
+        sourceRegistry: registry,
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: settingsProvider),
+            ChangeNotifierProvider.value(value: bookshelfProvider),
+            ChangeNotifierProvider.value(value: searchProvider),
+            ChangeNotifierProvider.value(value: downloadProvider),
+          ],
+          child: const MaterialApp(
+            home: MangaDetailScreen(manga: _FakeDarkMangaSource.sampleWork),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final artistBtn = find.byKey(const ValueKey('credit_artist_Misa Wasabi'));
+      final groupBtn = find.byKey(const ValueKey('credit_group_Dagashiya'));
+      expect(artistBtn, findsOneWidget);
+      expect(groupBtn, findsOneWidget);
+
+      // Tap Artist button -> pushes scoped SearchScreen and searches artist immediately
+      await tester.tap(artistBtn);
+      await tester.pumpAndSettle();
+
+      expect(fakeDark.lastSearchedKeyword, 'Misa Wasabi');
+      expect(fakeDark.lastSearchedGenre, 'artist');
+      expect(find.text('[Misa Wasabi] 相關作品結果'), findsOneWidget);
+
+      // Pop back to detail and tap Group button
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(groupBtn);
+      await tester.pumpAndSettle();
+
+      expect(fakeDark.lastSearchedKeyword, 'Dagashiya');
+      expect(fakeDark.lastSearchedGenre, 'group');
+      expect(find.text('[Dagashiya] 相關作品結果'), findsOneWidget);
     });
   });
 }

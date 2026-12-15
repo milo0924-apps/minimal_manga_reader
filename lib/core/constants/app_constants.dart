@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.2.0';
-  static const int appBuildNumber = 4;
+  static const String appVersion = '1.2.1';
+  static const int appBuildNumber = 5;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.

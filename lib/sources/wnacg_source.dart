@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../core/chapters/chapter_classifier.dart';
@@ -301,6 +303,46 @@ class WnacgSource extends MangaSource {
     final aid = extractAlbumId(url);
     final detailUrl = '$_baseUrl/photos-index-aid-$aid.html';
     final html = await _getHtml(detailUrl);
+
+    // 1. Check if this work is a multi-chapter series / collection (`合集`, #dv-ch-list).
+    final initialChapters = parseSeriesChaptersHtml(html, baseUrl: _baseUrl);
+    if (initialChapters.isNotEmpty) {
+      final chapters = List<Chapter>.from(initialChapters);
+      final seenIds = chapters.map((c) => c.id).toSet();
+
+      final moreMeta = parseSeriesPaginationMeta(html);
+      if (moreMeta != null && moreMeta.total > chapters.length) {
+        final sid = moreMeta.sid.isNotEmpty ? moreMeta.sid : aid;
+        final totalPages =
+            ((moreMeta.total + moreMeta.limit - 1) ~/ moreMeta.limit).clamp(1, 30);
+        for (var p = 2; p <= totalPages; p++) {
+          try {
+            final apiUrl =
+                '$_baseUrl/?ctl=photos&act=chapters&sid=$sid&page=$p&order=asc';
+            final raw = await _getHtml(apiUrl);
+            final decoded = jsonDecode(raw);
+            if (decoded is Map) {
+              final nextBatch = parseSeriesChaptersJson(
+                Map<String, dynamic>.from(decoded),
+                baseUrl: _baseUrl,
+                startIndex: chapters.length,
+              );
+              if (nextBatch.isEmpty) break;
+              for (final ch in nextBatch) {
+                if (seenIds.add(ch.id)) {
+                  chapters.add(ch);
+                }
+              }
+            }
+          } catch (_) {
+            break;
+          }
+        }
+      }
+      return chapters;
+    }
+
+    // 2. Standard single-volume gallery.
     final detail = parseAlbumDetailHtml(html, url: detailUrl, baseUrl: _baseUrl);
     return [
       Chapter(
@@ -313,6 +355,136 @@ class WnacgSource extends MangaSource {
         publishedAt: detail.lastUpdatedAt,
       ),
     ];
+  }
+
+  /// Parses multi-chapter series `<ul id="dv-ch-list">` items rendered on wnacg
+  /// collection/series detail pages (e.g. `合集` with 15+ episodes).
+  static List<Chapter> parseSeriesChaptersHtml(
+    String html, {
+    required String baseUrl,
+  }) {
+    final listMatch = RegExp(
+      r'<ul[^>]*id="dv-ch-list"[^>]*>([\s\S]*?)</ul>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (listMatch == null) return const [];
+
+    final ulBody = listMatch.group(1) ?? '';
+    final liRegex = RegExp(
+      r'<li[^>]*data-chid="(\d+)"[^>]*>([\s\S]*?)</li>',
+      caseSensitive: false,
+    );
+
+    final chapters = <Chapter>[];
+    final seen = <String>{};
+    var idx = 0;
+
+    for (final m in liRegex.allMatches(ulBody)) {
+      final chid = m.group(1)!;
+      if (!seen.add(chid)) continue;
+      final inner = m.group(2) ?? '';
+
+      final spanMatch = RegExp(r'<span[^>]*>([\s\S]*?)</span>', caseSensitive: false)
+          .firstMatch(inner);
+      final shortLabel = spanMatch != null ? _stripHtml(spanMatch.group(1)!) : '';
+
+      final titleAttr = RegExp(r'title="([^"]+)"', caseSensitive: false)
+          .firstMatch(inner);
+      final fullAttr = titleAttr != null ? _decodeHtmlEntities(titleAttr.group(1)!) : '';
+
+      final label = _formatSeriesChapterTitle(
+        shortLabel: shortLabel,
+        fullTitle: fullAttr,
+        fallbackIndex: idx + 1,
+      );
+
+      chapters.add(
+        Chapter(
+          id: 'wnacg_ch_$chid',
+          title: label,
+          url: '$baseUrl/photos-gallery-aid-$chid.html',
+          index: idx++,
+        ),
+      );
+    }
+    return chapters;
+  }
+
+  /// Parses pagination metadata from `<div id="dv-ch-more" data-sid="..." data-total="..." data-limit="...">`.
+  static ({String sid, int total, int limit})? parseSeriesPaginationMeta(
+    String html,
+  ) {
+    final divMatch = RegExp(
+      r'<div[^>]*id="dv-ch-more"[^>]*>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (divMatch == null) return null;
+    final tag = divMatch.group(0)!;
+    final sid = RegExp(r'data-sid="(\d+)"').firstMatch(tag)?.group(1) ?? '';
+    final total =
+        int.tryParse(RegExp(r'data-total="(\d+)"').firstMatch(tag)?.group(1) ?? '') ??
+            0;
+    final limit =
+        int.tryParse(RegExp(r'data-limit="(\d+)"').firstMatch(tag)?.group(1) ?? '') ??
+            12;
+    if (total <= 0) return null;
+    return (sid: sid, total: total, limit: limit > 0 ? limit : 12);
+  }
+
+  /// Parses JSON returned by `/?ctl=photos&act=chapters&sid={sid}&page={p}&order=asc`.
+  static List<Chapter> parseSeriesChaptersJson(
+    Map<String, dynamic> json, {
+    required String baseUrl,
+    int startIndex = 0,
+  }) {
+    if (json['code'] != 0) return const [];
+    final rawList = json['list'] as List<dynamic>? ?? const [];
+    final chapters = <Chapter>[];
+    for (var i = 0; i < rawList.length; i++) {
+      final entry = rawList[i];
+      if (entry is! Map) continue;
+      final chid = '${entry['id'] ?? ''}'.trim();
+      if (chid.isEmpty) continue;
+      final epNum = entry['idx'] ?? (startIndex + i + 1);
+      final rawName = (entry['name'] ?? '').toString().trim();
+      final label = _formatSeriesChapterTitle(
+        shortLabel: '第 $epNum 話',
+        fullTitle: rawName,
+        fallbackIndex: startIndex + i + 1,
+      );
+      chapters.add(
+        Chapter(
+          id: 'wnacg_ch_$chid',
+          title: label,
+          url: '$baseUrl/photos-gallery-aid-$chid.html',
+          index: startIndex + i,
+        ),
+      );
+    }
+    return chapters;
+  }
+
+  static String _formatSeriesChapterTitle({
+    required String shortLabel,
+    required String fullTitle,
+    required int fallbackIndex,
+  }) {
+    final prefix = shortLabel.isNotEmpty ? shortLabel : '第 $fallbackIndex 話';
+    if (fullTitle.isEmpty) return prefix;
+
+    // Extract inner title from `第1話《[社團 (畫師)] 副標題 [翻譯]》` if present.
+    var sub = fullTitle;
+    final bookQuote = RegExp(r'《([\s\S]+?)》').firstMatch(sub);
+    if (bookQuote != null) {
+      sub = bookQuote.group(1)!.trim();
+    }
+    // Strip leading `[社團 (畫師)]` & trailing `[中國翻譯]` tags for cleaner chapter labels.
+    sub = sub
+        .replaceFirst(RegExp(r'^(?:\[[^\]]+\]\s*)+'), '')
+        .replaceAll(RegExp(r'\s*\[[^\]]+\]\s*$'), '')
+        .trim();
+    if (sub.isEmpty) return prefix;
+    return '$prefix $sub';
   }
 
   @override
@@ -533,6 +705,11 @@ class WnacgSource extends MangaSource {
       if (t.isNotEmpty && !tags.contains(t)) tags.add(t);
     }
 
+    final seriesTotalMatch = RegExp(r'共\s*(\d+)\s*話|data-total="(\d+)"')
+        .firstMatch(html);
+    final seriesChapterCount =
+        seriesTotalMatch?.group(1) ?? seriesTotalMatch?.group(2);
+
     final pageMatch = RegExp(
       r'(?:頁數|页数)[：:]\s*(\d+)\s*P?|(\d+)\s*(?:張圖片|张图片|P\b)',
       caseSensitive: false,
@@ -571,9 +748,13 @@ class WnacgSource extends MangaSource {
       coverUrl: coverUrl,
       author: authorParts.isNotEmpty ? authorParts.join(' · ') : '紳士漫畫',
       description: descParts.join('\n'),
-      status: pageCount != null ? '$pageCount 頁' : '單本',
+      status: seriesChapterCount != null
+          ? '共 $seriesChapterCount 話'
+          : (pageCount != null ? '$pageCount 頁' : '單本'),
       tags: tags,
-      latestChapterTitle: pageCount != null ? '全一冊（$pageCount 頁）' : '全一冊',
+      latestChapterTitle: seriesChapterCount != null
+          ? '第 $seriesChapterCount 話'
+          : (pageCount != null ? '全一冊（$pageCount 頁）' : '全一冊'),
       lastUpdatedAt: updatedDate,
       contentMode: AppContentMode.darkManga,
     );

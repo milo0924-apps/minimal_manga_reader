@@ -60,6 +60,14 @@ class SearchProvider extends ChangeNotifier {
         );
   }
 
+  /// Creates an independent [SearchProvider] sharing storage & registry for
+  /// pushed drill-down search routes (e.g. tapping an Artist/Group button on Detail)
+  /// without clobbering the main Search tab's results or scroll state.
+  SearchProvider createScopedCopy() => SearchProvider(
+        storage: _storage,
+        sourceRegistry: _sourceRegistry,
+      );
+
   static String _itemKey(Manga m) => '${m.sourceId}::${m.id}';
 
   Future<void> setSortKey(String sortKey) async {
@@ -74,6 +82,16 @@ class SearchProvider extends ChangeNotifier {
     _filtersBySource[id] = activeFilter.copyWith(genreKey: genreKey);
     notifyListeners();
     await search(_lastQuery);
+  }
+
+  /// Sets [genreKey] for the active source and executes [search] in one request.
+  Future<void> searchWithGenre({
+    required String keyword,
+    required String genreKey,
+  }) async {
+    final id = _sourceRegistry.activeSource.id;
+    _filtersBySource[id] = activeFilter.copyWith(genreKey: genreKey);
+    await search(keyword);
   }
 
   Future<void> search(String keyword) async {

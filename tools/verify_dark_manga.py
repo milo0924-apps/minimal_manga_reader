@@ -116,8 +116,10 @@ def verify_wnacg() -> bool:
     print(f"  Detail aid={aid} cover ({cover_url}) -> HTTP {cst}, {ctype}, {len(cbytes)} bytes")
     assert cst == 200 and len(cbytes) > 500, "wnacg cover failed"
 
-    # 4. Gallery JS image extraction + HTTP 200 check (handles mobile document.writeln escaped quotes)
-    gst, _, graw = fetch(f"{base}/photos-gallery-aid-{aid}.html", referer=f"{base}/")
+    # 4. Gallery JS image extraction + HTTP 200 check (handles both single-volume & multi-chapter series!)
+    ch_match = re.search(r'<li[^>]*data-chid="(\d+)"', dhtml, re.I)
+    gallery_aid = ch_match.group(1) if ch_match else aid
+    gst, _, graw = fetch(f"{base}/photos-gallery-aid-{gallery_aid}.html", referer=f"{base}/")
     gtext = (
         graw.decode("utf-8", errors="replace")
         .replace('\\"', '"')
@@ -126,12 +128,29 @@ def verify_wnacg() -> bool:
     )
     img_urls = re.findall(r'url\s*:\s*(?:fast_img_host\s*\+\s*)?["\']([^"\']+\.(?:jpg|jpeg|png|webp|gif)[^"\']*)["\']', gtext, re.I)
     img_urls = [normalize_wnacg_img(u, base) for u in img_urls if "shoucang" not in u and "loading" not in u]
-    print(f"  Gallery aid={aid} -> HTTP {gst}, extracted pages={len(img_urls)}")
+    print(f"  Gallery aid={gallery_aid} (from {aid}, series={bool(ch_match)}) -> HTTP {gst}, extracted pages={len(img_urls)}")
     assert gst == 200 and len(img_urls) > 0, "wnacg gallery extraction returned 0 pages"
 
     pst, ptype, pbytes = fetch(img_urls[0], referer=f"{base}/")
     print(f"  Page 1 CDN ({img_urls[0]}) -> HTTP {pst}, {ptype}, {len(pbytes)} bytes")
     assert pst == 200 and len(pbytes) > 1000, "wnacg page 1 failed"
+
+    # 5. Multi-chapter series verification (e.g. aid=413505 with 15 episodes)
+    series_aid = "413505"
+    _, _, s1raw = fetch(f"{base}/?ctl=photos&act=chapters&sid={series_aid}&page=1&order=asc", referer=f"{base}/photos-index-aid-{series_aid}.html")
+    s1 = json.loads(s1raw.decode("utf-8"))
+    _, _, s2raw = fetch(f"{base}/?ctl=photos&act=chapters&sid={series_aid}&page=2&order=asc", referer=f"{base}/photos-index-aid-{series_aid}.html")
+    s2 = json.loads(s2raw.decode("utf-8"))
+    all_chs = s1.get("list", []) + s2.get("list", [])
+    print(f"  Multi-chapter series aid={series_aid} -> total={s1.get('total')}, loaded={len(all_chs)}")
+    assert s1.get("code") == 0 and len(all_chs) >= 15, "wnacg multi-chapter load failed"
+
+    ch1_id = all_chs[0]["id"]
+    _, _, cg_raw = fetch(f"{base}/photos-gallery-aid-{ch1_id}.html", referer=f"{base}/")
+    cg_text = cg_raw.decode("utf-8", errors="replace").replace('\\"', '"').replace("\\'", "'").replace("\\/", "/")
+    cg_imgs = [normalize_wnacg_img(u, base) for u in re.findall(r'url\s*:\s*(?:fast_img_host\s*\+\s*)?["\']([^"\']+\.(?:jpg|jpeg|png|webp|gif)[^"\']*)["\']', cg_text, re.I) if "shoucang" not in u and "loading" not in u]
+    print(f"  Series Ch.1 (chid={ch1_id}) -> extracted pages={len(cg_imgs)}")
+    assert len(cg_imgs) > 10, "wnacg series chapter 1 missing images"
     return True
 
 

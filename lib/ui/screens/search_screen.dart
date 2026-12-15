@@ -14,9 +14,48 @@ class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
     this.isActive = true,
+    this.initialQuery,
+    this.initialGenreKey,
   });
 
   final bool isActive;
+  final String? initialQuery;
+  final String? initialGenreKey;
+
+  /// Pushes a standalone Search route pre-populated with [query] and optional
+  /// [genreKey] (e.g. `'artist'` / `'group'`), using a scoped [SearchProvider]
+  /// so the main Search tab remains untouched on Back navigation.
+  static Future<void> openScopedSearch(
+    BuildContext context, {
+    required String query,
+    String? genreKey,
+    String? sourceId,
+    AppContentMode? contentMode,
+  }) async {
+    final settings = context.read<SettingsProvider>();
+    if (contentMode != null && settings.contentMode != contentMode) {
+      await settings.setContentMode(contentMode);
+    }
+    if (sourceId != null && settings.activeSource.id != sourceId) {
+      await settings.setActiveSource(sourceId);
+    }
+    if (!context.mounted) return;
+
+    final scopedProvider = context.read<SearchProvider>().createScopedCopy();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider<SearchProvider>.value(
+          value: scopedProvider,
+          child: SearchScreen(
+            isActive: true,
+            initialQuery: query,
+            initialGenreKey: genreKey,
+          ),
+        ),
+      ),
+    );
+    scopedProvider.dispose();
+  }
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -33,6 +72,9 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
+      _controller.text = widget.initialQuery!.trim();
+    }
   }
 
   @override
@@ -83,6 +125,21 @@ class _SearchScreenState extends State<SearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final search = context.read<SearchProvider>();
+      final initialQ = widget.initialQuery?.trim();
+      final initialGenre = widget.initialGenreKey;
+      if ((initialQ != null && initialQ.isNotEmpty) ||
+          (initialGenre != null && initialGenre.isNotEmpty)) {
+        if (initialGenre != null && initialGenre.isNotEmpty) {
+          search.searchWithGenre(
+            keyword: initialQ ?? '',
+            genreKey: initialGenre,
+          );
+        } else {
+          search.search(initialQ ?? '');
+        }
+        return;
+      }
+
       final activeId = context.read<SettingsProvider>().activeSource.id;
       final needsReload = search.results.isEmpty ||
           search.results.first.sourceId != activeId;
@@ -121,9 +178,19 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _switchSource(String sourceId) async {
     final settings = context.read<SettingsProvider>();
     if (settings.activeSource.id == sourceId) return;
+    final search = context.read<SearchProvider>();
+    final prevGenre = search.activeFilter.genreKey;
     await settings.setActiveSource(sourceId);
     if (!mounted) return;
-    await context.read<SearchProvider>().search(_controller.text);
+    final newOptions = settings.activeSource.browseOptions.genreOptions;
+    if (prevGenre.isNotEmpty && newOptions.any((g) => g.key == prevGenre)) {
+      await search.searchWithGenre(
+        keyword: _controller.text,
+        genreKey: prevGenre,
+      );
+    } else {
+      await search.search(_controller.text);
+    }
   }
 
   Future<void> _reorderSources(int oldIndex, int newIndex) async {

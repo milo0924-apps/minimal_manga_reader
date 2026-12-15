@@ -4,12 +4,15 @@ import 'package:provider/provider.dart';
 import '../../core/chapters/chapter_classifier.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
+import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../sources/nhentai_source.dart';
 import '../widgets/manga_cover_image.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
+import 'search_screen.dart';
 
 class MangaDetailScreen extends StatefulWidget {
   const MangaDetailScreen({
@@ -18,6 +21,57 @@ class MangaDetailScreen extends StatefulWidget {
   });
 
   final Manga manga;
+
+  /// Extracts unique artist (`畫師`) and group/circle (`社團`) names from a dark
+  /// manga's tags, author string, or `[社團 (畫師)]` title header so each can be
+  /// rendered as a direct one-tap search button.
+  static ({List<String> artists, List<String> groups}) extractDarkMangaCredits(
+    Manga manga,
+  ) {
+    final artists = <String>[];
+    final groups = <String>[];
+
+    void addUnique(List<String> target, String raw) {
+      final cleaned = raw.trim();
+      if (cleaned.isEmpty || cleaned == '未知畫師' || cleaned == '紳士漫畫') return;
+      final lower = cleaned.toLowerCase();
+      if (!target.any((e) => e.toLowerCase() == lower)) {
+        target.add(cleaned);
+      }
+    }
+
+    // 1. Prefer structured tags (`畫師:xxx`, `社團:yyy`) from detail metadata.
+    for (final tag in manga.tags) {
+      if (tag.startsWith('畫師:') || tag.startsWith('畫師：')) {
+        addUnique(artists, tag.substring(3));
+      } else if (tag.startsWith('社團:') || tag.startsWith('社團：')) {
+        addUnique(groups, tag.substring(3));
+      }
+    }
+
+    // 2. Parse formatted author string (`社團：A, B · 畫師：C, D`).
+    for (final segment in manga.author.split(RegExp(r'\s*[·•|]\s*'))) {
+      final trimmed = segment.trim();
+      if (trimmed.startsWith('畫師:') || trimmed.startsWith('畫師：')) {
+        for (final name in trimmed.substring(3).split(RegExp(r'[,、]'))) {
+          addUnique(artists, name);
+        }
+      } else if (trimmed.startsWith('社團:') || trimmed.startsWith('社團：')) {
+        for (final name in trimmed.substring(3).split(RegExp(r'[,、]'))) {
+          addUnique(groups, name);
+        }
+      }
+    }
+
+    // 3. Fallback to `[社團 (畫師)]` title bracket header.
+    if (artists.isEmpty && groups.isEmpty) {
+      final parsed = NhentaiSource.parseTitleCredits(manga.title);
+      if (parsed.group != null) addUnique(groups, parsed.group!);
+      if (parsed.artist != null) addUnique(artists, parsed.artist!);
+    }
+
+    return (artists: artists, groups: groups);
+  }
 
   @override
   State<MangaDetailScreen> createState() => _MangaDetailScreenState();
@@ -136,6 +190,19 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     );
   }
 
+  Future<void> _searchByCredit({
+    required String keyword,
+    required String genreKey,
+  }) async {
+    await SearchScreen.openScopedSearch(
+      context,
+      query: keyword,
+      genreKey: genreKey,
+      sourceId: _manga.sourceId,
+      contentMode: _manga.contentMode,
+    );
+  }
+
   void _toggleSelectionMode() {
     setState(() {
       _selectionMode = !_selectionMode;
@@ -245,6 +312,13 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       if (idx != -1) resumeChapterIndex = idx;
     }
 
+    final darkCredits = _manga.isDarkManga
+        ? MangaDetailScreen.extractDarkMangaCredits(_manga)
+        : (artists: const <String>[], groups: const <String>[]);
+    final hasDarkCreditButtons =
+        _manga.isDarkManga &&
+        (darkCredits.artists.isNotEmpty || darkCredits.groups.isNotEmpty);
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -348,12 +422,42 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Text(
-                                '作者：${_manga.author}',
-                                style: TextStyle(
-                                  color: colorScheme.onSurfaceVariant,
+                              if (hasDarkCreditButtons)
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final artist in darkCredits.artists)
+                                      _CreditSearchButton(
+                                        key: ValueKey('credit_artist_$artist'),
+                                        icon: Icons.brush_rounded,
+                                        prefix: '畫師',
+                                        name: artist,
+                                        onTap: () => _searchByCredit(
+                                          keyword: artist,
+                                          genreKey: 'artist',
+                                        ),
+                                      ),
+                                    for (final group in darkCredits.groups)
+                                      _CreditSearchButton(
+                                        key: ValueKey('credit_group_$group'),
+                                        icon: Icons.groups_rounded,
+                                        prefix: '社團',
+                                        name: group,
+                                        onTap: () => _searchByCredit(
+                                          keyword: group,
+                                          genreKey: 'group',
+                                        ),
+                                      ),
+                                  ],
+                                )
+                              else
+                                Text(
+                                  '作者：${_manga.author}',
+                                  style: TextStyle(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
                               const SizedBox(height: 4),
                               Text(
                                 '狀態：${_manga.status}',
@@ -453,16 +557,49 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
-                        children: _manga.tags
-                            .map(
-                              (tag) => Chip(
-                                label: Text(tag, style: const TextStyle(fontSize: 12)),
-                                visualDensity: VisualDensity.compact,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                        children: _manga.tags.map((tag) {
+                          if (_manga.isDarkManga) {
+                            final isArtistTag =
+                                tag.startsWith('畫師:') || tag.startsWith('畫師：');
+                            final isGroupTag =
+                                tag.startsWith('社團:') || tag.startsWith('社團：');
+                            final query = (isArtistTag || isGroupTag)
+                                ? tag.substring(3).trim()
+                                : tag.trim();
+                            final genreKey = isArtistTag
+                                ? 'artist'
+                                : (isGroupTag ? 'group' : '');
+                            return ActionChip(
+                              avatar: isArtistTag
+                                  ? const Icon(Icons.brush_rounded, size: 14)
+                                  : (isGroupTag
+                                      ? const Icon(Icons.groups_rounded, size: 14)
+                                      : null),
+                              label: Text(
+                                tag,
+                                style: const TextStyle(fontSize: 12),
                               ),
-                            )
-                            .toList(),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onPressed: query.isEmpty
+                                  ? null
+                                  : () => _searchByCredit(
+                                        keyword: query,
+                                        genreKey: genreKey,
+                                      ),
+                            );
+                          }
+                          return Chip(
+                            label: Text(
+                              tag,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          );
+                        }).toList(),
                       ),
                     ],
                     if (_manga.description.isNotEmpty) ...[
@@ -1090,6 +1227,66 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           SnackBar(content: Text('已加入下載佇列：${chapter.title}')),
         );
       },
+    );
+  }
+}
+
+class _CreditSearchButton extends StatelessWidget {
+  const _CreditSearchButton({
+    super.key,
+    required this.icon,
+    required this.prefix,
+    required this.name,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String prefix;
+  final String name;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.secondaryContainer,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 13,
+                color: colorScheme.onSecondaryContainer,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  '$prefix：$name',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.search_rounded,
+                size: 13,
+                color: colorScheme.primary,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

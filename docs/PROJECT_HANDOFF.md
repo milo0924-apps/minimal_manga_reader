@@ -48,9 +48,9 @@
   9. **測試輕小說（`mock_novel`）** — [mock_novel_source.dart](../lib/sources/mock_novel_source.dart)，預設隱藏，供輕小說模式離線驗證與單元測試使用。
   10. **nhentai（`nhentai`，暗黑漫預設來源）** — [nhentai_source.dart](../lib/sources/nhentai_source.dart)
       - 透過公開 JSON API v2（`/api/v2/galleries`、`/api/v2/search`、`/api/v2/galleries/{id}`）運作（注意舊版 `/api/galleries/*` 會回傳 403，必須使用 `/api/v2/`），封面圖床 `https://t3.nhentai.net/`、內頁原圖 `https://i3.nhentai.net/`。
-      - 分類列將**「畫師（`artist`）」、「社團（`group`）」與「無修正（`uncensored`）」置頂**（索引 0～2），搜尋時自動轉換為 `artist:`／`group:`／`tag:uncensored`（輸入中文「無修正／无修正」亦自動對應英文 `tag:uncensored`），並支援直接輸入 5～8 位番號查找與 `[社團 (畫師)]` 標題解析。
+      - 分類列將**「畫師（`artist`）」、「社團（`group`）」與「無修正（`uncensored`）」置頂**（索引 0～2），搜尋時自動轉換為 `artist:`／`group:`／`tag:uncensored`（輸入中文「無修正／无修正」亦自動對應英文 `tag:uncensored`），並支援直接輸入 5～8 位番號查找與 `[社團 (畫師)]` 標題解析；詳情頁（[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart)）的畫師／社團名稱與標籤皆改為一鍵搜尋按鈕，點擊即以獨立搜尋頁直接查找同畫師／同社團作品（返回時保留原搜尋進度）。
   11. **紳士漫畫（`wnacg`，暗黑漫來源）** — [wnacg_source.dart](../lib/sources/wnacg_source.dart)
-      - 預設 `https://www.wnacg.com`，同時相容行動版（`cate-*`、`id="Cover"`、`dv-tag`、`document.writeln` 跳脫引號）與桌面版 HTML 結構，自動正規化 `////t4.qy0.ru/...` 四斜線封面網址與 `\/` 轉義圖片陣列。
+      - 預設 `https://www.wnacg.com`，同時相容行動版（`cate-*`、`id="Cover"`、`dv-tag`、`document.writeln` 跳脫引號）與桌面版 HTML 結構，自動正規化 `////t4.qy0.ru/...` 四斜線封面網址與 `\/` 轉義圖片陣列；並完整支援多話合集系列（解析 `#dv-ch-list` 並自動分頁請求 `/?ctl=photos&act=chapters&sid={sid}&page={p}` 載入全部話次，每話以獨立 `chid` 讀取 `/photos-gallery-aid-{chid}.html` 圖片）。
       - 分類列同樣將**「畫師」、「社團」與「無修正」置頂**；選擇或搜尋「無修正」時會同時平行查詢中文「無修正」與英文 `uncensored` 並交錯去重合併結果，並支援同人誌／單行本／雜誌短篇／CG 畫集／3D／Cosplay 等分類。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
