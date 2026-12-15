@@ -84,6 +84,13 @@ class WebProxy {
     final accept = findHeader('accept');
     if (accept != null && !accept.contains('avif')) params['accept'] = accept;
 
+    // Forward safe source-specific API headers (e.g. MangaCopy `platform`/`version`/`webp`/`region`).
+    const extraForwardKeys = ['platform', 'version', 'webp', 'region', 'source'];
+    for (final key in extraForwardKeys) {
+      final val = findHeader(key);
+      if (val != null) params['h_$key'] = val;
+    }
+
     return Uri(path: proxyEndpoint, queryParameters: params).toString();
   }
 }

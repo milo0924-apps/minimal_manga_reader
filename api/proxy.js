@@ -99,6 +99,12 @@ async function handler(req, res) {
       'application/json, text/html, image/jpeg, image/png, image/webp, image/*, */*;q=0.8';
   }
 
+  // Forward safe source-specific API headers (e.g. MangaCopy platform/version/webp/region).
+  for (const key of ['platform', 'version', 'webp', 'region', 'source']) {
+    const val = pickParam(`h_${key}`);
+    if (val) upstreamHeaders[key] = val;
+  }
+
   const fetchOpts = {
     method: req.method,
     headers: upstreamHeaders,
