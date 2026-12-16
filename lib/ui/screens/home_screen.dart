@@ -9,6 +9,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
+import '../widgets/update_dialog.dart';
 import '../widgets/web_share_qr_card.dart';
 import 'bookshelf_screen.dart';
 import 'history_screen.dart';
@@ -75,91 +76,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _showUpdateDialog(AppUpdateInfo info) async {
-    final colorScheme = Theme.of(context).colorScheme;
-    await showDialog<void>(
+    await showInAppUpdateDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: Icon(
-          Icons.system_update_rounded,
-          color: colorScheme.primary,
-          size: 32,
-        ),
-        title: const Text('發現新版本'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '目前版本：${info.currentVersion}',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Text(
-                    '最新版本：${info.latestVersion}',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                  if (info.publishedDate != null) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      info.publishedDate!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const Divider(height: 20),
-              Text(
-                info.releaseTitle,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                info.releaseNotes,
-                style: const TextStyle(fontSize: 13, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              context
-                  .read<SettingsProvider>()
-                  .setIgnoredUpdateVersion(info.latestVersion);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('略過此版本'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('稍後提醒'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _openDownloadUrl(info.bestDownloadUrl);
-            },
-            icon: const Icon(Icons.download_rounded, size: 18),
-            label: const Text('前往下載'),
-          ),
-        ],
-      ),
+      info: info,
+      onFallbackOpenUrl: _openDownloadUrl,
+      showIgnoreOption: true,
     );
   }
 

@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/platform/apk_installer.dart';
 import '../../core/platform/external_url_launcher.dart';
+import '../widgets/update_dialog.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
@@ -898,7 +900,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: const Text('檢查更新'),
                   ),
-                  if (updateInfo != null)
+                  if (updateInfo != null &&
+                      updateInfo.hasUpdate &&
+                      ApkInstaller.isSupported &&
+                      updateInfo.apkDownloadUrl != null &&
+                      updateInfo.apkDownloadUrl!.isNotEmpty)
+                    FilledButton.tonalIcon(
+                      onPressed: () => showInAppUpdateDialog(
+                        context: context,
+                        info: updateInfo,
+                        onFallbackOpenUrl: _openExternalOrWeb,
+                        showIgnoreOption: false,
+                      ),
+                      icon: const Icon(Icons.system_update_rounded, size: 18),
+                      label: const Text('App 內下載並安裝'),
+                    )
+                  else if (updateInfo != null)
                     OutlinedButton.icon(
                       onPressed: () =>
                           _openExternalOrWeb(updateInfo.bestDownloadUrl),
