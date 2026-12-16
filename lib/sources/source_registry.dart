@@ -1,10 +1,10 @@
 import '../core/constants/app_constants.dart';
 import '../models/reader_settings.dart';
-import 'anigamer_source.dart';
 import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
 import 'dm530_source.dart';
 import 'esjzone_source.dart';
+import 'girigiri_source.dart';
 import 'guazi_source.dart';
 import 'jmcomic_source.dart';
 import 'klz9_source.dart';
@@ -15,7 +15,6 @@ import 'mangacopy_source.dart';
 import 'mangadex_source.dart';
 import 'manhuagui_source.dart';
 import 'manhuaren_source.dart';
-import 'mikan_source.dart';
 import 'mock_manga_source.dart';
 import 'mock_novel_source.dart';
 import 'musehk_source.dart';
@@ -29,9 +28,9 @@ class SourceRegistry {
   SourceRegistry({
     Map<String, String>? initialBaseUrls,
     String? initialBaseUrl,
-    String initialSourceId = 'mangacopy',
+    String initialSourceId = 'manhuaren',
     String initialNovelSourceId = 'bilinovel',
-    String initialAnimeSourceId = 'dm530',
+    String initialAnimeSourceId = 'girigiri',
     String initialDarkMangaSourceId = 'nhentai',
     AppContentMode initialContentMode = AppContentMode.manga,
   }) {
@@ -46,17 +45,17 @@ class SourceRegistry {
     }
 
     _sources = {
+      'manhuaren': ManhuarenSource(
+        baseUrl: mergedUrls['manhuaren'] ?? AppConstants.defaultManhuarenBaseUrl,
+      ),
+      'manhuagui': ManhuaguiSource(
+        baseUrl: mergedUrls['manhuagui'] ?? AppConstants.defaultManhuaguiBaseUrl,
+      ),
       'mangacopy': MangaCopySource(
         baseUrl: mergedUrls['mangacopy'] ?? AppConstants.defaultMangaCopyBaseUrl,
       ),
       'mangadex': MangaDexSource(
         baseUrl: mergedUrls['mangadex'] ?? AppConstants.defaultMangaDexBaseUrl,
-      ),
-      'manhuagui': ManhuaguiSource(
-        baseUrl: mergedUrls['manhuagui'] ?? AppConstants.defaultManhuaguiBaseUrl,
-      ),
-      'manhuaren': ManhuarenSource(
-        baseUrl: mergedUrls['manhuaren'] ?? AppConstants.defaultManhuarenBaseUrl,
       ),
       'linewebtoon': LineWebtoonSource(
         baseUrl: mergedUrls['linewebtoon'] ?? AppConstants.defaultLineWebtoonBaseUrl,
@@ -97,17 +96,14 @@ class SourceRegistry {
       'jmcomic': JmComicSource(
         baseUrl: mergedUrls['jmcomic'] ?? AppConstants.defaultJmComicBaseUrl,
       ),
+      'girigiri': GirigiriSource(
+        baseUrl: mergedUrls['girigiri'] ?? AppConstants.defaultGirigiriBaseUrl,
+      ),
       'dm530': Dm530Source(
         baseUrl: mergedUrls['dm530'] ?? AppConstants.defaultDm530BaseUrl,
       ),
       'musehk': MuseHkSource(
         baseUrl: mergedUrls['musehk'] ?? AppConstants.defaultMuseHkBaseUrl,
-      ),
-      'anigamer': AniGamerSource(
-        baseUrl: mergedUrls['anigamer'] ?? AppConstants.defaultAniGamerBaseUrl,
-      ),
-      'mikan': MikanSource(
-        baseUrl: mergedUrls['mikan'] ?? AppConstants.defaultMikanBaseUrl,
       ),
     };
 
@@ -115,7 +111,7 @@ class SourceRegistry {
     _activeMangaSourceId = _sources.containsKey(initialSourceId) &&
             _sources[initialSourceId]!.contentMode == AppContentMode.manga
         ? initialSourceId
-        : 'mangacopy';
+        : 'manhuaren';
     _activeNovelSourceId = _sources.containsKey(initialNovelSourceId) &&
             _sources[initialNovelSourceId]!.contentMode == AppContentMode.novel
         ? initialNovelSourceId
@@ -123,7 +119,7 @@ class SourceRegistry {
     _activeAnimeSourceId = _sources.containsKey(initialAnimeSourceId) &&
             _sources[initialAnimeSourceId]!.contentMode == AppContentMode.anime
         ? initialAnimeSourceId
-        : 'dm530';
+        : 'girigiri';
     _activeDarkMangaSourceId = _sources.containsKey(initialDarkMangaSourceId) &&
             _sources[initialDarkMangaSourceId]!.contentMode ==
                 AppContentMode.darkManga
@@ -252,14 +248,12 @@ class SourceRegistry {
         return '紳士漫畫';
       case 'jmcomic':
         return '禁漫天堂';
+      case 'girigiri':
+        return 'GiriGiri';
       case 'dm530':
         return '風車動漫';
       case 'musehk':
         return '木棉花HK';
-      case 'anigamer':
-        return '動畫瘋';
-      case 'mikan':
-        return '蜜柑計劃';
       default:
         return _sources[sourceId]?.name ?? sourceId;
     }

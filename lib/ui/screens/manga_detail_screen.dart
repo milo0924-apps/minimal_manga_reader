@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chapters/chapter_classifier.dart';
-import '../../core/platform/external_url_launcher.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
@@ -16,10 +15,10 @@ import '../../sources/nhentai_source.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/manga_page_image.dart';
+import 'anime_player_screen.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 import 'search_screen.dart';
-import 'web_browser_screen.dart';
 
 class MangaDetailScreen extends StatefulWidget {
   const MangaDetailScreen({
@@ -228,30 +227,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     if (targetList.isEmpty) return;
     if (_manga.isAnime) {
       final safeIdx = chapterIndex.clamp(0, targetList.length - 1);
-      final episode = targetList[safeIdx];
-      final latestPrimary = ChapterClassifier.pickLatestPrimaryChapter(_chapters);
-      final isLatest = safeIdx >= targetList.length - 1 ||
-          (latestPrimary != null && latestPrimary.id == episode.id);
-      final bookshelf = context.read<BookshelfProvider>();
-      bookshelf.clearNewBadge(_manga);
-      bookshelf.updateReadingProgress(
-        manga: _manga,
-        chapter: episode,
-        pageIndex: 0,
-        totalPages: 1,
-        totalChapterCount: _chapters.length,
-        latestChapterTitle: _chapters.last.title,
-        isLatestChapter: isLatest,
-      );
-      if (kIsWeb) {
-        ExternalUrlLauncher.openUrl(episode.url);
-        return;
-      }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => WebBrowserScreen(
-            initialUrl: episode.url,
-            isAnimeMode: true,
+          builder: (_) => AnimePlayerScreen(
+            manga: _manga,
+            chapters: targetList,
+            initialChapterIndex: safeIdx,
           ),
         ),
       );

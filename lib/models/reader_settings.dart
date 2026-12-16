@@ -119,9 +119,9 @@ class ReaderSettings {
     this.darkThumbnailSize = DarkThumbnailSize.medium,
     this.webHomeUrls = const {},
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
-    this.activeSourceId = 'mangacopy',
+    this.activeSourceId = 'manhuaren',
     this.activeNovelSourceId = 'bilinovel',
-    this.activeAnimeSourceId = 'dm530',
+    this.activeAnimeSourceId = 'girigiri',
     this.activeDarkMangaSourceId = 'nhentai',
     this.sourceOrderByMode = const {},
     this.showMockSources = false,
@@ -459,11 +459,14 @@ class ReaderSettings {
   }
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
-    final activeId = json['activeSourceId'] as String? ?? 'mangacopy';
+    final activeId = json['activeSourceId'] as String? ?? 'manhuaren';
     final activeNovelId =
         json['activeNovelSourceId'] as String? ?? 'bilinovel';
+    final rawAnimeId = json['activeAnimeSourceId'] as String? ?? 'girigiri';
     final activeAnimeId =
-        json['activeAnimeSourceId'] as String? ?? 'dm530';
+        (rawAnimeId == 'anigamer' || rawAnimeId == 'mikan')
+            ? 'girigiri'
+            : rawAnimeId;
     final activeDarkMangaId =
         json['activeDarkMangaSourceId'] as String? ?? 'nhentai';
 

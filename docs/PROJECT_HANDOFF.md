@@ -18,7 +18,7 @@
 
 ### A. 多來源架構與資料來源（`lib/sources/`）
 - `SourceRegistry`（[source_registry.dart](../lib/sources/source_registry.dart)）同時管理漫畫來源與輕小說來源（透過 `MangaSource.isNovelSource` 與 `AppContentMode` 自動切換），每個來源各自獨立保存 `Base URL` 於 `ReaderSettings.sourceBaseUrls`（切換來源互不覆蓋），書架、詳情、閱讀器與下拉檢查更新皆自動依作品的 `sourceId` 路由：
-  1. **拷貝漫畫（`mangacopy`，預設來源）** — [mangacopy_source.dart](../lib/sources/mangacopy_source.dart)
+  1. **拷貝漫畫（`mangacopy`；漫畫區預設順序為 `漫畫人 → 漫畫櫃 → 拷貝`）** — [mangacopy_source.dart](../lib/sources/mangacopy_source.dart)
      - 網域自動映射：`www.mangacopy.com` → `api.mangacopy.com`（`Referer` 維持 `https://www.mangacopy.com/`）。
      - 雙重提取：H5 REST API（`platform=1`, `version=2026.10.16`，含 `ordered[words[i]] = contents[i]` 頁序還原）＋ 桌面網頁版動態 AES-128-CBC 解密（動態讀取 `ccz`/`cct` 與 `#dnt`，[aes_cbc_helper.dart](../lib/core/crypto/aes_cbc_helper.dart)）。
      - **重要避雷**：切勿使用 `platform=3`，會觸發伺服器 `code: 210` 針對 IP 限制 1 小時；書架批次檢查更新已內建 450ms 間隔節流。
@@ -43,18 +43,23 @@
      - 預設 `https://www.bilinovel.com`（可切換 `https://www.linovelib.com`），支援人氣總榜、月點擊榜、最近更新、最新上架、推薦排行與全站書庫無限捲動分頁；支援分卷目錄（`/novel/{id}/catalog`）、純文字正文＋自動串接章節多分頁（`url_next` `_2.html`...）與卷內插圖。（站方 `/search` 設有圖片驗證碼，依合規原則不繞過，於搜尋時在熱門／最新榜內做本地繁簡比對，並建議關鍵字搜書改用 ESJ Zone 或拷貝輕小說。）
   7. **ESJ Zone（`esjzone`，繁體中文輕小說推薦來源）** — [esjzone_source.dart](../lib/sources/esjzone_source.dart)
      - 預設 `https://www.esjzone.cc`（可切換 `https://www.esjzone.one`），免驗證碼支援熱門點擊／最新更新／最多收藏／日輕翻譯／原創小說瀏覽、10 種繁中標籤分類與關鍵字搜尋（`/tags/{keyword}/{page}.html`），完整解析繁中章節與插圖。
-  8. **拷貝輕小說（`copynovel`）** — [copynovel_source.dart](../lib/sources/copynovel_source.dart)
+  8. **無限輕小說（`8novel`）** — [novel8_source.dart](../lib/sources/novel8_source.dart) 與 **輕小說百科（`lnovel`）** — [lnovel_source.dart](../lib/sources/lnovel_source.dart)（`v1.5.6` 新增繁中輕小說來源）。
+  9. **拷貝輕小說（`copynovel`）** — [copynovel_source.dart](../lib/sources/copynovel_source.dart)
      - 透過公開 H5 REST API（`/api/v3/books`、`/api/v3/search/books`、`/api/v3/book/{pw}`、`/volumes`、`/volume/{id}`）提供輕小說搜尋、分類瀏覽、卷次目錄、UTF-8／GBK 自動解碼正文（使用 `fast_gbk`）與卷內插圖載入。
-  9. **測試輕小說（`mock_novel`）** — [mock_novel_source.dart](../lib/sources/mock_novel_source.dart)，預設隱藏，供輕小說模式離線驗證與單元測試使用。
-  10. **nhentai（`nhentai`，暗黑漫預設來源）** — [nhentai_source.dart](../lib/sources/nhentai_source.dart)
+  10. **測試輕小說（`mock_novel`）** — [mock_novel_source.dart](../lib/sources/mock_novel_source.dart)，預設隱藏，供輕小說模式離線驗證與單元測試使用。
+  11. **nhentai（`nhentai`，暗黑漫預設來源）** — [nhentai_source.dart](../lib/sources/nhentai_source.dart)
       - 透過公開 JSON API v2（`/api/v2/galleries`、`/api/v2/search`、`/api/v2/galleries/{id}`）運作（注意舊版 `/api/galleries/*` 會回傳 403，必須使用 `/api/v2/`），封面圖床 `https://t3.nhentai.net/`、內頁原圖 `https://i3.nhentai.net/`。
       - 分類列將**「畫師（`artist`）」、「社團（`group`）」與「無修正（`uncensored`）」置頂**（索引 0～2），搜尋時自動轉換為 `artist:`／`group:`／`tag:uncensored`（輸入中文「無修正／无修正」亦自動對應英文 `tag:uncensored`），並支援直接輸入 5～8 位番號查找與 `[社團 (畫師)]` 標題解析；詳情頁（[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart)）的畫師／社團名稱與標籤皆改為一鍵搜尋按鈕，點擊即以獨立搜尋頁直接查找同畫師／同社團作品（返回時保留原搜尋進度）。
-  11. **紳士漫畫（`wnacg`，暗黑漫來源）** — [wnacg_source.dart](../lib/sources/wnacg_source.dart)
+  12. **紳士漫畫（`wnacg`，暗黑漫來源）** — [wnacg_source.dart](../lib/sources/wnacg_source.dart)
       - 預設 `https://www.wnacg.com`，同時相容行動版與桌面版 HTML 結構，自動正規化四斜線封面網址與轉義圖片陣列，並支援多話合集分頁。分類列將**「全部」置頂、其次「無修正」**（移除畫師／社團分類標籤，詳情頁仍保留一鍵畫師／社團搜尋）。
-  12. **KLZ9 生肉（`klz9`，全日文生肉漫畫來源）** — [klz9_source.dart](../lib/sources/klz9_source.dart)
+  13. **KLZ9 生肉（`klz9`，全日文生肉漫畫來源）** — [klz9_source.dart](../lib/sources/klz9_source.dart)
       - 預設使用免驗證官方鏡像 `https://jestful.net`（設定頁可切換 `https://klz9.com`／`https://weloma.art`），支援人氣／最新更新排序、15 種日漫分類、自動解開 Base64 高畫質封面網址、正序章節列表與內頁生肉圖。
-  13. **禁漫天堂（`jmcomic`，暗黑漫來源）** — [jmcomic_source.dart](../lib/sources/jmcomic_source.dart) ＋ [jmcomic_descrambler.dart](../lib/core/crypto/jmcomic_descrambler.dart) ＋ [manga_page_image.dart](../lib/ui/widgets/manga_page_image.dart)
+  14. **禁漫天堂（`jmcomic`，暗黑漫來源）** — [jmcomic_source.dart](../lib/sources/jmcomic_source.dart) ＋ [jmcomic_descrambler.dart](../lib/core/crypto/jmcomic_descrambler.dart) ＋ [manga_page_image.dart](../lib/ui/widgets/manga_page_image.dart)
       - 預設使用免驗證官方分流 `https://18comic.ink`（設定頁可改 `https://18comic.vip` 等），支援直查 JM 番號、多話連載與單本詳情、登入限定作品提示，以及純 Dart RFC 1321 MD5 ＋ GPU `Canvas.drawImageRect` 即時解混淆還原切割圖片（Android 與 Flutter Web 皆 60 FPS 流暢無需 CPU 重編碼）。
+  15. **動畫區直播來源（`v1.5.7` 升級，僅保留可直接內建播放影片之來源，已移除無法直播的動畫瘋／蜜柑計劃）**：
+      - **GiriGiri 愛動漫（`girigiri`，動畫區預設來源）** — [girigiri_source.dart](../lib/sources/girigiri_source.dart)：對應 `https://ani.girigirilove.com`，串接官方公開 JSON API（`https://m3u8.girigirilove.com/api.php`），自動優先選擇**繁體中文字幕線路（`cht`）**並直接取得免 Referer、支援 CORS 的 `.m3u8` 串流零跳轉播放。
+      - **風車動漫（`dm530`）** — [dm530_source.dart](../lib/sources/dm530_source.dart)：解析 `/watch/{id}.html` 內的 `.m3u8` / `.mp4` 串流網址（無 Referer、支援 CORS）。
+      - **Muse木棉花-HK（`musehk`）** — [musehk_source.dart](../lib/sources/musehk_source.dart)：擷取 `@MuseHK` 播放清單與集數 `videoId`，直接轉為純淨 YouTube 內嵌播放器（鎖定導覽不跳回 YouTube 網頁）。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
@@ -72,18 +77,19 @@
   - 日漫雙頁跨頁模式（支援 RTL 右至左順序，適合 Z Fold 6 展開大螢幕）。
   - 底部沉浸式工具列將**光暗度置於頁數條上方**，且兩條拉桿皆可透過光暗度列上的獨立按鈕各自切換顯示／隱藏（設定持久化於 `ReaderSettings.showBrightnessBar`／`showPageBar`）；拉到**最後一話的最後一頁**時（條漫捲動到底或日漫翻頁／拖曳至尾頁）會自動彈出「已到達最後一話的最後一頁」浮動提示（附「返回詳情」按鈕）；並保留夜間軟體亮度遮罩、圖片快取與預載入下 3 頁。
 - **獨立閱讀歷史**：[history_screen.dart](../lib/ui/screens/history_screen.dart) 獨立紀錄所有已讀漫畫（含未收藏），清除歷史不影響書架收藏。
-- **三模式獨立切換（漫畫 ／ 輕小說 ／ 暗黑漫）與專屬閱讀器**：
-  - 書架頁頂部提供三鍵一鍵切換列（`漫畫`／`輕小說`／`暗黑漫`），切換後**書架、閱讀歷史、搜尋來源與網頁模式**同步切換且資料完全隔離（透過 `Manga.contentMode` 儲存，向下相容既有 `isNovel` Hive 舊資料）；**每次啟動 App 一律預設進入「漫畫書架」**（且雲端同步還原設定亦不會自動跳轉至暗黑漫），避免在他人面前誤開暗黑漫頁面。
+- **四模式獨立切換（漫畫 ／ 輕小說 ／ 動畫區 ／ 暗黑漫）與專屬閱讀／播放器**：
+  - 書架頁頂部提供四鍵一鍵切換列（`漫畫`／`輕小說`／`動畫區`／`暗黑漫`），切換後**書架、閱讀歷史、搜尋來源與網頁模式**同步切換且資料完全隔離；**每次啟動 App 一律預設進入「漫畫書架」**（且雲端同步還原設定亦不會自動跳轉至暗黑漫），避免在他人面前誤開暗黑漫頁面。
+  - **專屬內建動畫播放器（[anime_player_screen.dart](../lib/ui/screens/anime_player_screen.dart) ＋ [anime_video_view.dart](../lib/ui/widgets/anime_video_view.dart) ＋ [anime_player_html_builder.dart](../lib/core/video/anime_player_html_builder.dart)）**：點擊動畫任一集數即直接於 App 內（Android WebView 自動播放 ＋ Web `HtmlElementView` 內嵌）播放 `.m3u8`/`.mp4` 串流（HLS.js ＋ Safari 原生 HLS 備援）或純淨 YouTube Embed，不再跳轉原網站頁面；支援全螢幕橫向切換、倍速（`0.75x～2x`）、上一集／下一集、自動連播與即時選集網格。
   - 搜尋頁頂部來源列支援**長按左右拖曳排序**，亦提供右側「調整來源順序」按鈕開啟直向拖曳抽屜，各模式排序獨立保存於 `ReaderSettings.sourceOrderByMode`；測試資料來源（`mock`／`mock_novel`）預設隱藏。
   - 專屬輕小說閱讀器（[novel_reader_screen.dart](../lib/ui/screens/novel_reader_screen.dart)）支援字體大小（14–28）、行距（1.4–2.2）、四種閱讀底色主題（深色／護眼米黃／淺色／護眼綠）、Z Fold 6 居中排版（最大寬度 720dp）、本卷分節目錄＋全書卷次目錄抽屜、插圖渲染與軟體亮度遮罩。
 - **設定頁排版最佳化（[settings_screen.dart](../lib/ui/screens/settings_screen.dart)）**：
   - **「跨裝置雲端同步（Google 帳號）」置於最上方**（`v1.4.0` 新增）：整合 Firebase Authentication（Google 登入）與 Cloud Firestore（`asia-east1`，每帳號獨立隔離 `users/{uid}/sync/snapshot`），支援 Z Fold 6 Android App 與 iPad／iPhone Safari 網頁版自動雙向合併書架收藏、閱讀進度、刪除同步墓碑與介面設定（自動保留本機 `githubToken` 不上傳）。
-  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.5 (Build 16)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
+  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.7 (Build 18)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
   - **「資料來源與網域設定」移至最底部並預設收合最小化**（`ExpansionTile`），內含 Base URL 設定與「顯示測試資料來源（Mock）」開發開關（預設關閉）。
 - **可見互動式內建瀏覽器（WebView 閱讀模式）＋ 自訂主頁設定**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart) 使用官方 `webview_flutter`，支援依模式自訂預設主頁（`ReaderSettings.webHomeUrls`，可將目前頁面、任一書籤或任意網址設為主頁，不再固定包子漫畫主頁，底部並附「回到自訂主頁」按鈕）；支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤，以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
 - **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入，匯出時會自動排除敏感的 `githubToken`）。
 - **現時版本顯示 ＋ GitHub App 內直接下載並安裝更新（`v1.5.3` 升級）**：
-  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.5 (Build 16)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
+  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.7 (Build 18)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
   - **Android App 內一鍵 OTA 下載與安裝**：透過 `Dio` 串流下載新版 APK 至快取 `updates/` 並顯示即時百分比進度條（驗證 `PK` 檔頭完整度），搭配 `AndroidManifest.xml` 的 `REQUEST_INSTALL_PACKAGES`、`FileProvider`（`res/xml/file_paths.xml`）與 `MainActivity.kt` 的 `installApk` MethodChannel 直接喚起系統安裝器原地覆蓋升級（首次會自動引導開啟「允許安裝未知應用程式」，返回即點「立即安裝」免重抓）；同時保留「改用瀏覽器」備援與 Flutter Web 零 `dart:io` 條件匯入隔離。
   - [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml) 已新增自動發佈 GitHub Release 步驟（依 `pubspec.yaml` 版號建立／更新 `vX.Y.Z` Release 並附上編譯完成的 APK）。
 

@@ -82,11 +82,18 @@ void main() {
       );
     });
 
-    test('SourceRegistry defaults to mangacopy and coexists with mock', () {
+    test('SourceRegistry defaults to manhuaren -> manhuagui -> mangacopy and coexists with mock', () {
       final registry = SourceRegistry();
-      expect(registry.activeSourceId, 'mangacopy');
+      expect(registry.activeSourceId, 'manhuaren');
+      expect(
+        registry.mangaSources.take(3).map((s) => s.id).toList(),
+        ['manhuaren', 'manhuagui', 'mangacopy'],
+      );
       expect(registry.getById('mangacopy'), isNotNull);
       expect(registry.getById('mock'), isNotNull);
+
+      registry.setActiveSource('mangacopy');
+      expect(registry.activeSourceId, 'mangacopy');
 
       registry.setActiveSource('mock');
       expect(registry.activeSourceId, 'mock');

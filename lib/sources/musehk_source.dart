@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../core/constants/app_constants.dart';
 import '../core/network/web_proxy.dart';
 import '../core/text/chinese_converter.dart';
+import '../models/anime_video_source.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
@@ -191,6 +192,64 @@ class MuseHkSource extends MangaSource {
     }
 
     return chapters;
+  }
+
+  @override
+  Future<AnimeVideoSource> getAnimeVideoSource(String episodeUrl) async {
+    final resolved = buildEmbedVideoSource(episodeUrl);
+    if (resolved == null) {
+      throw StateError('無法解析 YouTube 影片編號：$episodeUrl');
+    }
+    return resolved;
+  }
+
+  /// Converts a YouTube watch/playlist episode URL into a clean zero-clutter
+  /// embed player URL so episodes play directly in-app without loading the full YouTube webpage.
+  static AnimeVideoSource? buildEmbedVideoSource(String episodeUrl) {
+    final trimmed = episodeUrl.trim();
+    if (trimmed.isEmpty) return null;
+
+    final vid = extractVideoId(trimmed);
+    if (vid != null && vid.isNotEmpty) {
+      return AnimeVideoSource(
+        streamUrl:
+            'https://www.youtube.com/embed/$vid?autoplay=1&playsinline=1&rel=0&modestbranding=1',
+        type: AnimeVideoType.youtubeEmbed,
+        pageUrl: trimmed,
+        videoId: vid,
+        noReferrer: false,
+        headers: const {'Referer': 'https://www.youtube.com/'},
+      );
+    }
+
+    final plMatch = RegExp(r'[?&]list=([a-zA-Z0-9_-]+)').firstMatch(trimmed);
+    if (plMatch != null) {
+      final listId = plMatch.group(1)!;
+      return AnimeVideoSource(
+        streamUrl:
+            'https://www.youtube.com/embed/videoseries?list=$listId&autoplay=1&playsinline=1&rel=0&modestbranding=1',
+        type: AnimeVideoType.youtubeEmbed,
+        pageUrl: trimmed,
+        noReferrer: false,
+        headers: const {'Referer': 'https://www.youtube.com/'},
+      );
+    }
+
+    return null;
+  }
+
+  static String? extractVideoId(String url) {
+    final patterns = [
+      RegExp(r'[?&]v=([a-zA-Z0-9_-]{6,})'),
+      RegExp(r'youtu\.be/([a-zA-Z0-9_-]{6,})'),
+      RegExp(r'/embed/([a-zA-Z0-9_-]{6,})'),
+      RegExp(r'/shorts/([a-zA-Z0-9_-]{6,})'),
+    ];
+    for (final p in patterns) {
+      final m = p.firstMatch(url);
+      if (m != null) return m.group(1);
+    }
+    return null;
   }
 
   @override

@@ -4,6 +4,7 @@ import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
 import '../core/network/web_proxy.dart';
 import '../core/text/chinese_converter.dart';
+import '../models/anime_video_source.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
@@ -184,16 +185,27 @@ class Dm530Source extends MangaSource {
   Future<List<Chapter>> getChapterList(String url) async {
     final resolved = _absUrl(url);
     final html = await _getHtml(resolved);
-    final epPanel = RegExp(
+    final epPanels = RegExp(
       r'<div[^>]*class="ep-panel[^"]*"[^>]*>([\s\S]*?)</div>',
       dotAll: true,
-    ).firstMatch(html)?.group(1);
+    ).allMatches(html);
 
-    final scope = epPanel ?? html;
-    final links = RegExp(
+    final linkPattern = RegExp(
       r'''<a[^>]+href=['"](/watch/\d+\.html)['"][^>]*>(.*?)</a>''',
       dotAll: true,
-    ).allMatches(scope);
+    );
+
+    Iterable<RegExpMatch> links = const [];
+    for (final panel in epPanels) {
+      final candidate = linkPattern.allMatches(panel.group(1) ?? '').toList();
+      if (candidate.isNotEmpty) {
+        links = candidate;
+        break;
+      }
+    }
+    if (links.isEmpty) {
+      links = linkPattern.allMatches(html);
+    }
 
     final seen = <String>{};
     final raw = <({String epId, String title, String url})>[];
@@ -220,6 +232,115 @@ class Dm530Source extends MangaSource {
         ),
     ];
   }
+
+  @override
+  Future<AnimeVideoSource> getAnimeVideoSource(String episodeUrl) async {
+    final resolved = _absUrl(episodeUrl);
+    final html = await _getHtml(resolved);
+    final parsed = parseVideoSourceFromWatchHtml(
+      html,
+      baseUrl: _baseUrl,
+      pageUrl: resolved,
+    );
+    if (parsed == null) {
+      throw StateError('風車動漫此集目前未提供可播放影片串流，請稍後重試或切換其他集數');
+    }
+    return parsed;
+  }
+
+  /// Extracts a direct playable `.m3u8` / `.mp4` stream (or standalone player iframe)
+  /// from a `dm530.org/watch/{id}.html` page without opening the website UI.
+  static AnimeVideoSource? parseVideoSourceFromWatchHtml(
+    String html, {
+    required String baseUrl,
+    required String pageUrl,
+  }) {
+    final normalizedBase = _normalizeBaseUrl(baseUrl);
+
+    // 1. Primary: `<iframe ... src="/static/ck/index.html?url=<encoded>&t=m3u8|mp4">`
+    final iframeMatches = RegExp(
+      r'''<iframe[^>]+src=['"]([^'"]+)['"]''',
+      caseSensitive: false,
+    ).allMatches(html);
+
+    String? fallbackExternalIframe;
+    for (final m in iframeMatches) {
+      final rawSrc = _decodeHtmlEntities(m.group(1) ?? '').trim();
+      if (rawSrc.isEmpty) continue;
+      final absSrc = _resolveStaticUrl(rawSrc, normalizedBase);
+      final uri = Uri.tryParse(absSrc);
+      if (uri != null && uri.queryParameters.containsKey('url')) {
+        var decoded = uri.queryParameters['url']!.trim();
+        // dm530's ck/index.html calls decodeURIComponent twice; handle double-encoded URLs safely.
+        if (decoded.contains('%3A') || decoded.contains('%2F')) {
+          try {
+            decoded = Uri.decodeComponent(decoded);
+          } catch (_) {}
+        }
+        if (decoded.startsWith('//')) {
+          decoded = 'https:$decoded';
+        }
+        if (decoded.startsWith('http://') || decoded.startsWith('https://')) {
+          final typeHint = (uri.queryParameters['t'] ?? '').toLowerCase();
+          final lowerUrl = decoded.toLowerCase();
+          final videoType = (typeHint == 'mp4' || lowerUrl.contains('.mp4'))
+              ? AnimeVideoType.mp4
+              : AnimeVideoType.hls;
+          return AnimeVideoSource(
+            streamUrl: decoded,
+            type: videoType,
+            pageUrl: pageUrl,
+            noReferrer: true,
+          );
+        }
+      }
+      if (fallbackExternalIframe == null &&
+          (absSrc.startsWith('https://') || absSrc.startsWith('http://')) &&
+          !absSrc.contains('googlesyndication') &&
+          !absSrc.contains('doubleclick')) {
+        fallbackExternalIframe = absSrc;
+      }
+    }
+
+    // 2. Fallback: direct `.m3u8` or `.mp4` URL embedded in HTML/JS.
+    final directStream = RegExp(
+      r'''https?://[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?''',
+      caseSensitive: false,
+    ).firstMatch(html)?.group(0);
+    if (directStream != null && directStream.isNotEmpty) {
+      final lower = directStream.toLowerCase();
+      return AnimeVideoSource(
+        streamUrl: directStream,
+        type: lower.contains('.mp4') ? AnimeVideoType.mp4 : AnimeVideoType.hls,
+        pageUrl: pageUrl,
+        noReferrer: true,
+      );
+    }
+
+    // 3. Fallback: standalone third-party iframe player URL.
+    if (fallbackExternalIframe != null) {
+      return AnimeVideoSource(
+        streamUrl: fallbackExternalIframe,
+        type: AnimeVideoType.embedIframe,
+        pageUrl: pageUrl,
+        noReferrer: true,
+      );
+    }
+
+    return null;
+  }
+
+  static String _resolveStaticUrl(String raw, String normalizedBase) {
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    if (raw.startsWith('//')) return 'https:$raw';
+    if (raw.startsWith('/')) return '$normalizedBase$raw';
+    return '$normalizedBase/$raw';
+  }
+
+  static String _decodeHtmlEntities(String raw) => raw
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'");
 
   @override
   Future<List<MangaPage>> getPageImages(String chapterUrl) {

@@ -4,17 +4,19 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:minimal_manga_reader/core/video/anime_player_html_builder.dart';
+import 'package:minimal_manga_reader/models/anime_video_source.dart';
 import 'package:minimal_manga_reader/models/chapter.dart';
 import 'package:minimal_manga_reader/models/manga.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
-import 'package:minimal_manga_reader/sources/anigamer_source.dart';
 import 'package:minimal_manga_reader/sources/dm530_source.dart';
-import 'package:minimal_manga_reader/sources/mikan_source.dart';
+import 'package:minimal_manga_reader/sources/girigiri_source.dart';
 import 'package:minimal_manga_reader/sources/musehk_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
+import 'package:minimal_manga_reader/ui/screens/anime_player_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/bookshelf_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/reader_screen.dart';
 import 'package:provider/provider.dart';
@@ -40,21 +42,31 @@ class _FakeHttpAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  group('Anime Bookshelf Mode & Sources', () {
-    test('SourceRegistry registers dm530, musehk, anigamer, and mikan under anime mode', () {
+  group('Anime Bookshelf Mode, Direct Stream Extraction & Inline Player', () {
+    test(
+        'SourceRegistry keeps only direct-playable anime sources (girigiri, dm530, musehk) and removes anigamer/mikan',
+        () {
       final registry = SourceRegistry();
+      final mangaIds = registry.mangaSources.map((s) => s.id).toList();
+      expect(mangaIds.take(3).toList(), ['manhuaren', 'manhuagui', 'mangacopy']);
+      expect(registry.activeMangaSourceId, 'manhuaren');
+
       final animeIds = registry.animeSources.map((s) => s.id).toList();
-      expect(animeIds, containsAll(['dm530', 'musehk', 'anigamer', 'mikan']));
+      expect(animeIds, ['girigiri', 'dm530', 'musehk']);
+      expect(registry.getById('anigamer'), isNull);
+      expect(registry.getById('mikan'), isNull);
+      expect(registry.shortLabelFor('girigiri'), 'GiriGiri');
       expect(registry.shortLabelFor('dm530'), '風車動漫');
       expect(registry.shortLabelFor('musehk'), '木棉花HK');
-      expect(registry.shortLabelFor('anigamer'), '動畫瘋');
-      expect(registry.shortLabelFor('mikan'), '蜜柑計劃');
 
       registry.setContentMode(AppContentMode.anime);
       expect(registry.activeSource.contentMode, AppContentMode.anime);
+      expect(registry.activeSource.id, 'girigiri');
     });
 
-    test('ReaderSettings preserves AppContentMode.anime and activeAnimeSourceId', () {
+    test(
+        'ReaderSettings preserves AppContentMode.anime and migrates removed anime source IDs to girigiri',
+        () {
       const settings = ReaderSettings(
         contentMode: AppContentMode.anime,
         activeAnimeSourceId: 'musehk',
@@ -64,9 +76,93 @@ void main() {
       expect(restored.isAnimeMode, isTrue);
       expect(restored.activeAnimeSourceId, 'musehk');
       expect(restored.currentModeSourceId, 'musehk');
+
+      final migratedAniGamer = ReaderSettings.fromJson({
+        'activeAnimeSourceId': 'anigamer',
+      });
+      expect(migratedAniGamer.activeAnimeSourceId, 'girigiri');
+
+      final migratedMikan = ReaderSettings.fromJson({
+        'activeAnimeSourceId': 'mikan',
+      });
+      expect(migratedMikan.activeAnimeSourceId, 'girigiri');
     });
 
-    test('BookshelfProvider isolates anime favorites from manga, novel, and darkManga', () async {
+    test(
+        'GirigiriSource parses catalog, prefers cht Traditional Chinese line, and returns direct .m3u8 streams',
+        () async {
+      final giriDio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter({
+          'https://m3u8.girigirilove.com/api.php/Vod/get_list?offset=0&limit=24':
+              jsonEncode({
+            'code': 1,
+            'info': {
+              'total': 1,
+              'rows': [
+                {
+                  'vod_id': 26879,
+                  'vod_name': '葬送的芙莉莲 第二季',
+                  'vod_pic': 'upload/vod/20260928/frieren.webp',
+                  'vod_remarks': '已完结',
+                  'vod_class': '奇幻,冒险',
+                  'vod_year': '2026',
+                  'vod_area': '日本',
+                  'vod_time': 1797402271,
+                  'vod_isend': 1,
+                }
+              ],
+            },
+          }),
+          'https://m3u8.girigirilove.com/api.php/Vod/get_detail?vod_id=26879':
+              jsonEncode({
+            'code': 1,
+            'info': {
+              'vod_id': 26879,
+              'vod_name': '葬送的芙莉莲 第二季',
+              'vod_pic': 'https://jpg.girigirilove.net/upload/vod/frieren.webp',
+              'vod_remarks': '已完结',
+              'vod_time': 1797402271,
+              'vod_play_from': r'chs$$$cht',
+              'vod_play_url':
+                  r'01$https://akua.girigirilove.com/chs/01.m3u8#02$https://akua.girigirilove.com/chs/02.m3u8$$$01$https://akua.girigirilove.com/cht/01.m3u8#02$https://akua.girigirilove.com/cht/02.m3u8',
+            },
+          }),
+        });
+
+      final giri = GirigiriSource(dio: giriDio);
+      final list = await giri.browseManga();
+      expect(list.length, 1);
+      expect(list.first.id, '26879');
+      expect(list.first.sourceId, 'girigiri');
+      expect(list.first.contentMode, AppContentMode.anime);
+      expect(
+        list.first.coverUrl,
+        'https://jpg.girigirilove.com/upload/vod/20260928/frieren.webp',
+      );
+      expect(list.first.lastUpdatedAt, isNotNull);
+
+      final detail = await giri.getMangaDetail(list.first.url);
+      expect(
+        detail.coverUrl,
+        'https://jpg.girigirilove.com/upload/vod/frieren.webp',
+      );
+
+      final eps = await giri.getChapterList(list.first.url);
+      expect(eps.length, 2);
+      expect(eps[0].title, '第 01 集');
+      // Automatically picks Traditional Chinese (`cht`) line over `chs`.
+      expect(eps[0].url, 'https://akua.girigirilove.com/cht/01.m3u8');
+      expect(eps[1].url, 'https://akua.girigirilove.com/cht/02.m3u8');
+      expect(eps[1].publishedAt, isNotNull);
+
+      final video = await giri.getAnimeVideoSource(eps[0].url);
+      expect(video.type, AnimeVideoType.hls);
+      expect(video.streamUrl, 'https://akua.girigirilove.com/cht/01.m3u8');
+      expect(video.noReferrer, isTrue);
+    });
+
+    test('BookshelfProvider isolates anime favorites from manga, novel, and darkManga',
+        () async {
       final storage = MemoryLocalStorageService();
       final registry = SourceRegistry();
       final bookshelf = BookshelfProvider(
@@ -94,7 +190,8 @@ void main() {
       await bookshelf.toggleFavorite(animeItem);
       await bookshelf.toggleFavorite(mangaItem);
 
-      final animeFavs = bookshelf.favoritesForMode(contentMode: AppContentMode.anime);
+      final animeFavs =
+          bookshelf.favoritesForMode(contentMode: AppContentMode.anime);
       expect(animeFavs.length, 1);
       expect(animeFavs.first.manga.title, '進擊的巨人第三季');
       expect(
@@ -111,7 +208,9 @@ void main() {
       );
     });
 
-    test('Anime source parsers extract catalog and episodes cleanly', () async {
+    test(
+        'Dm530Source & MuseHkSource parse episodes and extract direct playable video streams',
+        () async {
       final dmDio = Dio()
         ..httpClientAdapter = _FakeHttpAdapter({
           'https://dm530.org/catalog?page=1': '''
@@ -121,10 +220,15 @@ void main() {
   <p>简介</p>
 </li></ul>''',
           'https://dm530.org/show/20959.html': '''
+<div class="ep-panel mb-3"><ul></ul></div>
 <div class="ep-panel mb-3"><ul>
   <li class="play-col"><a title='第2集' href='/watch/1002.html'>第2集</a></li>
   <li class="play-col"><a title='第1集' href='/watch/1001.html'>第1集</a></li>
 </ul></div>''',
+          'https://dm530.org/watch/1001.html': '''
+<iframe class="embed-responsive-item" src="/static/ck/index.html?url=https%3A//vip.ffzy-plays.com/20260927/58791/index.m3u8&amp;t=m3u8" allowfullscreen></iframe>''',
+          'https://dm530.org/watch/1002.html': '''
+<iframe class="embed-responsive-item" src="/static/ck/index.html?url=https%3A%2F%2Fcdn.example.com%2Fep2.mp4&t=mp4"></iframe>''',
         });
       final dm530 = Dm530Source(dio: dmDio);
       final dmList = await dm530.browseManga();
@@ -132,6 +236,27 @@ void main() {
       expect(dmList.first.contentMode, AppContentMode.anime);
       final dmEps = await dm530.getChapterList(dmList.first.url);
       expect(dmEps.map((e) => e.title).toList(), ['第1集', '第2集']);
+
+      final ep1Video = await dm530.getAnimeVideoSource(dmEps[0].url);
+      expect(ep1Video.type, AnimeVideoType.hls);
+      expect(
+        ep1Video.streamUrl,
+        'https://vip.ffzy-plays.com/20260927/58791/index.m3u8',
+      );
+      expect(ep1Video.noReferrer, isTrue);
+
+      final ep2Video = await dm530.getAnimeVideoSource(dmEps[1].url);
+      expect(ep2Video.type, AnimeVideoType.mp4);
+      expect(ep2Video.streamUrl, 'https://cdn.example.com/ep2.mp4');
+
+      // HTML5/HLS inline player document contains no-referrer meta and stream URL.
+      final playerHtml = AnimePlayerHtmlBuilder.buildHtml(
+        ep1Video,
+        initialPlaybackRate: 1.25,
+      );
+      expect(playerHtml, contains('<meta name="referrer" content="never">'));
+      expect(playerHtml, contains('vip.ffzy-plays.com/20260927/58791/index.m3u8'));
+      expect(playerHtml, contains('hls.min.js'));
 
       final ytData = jsonEncode({
         'contents': {
@@ -174,7 +299,7 @@ void main() {
           'https://www.youtube.com/@MuseHK/playlists':
               '<script>var ytInitialData = $ytData;</script>',
           'https://www.youtube.com/playlist?list=PLtest123':
-              '<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"vid01","title":{"runs":[{"text":"第01話"}]}}}]};</script>',
+              '<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"v2tITQIxapI","title":{"runs":[{"text":"第01話"}]}}}]};</script>',
         });
       final muse = MuseHkSource(dio: museDio);
       final museList = await muse.browseManga();
@@ -182,54 +307,96 @@ void main() {
       expect(museList.first.title, '鋼鍊FA｜Muse木棉花');
       final museEps = await muse.getChapterList(museList.first.url);
       expect(museEps.length, 1);
-      expect(museEps.first.url, 'https://www.youtube.com/watch?v=vid01&list=PLtest123');
+      expect(
+        museEps.first.url,
+        'https://www.youtube.com/watch?v=v2tITQIxapI&list=PLtest123',
+      );
 
-      final gamerDio = Dio()
-        ..httpClientAdapter = _FakeHttpAdapter({
-          'https://ani.gamer.com.tw/animeList.php?page=1&sort=1': '''
-<a href='animeRef.php?sn=114188' class='theme-list-main'>
-  <img data-src='https://p2.bahamut.com.tw/B/ACG/c/62/0000148362.JPG' alt='闇機'>
-  <p class='theme-name'>闇機 DARK MACHINE</p>
-  <p class='theme-time'>年份：2026/10</p>
-  <span class='theme-number'>共10集</span>
-</a>''',
-          'https://ani.gamer.com.tw/animeRef.php?sn=114188': '''
-<section class="season"><ul>
-  <li><a href="?sn=51930">1</a></li>
-  <li><a href="?sn=51931">2</a></li>
-</ul></section>''',
-        });
-      final gamer = AniGamerSource(dio: gamerDio);
-      final gamerList = await gamer.browseManga();
-      expect(gamerList.length, 1);
-      expect(gamerList.first.title, '闇機 DARK MACHINE');
-      final gamerEps = await gamer.getChapterList(gamerList.first.url);
-      expect(gamerEps.length, 2);
-      expect(gamerEps.first.url, 'https://ani.gamer.com.tw/animeVideo.php?sn=51930');
-
-      final mikanDio = Dio()
-        ..httpClientAdapter = _FakeHttpAdapter({
-          'https://mikanani.me/': '''
-<li>
-  <span data-src="/images/Bangumi/202610/test.jpg" data-bangumiid="4056"></span>
-  <div class="an-info"><div class="date-text">2026/12/09 更新</div>
-  <a href="/Home/Bangumi/4056" class="an-text" title="轉生就是劍 第二季">轉生就是劍 第二季</a></div>
-</li>''',
-          'https://mikanani.me/Home/Bangumi/4056': '''
-<p class="bangumi-title">轉生就是劍 第二季</p>
-<a class="magnet-link-wrap" href="/Home/Episode/ep2">[ANi] - 02</a>
-<a class="magnet-link-wrap" href="/Home/Episode/ep1">[ANi] - 01</a>''',
-        });
-      final mikan = MikanSource(dio: mikanDio);
-      final mikanList = await mikan.browseManga();
-      expect(mikanList.length, 1);
-      expect(mikanList.first.id, '4056');
-      final mikanEps = await mikan.getChapterList(mikanList.first.url);
-      expect(mikanEps.length, 2);
-      expect(mikanEps.first.url, 'https://mikanani.me/Home/Episode/ep1');
+      final museVideo = await muse.getAnimeVideoSource(museEps.first.url);
+      expect(museVideo.type, AnimeVideoType.youtubeEmbed);
+      expect(museVideo.videoId, 'v2tITQIxapI');
+      expect(
+        museVideo.streamUrl,
+        startsWith('https://www.youtube.com/embed/v2tITQIxapI?'),
+      );
     });
 
-    testWidgets('BookshelfScreen places 動畫區 between 輕小說 and 暗黑漫 and switches cleanly', (tester) async {
+    testWidgets(
+        'AnimePlayerScreen resolves direct stream, plays inline, and switches episodes cleanly',
+        (tester) async {
+      final dmDio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter({
+          'https://dm530.org/watch/1001.html':
+              '<iframe src="/static/ck/index.html?url=https%3A//cdn.test/ep1.m3u8&t=m3u8"></iframe>',
+          'https://dm530.org/watch/1002.html':
+              '<iframe src="/static/ck/index.html?url=https%3A//cdn.test/ep2.m3u8&t=m3u8"></iframe>',
+        });
+      final registry = SourceRegistry()..register(Dm530Source(dio: dmDio));
+      final storage = MemoryLocalStorageService();
+      final settings = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      const anime = Manga(
+        id: '20959',
+        sourceId: 'dm530',
+        title: '進擊的巨人第三季',
+        url: 'https://dm530.org/show/20959.html',
+        coverUrl: '',
+        contentMode: AppContentMode.anime,
+      );
+      const episodes = [
+        Chapter(
+          id: '1001',
+          title: '第1集',
+          url: 'https://dm530.org/watch/1001.html',
+          index: 0,
+        ),
+        Chapter(
+          id: '1002',
+          title: '第2集',
+          url: 'https://dm530.org/watch/1002.html',
+          index: 1,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+            ChangeNotifierProvider<BookshelfProvider>.value(value: bookshelf),
+          ],
+          child: const MaterialApp(
+            home: AnimePlayerScreen(
+              manga: anime,
+              chapters: episodes,
+              initialChapterIndex: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('anime_video_view_placeholder')), findsOneWidget);
+      expect(find.text('第 1 / 2 集'), findsOneWidget);
+      expect(bookshelf.getProgress(anime)?.lastChapterId, '1001');
+
+      // Tap Next Episode button -> switches stream & updates watch history immediately.
+      await tester.tap(find.byKey(const ValueKey('anime_player_next_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('第 2 / 2 集'), findsOneWidget);
+      expect(bookshelf.getProgress(anime)?.lastChapterId, '1002');
+    });
+
+    testWidgets(
+        'BookshelfScreen places 動畫區 between 輕小說 and 暗黑漫 and shows only playable anime sources',
+        (tester) async {
       final storage = MemoryLocalStorageService();
       final registry = SourceRegistry();
       final settings = SettingsProvider(
@@ -254,10 +421,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final mangaPos = tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_manga')));
-      final novelPos = tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_novel')));
-      final animePos = tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_anime')));
-      final darkPos = tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_darkManga')));
+      final mangaPos =
+          tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_manga')));
+      final novelPos =
+          tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_novel')));
+      final animePos =
+          tester.getTopLeft(find.byKey(const ValueKey('bookshelf_mode_anime')));
+      final darkPos = tester
+          .getTopLeft(find.byKey(const ValueKey('bookshelf_mode_darkManga')));
 
       expect(mangaPos.dx, lessThan(novelPos.dx));
       expect(novelPos.dx, lessThan(animePos.dx));
@@ -269,10 +440,11 @@ void main() {
       expect(settings.contentMode, AppContentMode.anime);
       expect(find.text('動畫書架'), findsOneWidget);
       expect(find.text('動畫書架目前是空的'), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_girigiri')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_dm530')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_musehk')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bookshelf_source_chip_anigamer')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bookshelf_source_chip_mikan')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_anigamer')), findsNothing);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_mikan')), findsNothing);
     });
 
     test('resolveWebtoonWidth caps wide desktop screens comfortably', () {
@@ -289,7 +461,8 @@ void main() {
       expect(w9x16, lessThanOrEqualTo(560));
     });
 
-    test('Reading latest updated chapter dismisses NEW and 新 badges cleanly', () async {
+    test('Reading latest updated chapter dismisses NEW and 新 badges cleanly',
+        () async {
       final storage = MemoryLocalStorageService();
       final registry = SourceRegistry();
       final bookshelf = BookshelfProvider(
@@ -306,8 +479,18 @@ void main() {
         coverUrl: '',
         lastUpdatedAt: today,
       );
-      const ch1 = Chapter(id: 'c1', title: '第1話', url: 'https://example.com/1', index: 0);
-      const ch2 = Chapter(id: 'c2', title: '第2話', url: 'https://example.com/2', index: 1);
+      const ch1 = Chapter(
+        id: 'c1',
+        title: '第1話',
+        url: 'https://example.com/1',
+        index: 0,
+      );
+      const ch2 = Chapter(
+        id: 'c2',
+        title: '第2話',
+        url: 'https://example.com/2',
+        index: 1,
+      );
 
       await bookshelf.toggleFavorite(manga, knownChapters: const [ch1]);
       await bookshelf.syncDetailMetadata(manga: manga, chapters: const [ch1, ch2]);

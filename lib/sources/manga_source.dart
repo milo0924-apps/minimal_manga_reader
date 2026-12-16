@@ -1,3 +1,4 @@
+import '../models/anime_video_source.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/manga_page.dart';
@@ -65,5 +66,10 @@ abstract class MangaSource {
   /// Fetch decoded text sections (and inline illustrations) for a light novel chapter/volume URL.
   Future<NovelChapterContent> getNovelContent(String chapterUrl) async {
     throw UnsupportedError('此資料來源（$name）不支援輕小說文字內容');
+  }
+
+  /// Resolve a direct-playable video stream (`.m3u8`, `.mp4`, or clean embed) for an anime episode.
+  Future<AnimeVideoSource> getAnimeVideoSource(String episodeUrl) async {
+    throw UnsupportedError('此資料來源（$name）不支援直接播放影片');
   }
 }

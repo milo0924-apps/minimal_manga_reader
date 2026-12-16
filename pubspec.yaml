@@ -1,7 +1,7 @@
 name: minimal_manga_reader
 description: Personal cross-platform minimalist manga reader built with Flutter and Source Adapter architecture.
 publish_to: 'none'
-version: 1.5.6+17
+version: 1.5.7+18
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -17,6 +17,7 @@ dependencies:
   cached_network_image: ^3.4.1
   path_provider: ^2.1.4
   webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.3.0
   fast_gbk: ^1.0.0
   firebase_core: ^5.3.0
   firebase_auth: ^7.2.0
