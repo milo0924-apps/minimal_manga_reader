@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -23,6 +24,7 @@ class SyncProvider extends ChangeNotifier {
     _authSub = _syncService.authStateChanges.listen(_onAuthChanged);
     _bookshelf.addListener(_onBookshelfChanged);
     _settings.addListener(_onSettingsChanged);
+    _lastCloudSettingsHash = jsonEncode(_settings.settings.toCloudSyncJson());
 
     if (_syncService is FirebaseCloudSyncService) {
       unawaited(_handleInitialWebRedirect());
@@ -47,6 +49,7 @@ class SyncProvider extends ChangeNotifier {
   bool _applyingRemote = false;
   DateTime? _lastSyncedAt;
   DateTime? _localSettingsUpdatedAt;
+  String _lastCloudSettingsHash = '';
   String? _errorMessage;
   String? _statusMessage;
 
@@ -89,6 +92,12 @@ class SyncProvider extends ChangeNotifier {
 
   void _onSettingsChanged() {
     if (_applyingRemote || !isSignedIn) return;
+    final nextHash = jsonEncode(_settings.settings.toCloudSyncJson());
+    if (nextHash == _lastCloudSettingsHash) {
+      // Only per-device reading/display/theme settings changed; skip cloud upload.
+      return;
+    }
+    _lastCloudSettingsHash = nextHash;
     _localSettingsUpdatedAt = DateTime.now();
     _scheduleDebouncedSync();
   }
@@ -184,7 +193,11 @@ class SyncProvider extends ChangeNotifier {
           deletedAtByKey: merged.deletedAtByKey,
         );
         if (merged.settings != null) {
-          await _settings.restoreSettings(merged.settings!);
+          await _settings.restoreSettings(
+            _settings.settings.mergeAccountPreferencesFrom(merged.settings!),
+          );
+          _lastCloudSettingsHash =
+              jsonEncode(_settings.settings.toCloudSyncJson());
           _localSettingsUpdatedAt = merged.settingsUpdatedAt;
         }
       } finally {

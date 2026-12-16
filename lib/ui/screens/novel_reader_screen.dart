@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/chapters/chapter_classifier.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/novel_content.dart';
@@ -144,6 +145,10 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
   void _persistProgress() {
     if (!widget.saveProgress || !mounted) return;
     final totalSections = _content?.sections.length ?? 1;
+    final latestPrimary =
+        ChapterClassifier.pickLatestPrimaryChapter(widget.chapters);
+    final isLatest = _chapterIndex >= widget.chapters.length - 1 ||
+        (latestPrimary != null && latestPrimary.id == _currentChapter.id);
     context.read<BookshelfProvider>().updateReadingProgress(
           manga: widget.manga,
           chapter: _currentChapter,
@@ -152,6 +157,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
           totalChapterCount: widget.chapters.length,
           latestChapterTitle:
               widget.chapters.isNotEmpty ? widget.chapters.last.title : null,
+          isLatestChapter: isLatest,
         );
   }
 

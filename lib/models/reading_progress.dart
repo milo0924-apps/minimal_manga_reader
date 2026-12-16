@@ -16,6 +16,8 @@ class ReadingProgress {
     this.latestChapterDate,
     this.hasNewChapters = false,
     this.newChapterIds = const [],
+    this.readLatestChapterId,
+    this.readLatestUpdatedDate,
     this.addedAt,
     this.lastReadAt,
     required this.updatedAt,
@@ -41,6 +43,14 @@ class ReadingProgress {
   /// highlights those specific chapter(s) with a `NEW` badge until read.
   final List<String> newChapterIds;
 
+  /// Latest chapter ID already opened/read by the user so the "新" indicator
+  /// turns off once the newest update has been read.
+  final String? readLatestChapterId;
+
+  /// Effective normalized update date (`YYYY-MM-DD`) when [readLatestChapterId]
+  /// was read, so newer future releases still surface fresh notifications.
+  final String? readLatestUpdatedDate;
+
   /// Timestamp when this work was added to the Bookshelf (used for addedAt sorting).
   final DateTime? addedAt;
 
@@ -60,11 +70,29 @@ class ReadingProgress {
   String? get shortLastUpdatedDate =>
       ChapterClassifier.formatShortDate(effectiveLastUpdatedDate);
 
-  /// True if updated within the last 7 days or has unread new chapter notifications.
-  bool get isRecentlyUpdated =>
-      hasNewChapters ||
-      newChapterIds.isNotEmpty ||
-      ChapterClassifier.isWithinDays(effectiveLastUpdatedDate, days: 7);
+  /// True once the user has opened/read the latest updated chapter and no
+  /// newer update date or unread chapters have arrived since.
+  bool get hasReadLatest {
+    if (hasNewChapters || newChapterIds.isNotEmpty) return false;
+    if (readLatestChapterId == null || readLatestChapterId!.isEmpty) {
+      return false;
+    }
+    final currentDate = effectiveLastUpdatedDate;
+    final readDate = readLatestUpdatedDate;
+    if (currentDate != null &&
+        readDate != null &&
+        currentDate.compareTo(readDate) > 0) {
+      return false;
+    }
+    return true;
+  }
+
+  /// True if updated within the last 7 days (and not yet read) or has unread new chapter notifications.
+  bool get isRecentlyUpdated {
+    if (hasNewChapters || newChapterIds.isNotEmpty) return true;
+    if (hasReadLatest) return false;
+    return ChapterClassifier.isWithinDays(effectiveLastUpdatedDate, days: 7);
+  }
 
   String get progressSummary {
     if (lastChapterTitle == null) return '尚未閱讀';
@@ -88,6 +116,9 @@ class ReadingProgress {
     String? latestChapterDate,
     bool? hasNewChapters,
     List<String>? newChapterIds,
+    String? readLatestChapterId,
+    String? readLatestUpdatedDate,
+    bool clearReadLatest = false,
     DateTime? addedAt,
     DateTime? lastReadAt,
     bool clearLastReadAt = false,
@@ -106,6 +137,11 @@ class ReadingProgress {
       latestChapterDate: latestChapterDate ?? this.latestChapterDate,
       hasNewChapters: hasNewChapters ?? this.hasNewChapters,
       newChapterIds: newChapterIds ?? this.newChapterIds,
+      readLatestChapterId:
+          clearReadLatest ? null : (readLatestChapterId ?? this.readLatestChapterId),
+      readLatestUpdatedDate: clearReadLatest
+          ? null
+          : (readLatestUpdatedDate ?? this.readLatestUpdatedDate),
       addedAt: addedAt ?? this.addedAt,
       lastReadAt: clearLastReadAt ? null : (lastReadAt ?? this.lastReadAt),
       updatedAt: updatedAt ?? this.updatedAt,
@@ -125,6 +161,8 @@ class ReadingProgress {
         'latestChapterDate': latestChapterDate,
         'hasNewChapters': hasNewChapters,
         'newChapterIds': newChapterIds,
+        'readLatestChapterId': readLatestChapterId,
+        'readLatestUpdatedDate': readLatestUpdatedDate,
         'addedAt': addedAt?.toIso8601String(),
         'lastReadAt': lastReadAt?.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
@@ -172,6 +210,8 @@ class ReadingProgress {
       latestChapterDate: json['latestChapterDate'] as String?,
       hasNewChapters: json['hasNewChapters'] as bool? ?? false,
       newChapterIds: newIds,
+      readLatestChapterId: json['readLatestChapterId'] as String?,
+      readLatestUpdatedDate: json['readLatestUpdatedDate'] as String?,
       addedAt: addedAt,
       lastReadAt: lastReadAt,
       updatedAt: updated,

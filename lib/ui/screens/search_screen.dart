@@ -373,12 +373,14 @@ class _SearchScreenState extends State<SearchScreen> {
       'uncensored' => '在「無修正 / uncensored」中搜尋...',
       _ => switch (contentMode) {
           AppContentMode.novel => '搜尋輕小說（繁簡共用）...',
+          AppContentMode.anime => '搜尋動畫名稱（繁簡共用）...',
           AppContentMode.darkManga => '搜尋暗黑漫 / 畫師 / 社團 / 番號...',
           AppContentMode.manga => '搜尋漫畫（繁簡共用）...',
         },
     };
     final webUrl = switch (contentMode) {
       AppContentMode.novel => AppConstants.defaultNovelWebBrowserUrl,
+      AppContentMode.anime => AppConstants.defaultAnimeWebBrowserUrl,
       AppContentMode.darkManga => AppConstants.defaultDarkMangaWebBrowserUrl,
       AppContentMode.manga => AppConstants.defaultWebBrowserUrl,
     };
@@ -450,6 +452,7 @@ class _SearchScreenState extends State<SearchScreen> {
           IconButton(
             tooltip: switch (contentMode) {
               AppContentMode.novel => '輕小說網頁模式（WebView 閱讀）',
+              AppContentMode.anime => '動畫網頁模式（WebView 觀看）',
               AppContentMode.darkManga => '暗黑漫網頁模式（WebView 閱讀）',
               AppContentMode.manga => '網頁模式（WebView 閱讀）',
             },
@@ -460,6 +463,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   builder: (_) => WebBrowserScreen(
                     initialUrl: webUrl,
                     isNovelMode: isNovelMode,
+                    isAnimeMode: contentMode == AppContentMode.anime,
                   ),
                 ),
               );
@@ -813,6 +817,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (search.results.isEmpty) {
       final emptyMsg = switch (settings.contentMode) {
         AppContentMode.novel => '找不到符合的輕小說',
+        AppContentMode.anime => '找不到符合的動畫',
         AppContentMode.darkManga => '找不到符合的暗黑漫作品',
         AppContentMode.manga => '找不到符合的漫畫',
       };

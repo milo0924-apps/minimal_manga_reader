@@ -13,6 +13,7 @@ class HistoryScreen extends StatelessWidget {
 
   static String _modeNoun(AppContentMode mode) => switch (mode) {
         AppContentMode.novel => '輕小說',
+        AppContentMode.anime => '動畫',
         AppContentMode.darkManga => '暗黑漫',
         AppContentMode.manga => '漫畫',
       };
@@ -101,6 +102,7 @@ class HistoryScreen extends StatelessWidget {
 
     final title = switch (contentMode) {
       AppContentMode.novel => '輕小說歷史',
+      AppContentMode.anime => '動畫歷史',
       AppContentMode.darkManga => '暗黑漫歷史',
       AppContentMode.manga => '閱讀歷史',
     };

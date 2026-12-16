@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'local_file_image.dart';
 import 'manga_page_image.dart';
@@ -14,6 +16,7 @@ class ReaderZoomablePage extends StatefulWidget {
     required this.pageNumber,
     this.localFilePath,
     this.onZoomChanged,
+    this.onWheelStep,
   });
 
   final String imageUrl;
@@ -21,6 +24,7 @@ class ReaderZoomablePage extends StatefulWidget {
   final int pageNumber;
   final String? localFilePath;
   final ValueChanged<bool>? onZoomChanged;
+  final ValueChanged<int>? onWheelStep;
 
   @override
   State<ReaderZoomablePage> createState() => _ReaderZoomablePageState();
@@ -30,6 +34,7 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
   final TransformationController _controller = TransformationController();
   TapDownDetails? _doubleTapDetails;
   bool _isZoomed = false;
+  DateTime _lastWheelStepAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -76,7 +81,33 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
         minScale: 1.0,
         maxScale: 4.0,
         panEnabled: _isZoomed,
-        child: Center(
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent &&
+                !HardwareKeyboard.instance.isControlPressed) {
+              GestureBinding.instance.pointerSignalResolver.register(
+                event,
+                (PointerSignalEvent resolved) {
+                  final scroll = resolved as PointerScrollEvent;
+                  if (_isZoomed) {
+                    // Pan vertically when zoomed instead of zooming further.
+                    final m = _controller.value.clone()
+                      ..translateByDouble(0.0, -scroll.scrollDelta.dy, 0.0, 1.0);
+                    _controller.value = m;
+                    return;
+                  }
+                  final step = scroll.scrollDelta.dy < 0 ? -1 : 1;
+                  final now = DateTime.now();
+                  if (now.difference(_lastWheelStepAt).inMilliseconds >= 140) {
+                    _lastWheelStepAt = now;
+                    widget.onWheelStep?.call(step);
+                  }
+                },
+              );
+            }
+          },
+          child: Center(
           child: (widget.localFilePath != null &&
                   widget.localFilePath!.isNotEmpty)
               ? buildLocalFileImage(
@@ -137,6 +168,7 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
                     ],
                   ),
                 ),
+        ),
         ),
       ),
     );

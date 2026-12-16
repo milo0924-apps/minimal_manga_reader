@@ -40,6 +40,7 @@ class Manga {
       (isNovel ? AppContentMode.novel : AppContentMode.manga);
 
   bool get isManga => contentMode == AppContentMode.manga;
+  bool get isAnime => contentMode == AppContentMode.anime;
   bool get isDarkManga => contentMode == AppContentMode.darkManga;
 
   String? get normalizedUpdatedDate =>

@@ -1,20 +1,26 @@
 import '../core/constants/app_constants.dart';
 import '../models/reader_settings.dart';
+import 'anigamer_source.dart';
 import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
+import 'dm530_source.dart';
 import 'esjzone_source.dart';
 import 'guazi_source.dart';
 import 'jmcomic_source.dart';
 import 'klz9_source.dart';
 import 'line_webtoon_source.dart';
+import 'lnovel_source.dart';
 import 'manga_source.dart';
 import 'mangacopy_source.dart';
 import 'mangadex_source.dart';
 import 'manhuagui_source.dart';
 import 'manhuaren_source.dart';
+import 'mikan_source.dart';
 import 'mock_manga_source.dart';
 import 'mock_novel_source.dart';
+import 'musehk_source.dart';
 import 'nhentai_source.dart';
+import 'novel8_source.dart';
 import 'wnacg_source.dart';
 
 /// Central registry for available [MangaSource] adapters (Manga, Light Novel, and Dark Manga).
@@ -25,6 +31,7 @@ class SourceRegistry {
     String? initialBaseUrl,
     String initialSourceId = 'mangacopy',
     String initialNovelSourceId = 'bilinovel',
+    String initialAnimeSourceId = 'dm530',
     String initialDarkMangaSourceId = 'nhentai',
     AppContentMode initialContentMode = AppContentMode.manga,
   }) {
@@ -69,6 +76,12 @@ class SourceRegistry {
       'esjzone': EsjZoneSource(
         baseUrl: mergedUrls['esjzone'] ?? AppConstants.defaultEsjZoneBaseUrl,
       ),
+      '8novel': Novel8Source(
+        baseUrl: mergedUrls['8novel'] ?? AppConstants.defaultNovel8BaseUrl,
+      ),
+      'lnovel': LnovelSource(
+        baseUrl: mergedUrls['lnovel'] ?? AppConstants.defaultLnovelBaseUrl,
+      ),
       'copynovel': CopyNovelSource(
         baseUrl: mergedUrls['copynovel'] ?? AppConstants.defaultCopyNovelBaseUrl,
       ),
@@ -84,6 +97,18 @@ class SourceRegistry {
       'jmcomic': JmComicSource(
         baseUrl: mergedUrls['jmcomic'] ?? AppConstants.defaultJmComicBaseUrl,
       ),
+      'dm530': Dm530Source(
+        baseUrl: mergedUrls['dm530'] ?? AppConstants.defaultDm530BaseUrl,
+      ),
+      'musehk': MuseHkSource(
+        baseUrl: mergedUrls['musehk'] ?? AppConstants.defaultMuseHkBaseUrl,
+      ),
+      'anigamer': AniGamerSource(
+        baseUrl: mergedUrls['anigamer'] ?? AppConstants.defaultAniGamerBaseUrl,
+      ),
+      'mikan': MikanSource(
+        baseUrl: mergedUrls['mikan'] ?? AppConstants.defaultMikanBaseUrl,
+      ),
     };
 
     _contentMode = initialContentMode;
@@ -95,6 +120,10 @@ class SourceRegistry {
             _sources[initialNovelSourceId]!.contentMode == AppContentMode.novel
         ? initialNovelSourceId
         : 'bilinovel';
+    _activeAnimeSourceId = _sources.containsKey(initialAnimeSourceId) &&
+            _sources[initialAnimeSourceId]!.contentMode == AppContentMode.anime
+        ? initialAnimeSourceId
+        : 'dm530';
     _activeDarkMangaSourceId = _sources.containsKey(initialDarkMangaSourceId) &&
             _sources[initialDarkMangaSourceId]!.contentMode ==
                 AppContentMode.darkManga
@@ -107,6 +136,7 @@ class SourceRegistry {
   late AppContentMode _contentMode;
   late String _activeMangaSourceId;
   late String _activeNovelSourceId;
+  late String _activeAnimeSourceId;
   late String _activeDarkMangaSourceId;
   late String _activeSourceId;
 
@@ -120,6 +150,10 @@ class SourceRegistry {
 
   List<MangaSource> get novelSources => _sources.values
       .where((s) => s.contentMode == AppContentMode.novel)
+      .toList(growable: false);
+
+  List<MangaSource> get animeSources => _sources.values
+      .where((s) => s.contentMode == AppContentMode.anime)
       .toList(growable: false);
 
   List<MangaSource> get darkMangaSources => _sources.values
@@ -156,6 +190,7 @@ class SourceRegistry {
   String get activeSourceId => activeSource.id;
   String get activeMangaSourceId => _activeMangaSourceId;
   String get activeNovelSourceId => _activeNovelSourceId;
+  String get activeAnimeSourceId => _activeAnimeSourceId;
   String get activeDarkMangaSourceId => _activeDarkMangaSourceId;
 
   String _activeIdForMode(AppContentMode mode) {
@@ -164,6 +199,8 @@ class SourceRegistry {
         return _activeMangaSourceId;
       case AppContentMode.novel:
         return _activeNovelSourceId;
+      case AppContentMode.anime:
+        return _activeAnimeSourceId;
       case AppContentMode.darkManga:
         return _activeDarkMangaSourceId;
     }
@@ -201,6 +238,10 @@ class SourceRegistry {
         return '嗶哩輕小說';
       case 'esjzone':
         return 'ESJ Zone';
+      case '8novel':
+        return '無限輕小說';
+      case 'lnovel':
+        return '輕小說百科';
       case 'copynovel':
         return '拷貝輕小說';
       case 'mock_novel':
@@ -211,6 +252,14 @@ class SourceRegistry {
         return '紳士漫畫';
       case 'jmcomic':
         return '禁漫天堂';
+      case 'dm530':
+        return '風車動漫';
+      case 'musehk':
+        return '木棉花HK';
+      case 'anigamer':
+        return '動畫瘋';
+      case 'mikan':
+        return '蜜柑計劃';
       default:
         return _sources[sourceId]?.name ?? sourceId;
     }
@@ -235,6 +284,9 @@ class SourceRegistry {
         break;
       case AppContentMode.novel:
         _activeNovelSourceId = id;
+        break;
+      case AppContentMode.anime:
+        _activeAnimeSourceId = id;
         break;
       case AppContentMode.darkManga:
         _activeDarkMangaSourceId = id;

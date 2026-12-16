@@ -239,12 +239,24 @@ class BookshelfProvider extends ChangeNotifier {
     required int totalPages,
     int? totalChapterCount,
     String? latestChapterTitle,
+    bool isLatestChapter = false,
   }) async {
     final now = DateTime.now();
     final existing = getProgress(manga);
-    final remainingNewIds = (existing?.newChapterIds ?? const <String>[])
-        .where((id) => id != chapter.id)
-        .toList();
+    final resolvedLatestTitle =
+        latestChapterTitle ?? existing?.latestChapterTitle;
+    final isReadingLatest = isLatestChapter ||
+        (resolvedLatestTitle != null &&
+            resolvedLatestTitle == chapter.title) ||
+        (existing != null &&
+            existing.knownChapterCount > 0 &&
+            chapter.index >= existing.knownChapterCount - 1);
+
+    final remainingNewIds = isReadingLatest
+        ? const <String>[]
+        : (existing?.newChapterIds ?? const <String>[])
+            .where((id) => id != chapter.id)
+            .toList();
     final resolvedDate = ChapterClassifier.maxDate([
       existing?.latestChapterDate,
       manga.normalizedUpdatedDate,
@@ -262,11 +274,19 @@ class BookshelfProvider extends ChangeNotifier {
       lastPageIndex: pageIndex,
       totalPages: totalPages,
       knownChapterCount: totalChapterCount ?? existing?.knownChapterCount ?? 0,
-      latestChapterTitle:
-          latestChapterTitle ?? existing?.latestChapterTitle ?? chapter.title,
+      latestChapterTitle: resolvedLatestTitle ?? chapter.title,
       latestChapterDate: resolvedDate,
-      hasNewChapters: remainingNewIds.isNotEmpty ? (existing?.hasNewChapters ?? false) : false,
+      hasNewChapters: isReadingLatest
+          ? false
+          : (remainingNewIds.isNotEmpty
+              ? (existing?.hasNewChapters ?? false)
+              : false),
       newChapterIds: remainingNewIds,
+      readLatestChapterId:
+          isReadingLatest ? chapter.id : existing?.readLatestChapterId,
+      readLatestUpdatedDate: isReadingLatest
+          ? (resolvedDate ?? existing?.readLatestUpdatedDate)
+          : existing?.readLatestUpdatedDate,
       addedAt: existing?.addedAt,
       lastReadAt: now,
       updatedAt: now,
@@ -376,6 +396,7 @@ class BookshelfProvider extends ChangeNotifier {
         latestChapterDate: resolvedDate,
         hasNewChapters: hasNew,
         newChapterIds: nextNewIds,
+        clearReadLatest: hasNew,
       ),
     );
     _reload();
@@ -458,6 +479,7 @@ class BookshelfProvider extends ChangeNotifier {
                 latestChapterDate: resolvedDate,
                 hasNewChapters: entry.hasNewChapters || hasNew,
                 newChapterIds: nextNewIds,
+                clearReadLatest: hasNew,
                 updatedAt: hasNew ? DateTime.now() : entry.updatedAt,
               ),
             );
@@ -474,12 +496,14 @@ class BookshelfProvider extends ChangeNotifier {
       _reload();
       final noun = switch (resolvedMode) {
         AppContentMode.novel => '輕小說',
+        AppContentMode.anime => '動畫',
         AppContentMode.darkManga => '暗黑漫',
         _ => '漫畫',
       };
+      final unit = resolvedMode == AppContentMode.anime ? '集數' : '章節';
       _lastRefreshMessage = updatedCount > 0
-          ? '發現 $updatedCount 部$noun有新章節'
-          : '已是最新，暫無新章節';
+          ? '發現 $updatedCount 部$noun有新$unit'
+          : '已是最新，暫無新$unit';
     } finally {
       _isCheckingUpdates = false;
       notifyListeners();

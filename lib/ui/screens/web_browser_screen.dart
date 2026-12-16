@@ -27,10 +27,12 @@ class WebBrowserScreen extends StatefulWidget {
     super.key,
     this.initialUrl = AppConstants.defaultWebBrowserUrl,
     this.isNovelMode = false,
+    this.isAnimeMode = false,
   });
 
   final String initialUrl;
   final bool isNovelMode;
+  final bool isAnimeMode;
 
   @override
   State<WebBrowserScreen> createState() => _WebBrowserScreenState();
@@ -507,25 +509,27 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
             : null,
       ),
       body: WebViewWidget(controller: _controller),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _isExtracting ? null : _extractAndOpenReader,
-        icon: _isExtracting
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(
-                _extractAsNovel
-                    ? Icons.article_outlined
-                    : Icons.auto_stories_rounded,
+      floatingActionButton: widget.isAnimeMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _isExtracting ? null : _extractAndOpenReader,
+              icon: _isExtracting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _extractAsNovel
+                          ? Icons.article_outlined
+                          : Icons.auto_stories_rounded,
+                    ),
+              label: Text(
+                _isExtracting
+                    ? '提取中...'
+                    : (_extractAsNovel ? '提取本頁文字閱讀' : '提取本頁圖片閱讀'),
               ),
-        label: Text(
-          _isExtracting
-              ? '提取中...'
-              : (_extractAsNovel ? '提取本頁文字閱讀' : '提取本頁圖片閱讀'),
-        ),
-      ),
+            ),
       bottomNavigationBar: SafeArea(
         child: Container(
           height: 52,
@@ -553,8 +557,18 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                 onPressed: () => _controller.reload(),
                 icon: const Icon(Icons.refresh_rounded),
               ),
-              IconButton(
-                tooltip: _extractAsNovel ? '目前：文字提取（點此切換圖片提取）' : '目前：圖片提取（點此切換文字提取）',
+              if (widget.isAnimeMode)
+                IconButton(
+                  tooltip: '於外部瀏覽器 / App 開啟',
+                  onPressed: () => ExternalUrlLauncher.openUrl(_currentUrl),
+                  icon: Icon(
+                    Icons.open_in_new_rounded,
+                    color: colorScheme.primary,
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: _extractAsNovel ? '目前：文字提取（點此切換圖片提取）' : '目前：圖片提取（點此切換文字提取）',
                 onPressed: () {
                   setState(() => _extractAsNovel = !_extractAsNovel);
                   ScaffoldMessenger.of(context).showSnackBar(

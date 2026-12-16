@@ -58,7 +58,7 @@ class CloudSyncSnapshot {
       'deletedAtByKey': deletedAtByKey.map(
         (k, v) => MapEntry(k, v.toUtc().toIso8601String()),
       ),
-      if (settings != null) 'settings': settings!.toBackupJson(),
+      if (settings != null) 'settings': settings!.toCloudSyncJson(),
       if (settingsUpdatedAt != null)
         'settingsUpdatedAt': settingsUpdatedAt!.toUtc().toIso8601String(),
     };
@@ -214,7 +214,8 @@ abstract class CloudSyncService {
       mergedEntries.add(candidate);
     }
 
-    // Merge settings: use newer timestamp, always preserving local githubToken.
+    // Merge account/source settings while ALWAYS preserving this device's
+    // reading experience, display layout, appearance theme, and githubToken.
     ReaderSettings? mergedSettings = local.settings;
     DateTime? mergedSettingsUpdatedAt = local.settingsUpdatedAt;
     if (remote.settings != null) {
@@ -223,9 +224,25 @@ abstract class CloudSyncService {
               (local.settingsUpdatedAt == null ||
                   remote.settingsUpdatedAt!.isAfter(local.settingsUpdatedAt!)));
       if (useRemote) {
-        mergedSettings = remote.settings!.copyWith(
-          githubToken: local.settings?.githubToken ?? '',
-        );
+        mergedSettings = local.settings != null
+            ? local.settings!.mergeAccountPreferencesFrom(remote.settings!)
+            : ReaderSettings(
+                sourceBaseUrls: remote.settings!.sourceBaseUrls,
+                sourceOrderByMode: remote.settings!.sourceOrderByMode,
+                acceptedDarkMangaWarning:
+                    remote.settings!.acceptedDarkMangaWarning,
+                bookshelfSortOrder: remote.settings!.bookshelfSortOrder,
+                contentMode: remote.settings!.contentMode,
+                activeSourceId: remote.settings!.activeSourceId,
+                activeNovelSourceId: remote.settings!.activeNovelSourceId,
+                activeAnimeSourceId: remote.settings!.activeAnimeSourceId,
+                activeDarkMangaSourceId:
+                    remote.settings!.activeDarkMangaSourceId,
+                showMockSources: remote.settings!.showMockSources,
+                githubRepo: remote.settings!.githubRepo,
+                autoCheckUpdateOnStartup:
+                    remote.settings!.autoCheckUpdateOnStartup,
+              );
         mergedSettingsUpdatedAt = remote.settingsUpdatedAt ?? remote.updatedAt;
       }
     }
@@ -286,6 +303,8 @@ abstract class CloudSyncService {
       latestChapterDate: bestDate,
       hasNewChapters: newer.hasNewChapters,
       newChapterIds: newer.newChapterIds,
+      readLatestChapterId: readSource.readLatestChapterId,
+      readLatestUpdatedDate: readSource.readLatestUpdatedDate,
       addedAt: earliestAdded,
       lastReadAt: readSource.lastReadAt,
       updatedAt: newer.updatedAt,

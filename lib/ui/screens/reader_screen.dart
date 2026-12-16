@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/chapters/chapter_classifier.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/network/web_proxy.dart';
 import '../../models/chapter.dart';
@@ -42,18 +44,23 @@ class ReaderScreen extends StatefulWidget {
   final bool saveProgress;
 
   /// Computes the effective reading column width for Webtoon mode.
-  /// Optimized for large foldables like Samsung Galaxy Z Fold 6.
+  /// Optimized for large foldables like Samsung Galaxy Z Fold 6 and desktop screens.
   static double resolveWebtoonWidth(
     Size viewport,
     ReaderSettings settings,
   ) {
+    final isWideDesktop = viewport.width >= 840;
     switch (settings.webtoonAspectMode) {
       case WebtoonAspectMode.fullWidth:
-        return viewport.width;
+        return isWideDesktop
+            ? (viewport.width * 0.48).clamp(480.0, 680.0)
+            : viewport.width;
       case WebtoonAspectMode.ratio4x3:
-        return (viewport.height * 3 / 4).clamp(240.0, viewport.width);
+        final maxW = isWideDesktop ? 720.0 : viewport.width;
+        return (viewport.height * 3 / 4).clamp(240.0, maxW.clamp(240.0, viewport.width));
       case WebtoonAspectMode.ratio9x16:
-        return (viewport.height * 9 / 16).clamp(240.0, viewport.width);
+        final maxW = isWideDesktop ? 560.0 : viewport.width;
+        return (viewport.height * 9 / 16).clamp(240.0, maxW.clamp(240.0, viewport.width));
       case WebtoonAspectMode.custom:
         return (viewport.width * settings.webtoonWidthFraction)
             .clamp(240.0, viewport.width);
@@ -323,7 +330,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _saveProgress() {
-    if (!widget.saveProgress || _pages.isEmpty) return;
+    if (!widget.saveProgress || !mounted || _pages.isEmpty) return;
+    final latestPrimary =
+        ChapterClassifier.pickLatestPrimaryChapter(widget.chapters);
+    final isLatest = !_hasNextChapter ||
+        (latestPrimary != null && latestPrimary.id == _currentChapter.id);
     context.read<BookshelfProvider>().updateReadingProgress(
           manga: widget.manga,
           chapter: _currentChapter,
@@ -332,6 +343,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           totalChapterCount: widget.chapters.length,
           latestChapterTitle:
               widget.chapters.isNotEmpty ? widget.chapters.last.title : null,
+          isLatestChapter: isLatest,
         );
   }
 
@@ -564,10 +576,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         const Text('自訂寬度', style: TextStyle(fontSize: 13)),
                         Expanded(
                           child: Slider(
-                            value: settings.webtoonWidthFraction,
-                            min: 0.45,
+                            value: settings.webtoonWidthFraction.clamp(0.25, 1.0),
+                            min: 0.25,
                             max: 1.0,
-                            divisions: 11,
+                            divisions: 15,
                             label:
                                 '${(settings.webtoonWidthFraction * 100).round()}%',
                             onChanged: settingsProvider.setWebtoonWidthFraction,
@@ -962,10 +974,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
             maxScale: 4.0,
             panEnabled: _isWebtoonZoomed,
             scaleEnabled: true,
-            child: Center(
-              child: SizedBox(
-                width: columnWidth,
-                child: ListView.builder(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerSignal: (event) {
+                if (event is PointerScrollEvent &&
+                    !HardwareKeyboard.instance.isControlPressed) {
+                  GestureBinding.instance.pointerSignalResolver.register(
+                    event,
+                    (PointerSignalEvent resolved) {
+                      final scroll = resolved as PointerScrollEvent;
+                      if (!_webtoonScrollController.hasClients) return;
+                      final pos = _webtoonScrollController.position;
+                      final target = (pos.pixels + scroll.scrollDelta.dy)
+                          .clamp(0.0, pos.maxScrollExtent);
+                      _webtoonScrollController.jumpTo(target);
+                    },
+                  );
+                }
+              },
+              child: Center(
+                child: SizedBox(
+                  width: columnWidth,
+                  child: ListView.builder(
                   controller: _webtoonScrollController,
                   physics: _isWebtoonZoomed
                       ? const NeverScrollableScrollPhysics()
@@ -1046,6 +1076,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ),
             ),
+            ),
           ),
         ),
         if (_isWebtoonZoomed)
@@ -1073,64 +1104,131 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  /// 日漫模式：支援單頁翻頁與大螢幕雙頁跨頁模式（含雙指縮放）
+  /// 日漫模式：支援單頁翻頁、大螢幕雙頁跨頁模式、靠左右側點擊直接揭頁（含雙指縮放）
   Widget _buildMangaPageView(ReaderSettings settings) {
     final doublePage = settings.doublePageSpread;
     final totalSlots = _spreadCount(doublePage);
+    final viewport = MediaQuery.of(context).size;
+    final isWideDesktop = viewport.width >= 840;
 
-    return PageView.builder(
-      controller: _pageController,
-      reverse: settings.rightToLeft,
-      physics: _isCurrentPageZoomed
-          ? const NeverScrollableScrollPhysics()
-          : const BouncingScrollPhysics(),
-      itemCount: totalSlots,
-      onPageChanged: (slot) => _onSlotChanged(slot, doublePage),
-      itemBuilder: (context, slot) {
-        if (!doublePage) {
-          final page = _pages[slot];
-          return ReaderZoomablePage(
-            key: ValueKey('${_currentChapter.id}_$slot'),
-            imageUrl: page.imageUrl,
-            headers: page.headers,
-            localFilePath: page.localFilePath,
-            pageNumber: slot + 1,
-            onZoomChanged: (zoomed) {
-              if (mounted && zoomed != _isCurrentPageZoomed) {
-                setState(() => _isCurrentPageZoomed = zoomed);
-              }
-            },
-          );
-        }
+    return Stack(
+      children: [
+        PageView.builder(
+          controller: _pageController,
+          reverse: settings.rightToLeft,
+          physics: _isCurrentPageZoomed
+              ? const NeverScrollableScrollPhysics()
+              : const BouncingScrollPhysics(),
+          itemCount: totalSlots,
+          onPageChanged: (slot) => _onSlotChanged(slot, doublePage),
+          itemBuilder: (context, slot) {
+            if (!doublePage) {
+              final page = _pages[slot];
+              return ReaderZoomablePage(
+                key: ValueKey('${_currentChapter.id}_$slot'),
+                imageUrl: page.imageUrl,
+                headers: page.headers,
+                localFilePath: page.localFilePath,
+                pageNumber: slot + 1,
+                onZoomChanged: (zoomed) {
+                  if (mounted && zoomed != _isCurrentPageZoomed) {
+                    setState(() => _isCurrentPageZoomed = zoomed);
+                  }
+                },
+                onWheelStep: (step) => _stepSlot(step, false),
+              );
+            }
 
-        final firstIdx = slot * 2;
-        final secondIdx = firstIdx + 1;
-        final firstPage = _pages[firstIdx];
-        final secondPage = secondIdx < _pages.length ? _pages[secondIdx] : null;
+            final firstIdx = slot * 2;
+            final secondIdx = firstIdx + 1;
+            final firstPage = _pages[firstIdx];
+            final secondPage = secondIdx < _pages.length ? _pages[secondIdx] : null;
 
-        // In RTL manga reading, the earlier page sits on the RIGHT and next page on the LEFT.
-        final leftPage = settings.rightToLeft ? secondPage : firstPage;
-        final rightPage = settings.rightToLeft ? firstPage : secondPage;
+            // In RTL manga reading, the earlier page sits on the RIGHT and next page on the LEFT.
+            final leftPage = settings.rightToLeft ? secondPage : firstPage;
+            final rightPage = settings.rightToLeft ? firstPage : secondPage;
 
-        return InteractiveViewer(
-          minScale: 1.0,
-          maxScale: 3.5,
-          child: Row(
-            children: [
-              Expanded(
-                child: leftPage != null
-                    ? _buildSpreadImage(leftPage, alignRight: true)
-                    : const SizedBox.shrink(),
+            return InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 3.5,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent &&
+                      !HardwareKeyboard.instance.isControlPressed) {
+                    GestureBinding.instance.pointerSignalResolver.register(
+                      event,
+                      (PointerSignalEvent resolved) {
+                        final scroll = resolved as PointerScrollEvent;
+                        _stepSlot(scroll.scrollDelta.dy < 0 ? -1 : 1, true);
+                      },
+                    );
+                  }
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: leftPage != null
+                          ? _buildSpreadImage(leftPage, alignRight: true)
+                          : const SizedBox.shrink(),
+                    ),
+                    Expanded(
+                      child: rightPage != null
+                          ? _buildSpreadImage(rightPage, alignRight: false)
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
               ),
-              Expanded(
-                child: rightPage != null
-                    ? _buildSpreadImage(rightPage, alignRight: false)
-                    : const SizedBox.shrink(),
-              ),
-            ],
+            );
+          },
+        ),
+        if (!_isCurrentPageZoomed)
+          Positioned.fill(
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 32,
+                  child: _MangaEdgeTurnZone(
+                    key: const ValueKey('manga_turn_left_zone'),
+                    isLeft: true,
+                    showDesktopHint: isWideDesktop && !_showOverlay,
+                    label: settings.rightToLeft ? '下一頁' : '上一頁',
+                    onTap: () {
+                      if (_showOverlay) {
+                        _toggleOverlay();
+                        return;
+                      }
+                      final delta = settings.rightToLeft ? 1 : -1;
+                      _stepSlot(delta, doublePage);
+                    },
+                  ),
+                ),
+                const Expanded(
+                  flex: 36,
+                  child: SizedBox.expand(),
+                ),
+                Expanded(
+                  flex: 32,
+                  child: _MangaEdgeTurnZone(
+                    key: const ValueKey('manga_turn_right_zone'),
+                    isLeft: false,
+                    showDesktopHint: isWideDesktop && !_showOverlay,
+                    label: settings.rightToLeft ? '上一頁' : '下一頁',
+                    onTap: () {
+                      if (_showOverlay) {
+                        _toggleOverlay();
+                        return;
+                      }
+                      final delta = settings.rightToLeft ? -1 : 1;
+                      _stepSlot(delta, doublePage);
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
-      },
+      ],
     );
   }
 
@@ -1567,6 +1665,83 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MangaEdgeTurnZone extends StatefulWidget {
+  const _MangaEdgeTurnZone({
+    super.key,
+    required this.isLeft,
+    required this.showDesktopHint,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool isLeft;
+  final bool showDesktopHint;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_MangaEdgeTurnZone> createState() => _MangaEdgeTurnZoneState();
+}
+
+class _MangaEdgeTurnZoneState extends State<_MangaEdgeTurnZone> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: widget.onTap,
+        child: SizedBox.expand(
+          child: widget.showDesktopHint
+              ? Align(
+                  alignment:
+                      widget.isLeft ? Alignment.centerLeft : Alignment.centerRight,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 140),
+                    opacity: _hovered ? 0.9 : 0.0,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.62),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            widget.isLeft
+                                ? Icons.chevron_left_rounded
+                                : Icons.chevron_right_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                          Text(
+                            widget.label,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : null,
         ),
       ),
     );
