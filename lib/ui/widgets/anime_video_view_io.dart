@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/platform/screen_orientation_helper.dart';
 import '../../core/video/anime_player_html_builder.dart';
 import '../../models/anime_video_source.dart';
 
@@ -260,24 +261,18 @@ class _NativeFullscreenVideoRouteState
   @override
   void dispose() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations(const []);
+    ScreenOrientationHelper.reset();
     widget.onExit();
     super.dispose();
   }
 
   Future<void> _applyOrientation({required bool landscape}) async {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    await SystemChrome.setPreferredOrientations(
-      landscape
-          ? const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
-          : const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.portraitDown,
-            ],
-    );
+    if (landscape) {
+      await ScreenOrientationHelper.setLandscape();
+    } else {
+      await ScreenOrientationHelper.setPortrait();
+    }
   }
 
   Future<void> _toggleOrientation() async {

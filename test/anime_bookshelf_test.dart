@@ -11,6 +11,7 @@ import 'package:minimal_manga_reader/models/manga.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
 import 'package:minimal_manga_reader/models/source_browse.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
+import 'package:minimal_manga_reader/providers/search_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
 import 'package:minimal_manga_reader/sources/anime1_ai_source.dart';
@@ -165,12 +166,26 @@ void main() {
         });
 
       final giri = GirigiriSource(dio: giriDio);
-      // Verify Monday..Sunday weekday genres are exposed at the front of browseOptions.
-      final genreKeys =
-          giri.browseOptions.genreOptions.map((g) => g.key).toList();
+      // Verify '本季新番' ('season') appears right after '評分最高' ('score').
       expect(
-        genreKeys.sublist(1, 8),
+        giri.browseOptions.sortOptions.map((s) => s.key).toList(),
+        ['', 'hits', 'score', 'season'],
+      );
+      expect(giri.browseOptions.sortOptions.last.label, '本季新番');
+
+      // Normal sorts hide weekday chips; 'season' reveals 全部新番 + 週一..週日新番.
+      final defaultGenreKeys =
+          giri.browseOptions.genreOptionsForSort('').map((g) => g.key).toList();
+      expect(defaultGenreKeys.any((k) => k.startsWith('weekday:')), isFalse);
+
+      final seasonGenreKeys = giri.browseOptions
+          .genreOptionsForSort('season')
+          .map((g) => g.key)
+          .toList();
+      expect(
+        seasonGenreKeys,
         [
+          '',
           'weekday:1',
           'weekday:2',
           'weekday:3',
@@ -181,8 +196,17 @@ void main() {
         ],
       );
 
+      // Selecting '本季新番' with empty genreKey loads all seasonal anime ordered by weekday.
+      final allSeasonList = await giri.browseManga(
+        filter: const SourceBrowseFilter(sortKey: 'season'),
+      );
+      expect(allSeasonList.map((m) => m.id).toList(), ['27235', '27211']);
+
       final monList = await giri.browseManga(
-        filter: const SourceBrowseFilter(genreKey: 'weekday:1'),
+        filter: const SourceBrowseFilter(
+          sortKey: 'season',
+          genreKey: 'weekday:1',
+        ),
       );
       expect(monList.length, 1);
       expect(monList.first.id, '27235');
@@ -190,11 +214,31 @@ void main() {
       expect(monList.first.latestChapterTitle, '更新至10集 / 23點30分');
 
       final wedList = await giri.browseManga(
-        filter: const SourceBrowseFilter(genreKey: 'weekday:3'),
+        filter: const SourceBrowseFilter(
+          sortKey: 'season',
+          genreKey: 'weekday:3',
+        ),
       );
       expect(wedList.length, 1);
       expect(wedList.first.title, 'Re：从零开始 & 异世界');
       expect(wedList.first.coverUrl, 'https://jpg.girigirilove.com/upload/vod/rezero.webp');
+
+      // SearchProvider automatically resets incompatible genreKey when toggling 'season'.
+      final searchRegistry = SourceRegistry()
+        ..register(giri)
+        ..setContentMode(AppContentMode.anime)
+        ..setActiveSource('girigiri');
+      final searchProvider = SearchProvider(
+        storage: MemoryLocalStorageService(),
+        sourceRegistry: searchRegistry,
+      );
+      await searchProvider.setSortKey('season');
+      await searchProvider.setGenreKey('weekday:3');
+      expect(searchProvider.activeFilter.sortKey, 'season');
+      expect(searchProvider.activeFilter.genreKey, 'weekday:3');
+      await searchProvider.setSortKey('');
+      expect(searchProvider.activeFilter.sortKey, '');
+      expect(searchProvider.activeFilter.genreKey, '');
 
       final list = await giri.browseManga();
       expect(list.length, 1);

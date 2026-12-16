@@ -12,6 +12,7 @@ class SourceBrowseOptions {
   const SourceBrowseOptions({
     this.sortOptions = const [],
     this.genreOptions = const [],
+    this.genreOptionsBySortKey = const {},
     this.initialSortKey,
     this.initialGenreKey,
     this.showFiltersDuringSearch = false,
@@ -19,11 +20,22 @@ class SourceBrowseOptions {
 
   final List<SourceFilterOption> sortOptions;
   final List<SourceFilterOption> genreOptions;
+
+  /// Optional sort-specific genre chips (e.g. GiriGiri shows Monday..Sunday
+  /// weekday tabs only when the `season` ("本季新番") sort option is selected).
+  final Map<String, List<SourceFilterOption>> genreOptionsBySortKey;
+
   final String? initialSortKey;
   final String? initialGenreKey;
   final bool showFiltersDuringSearch;
 
-  bool get hasFilters => sortOptions.isNotEmpty || genreOptions.isNotEmpty;
+  bool get hasFilters =>
+      sortOptions.isNotEmpty ||
+      genreOptions.isNotEmpty ||
+      genreOptionsBySortKey.isNotEmpty;
+
+  List<SourceFilterOption> genreOptionsForSort(String sortKey) =>
+      genreOptionsBySortKey[sortKey] ?? genreOptions;
 
   String get defaultSortKey =>
       initialSortKey ?? (sortOptions.isNotEmpty ? sortOptions.first.key : '');

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/chapters/chapter_classifier.dart';
 import '../../core/platform/external_url_launcher.dart';
+import '../../core/platform/screen_orientation_helper.dart';
 import '../../models/anime_video_source.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
@@ -44,6 +45,7 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
   String? _error;
   bool _isFullscreen = false;
   bool _isLandscape = false;
+  bool _hasSyncedInitialOrientation = false;
   bool _autoPlayNext = true;
   double _playbackRate = 1.0;
   int _reloadNonce = 0;
@@ -65,6 +67,16 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_hasSyncedInitialOrientation) {
+      _hasSyncedInitialOrientation = true;
+      final size = MediaQuery.sizeOf(context);
+      _isLandscape = size.width > size.height;
+    }
+  }
+
+  @override
   void dispose() {
     if (_isFullscreen || _isLandscape) {
       _restoreSystemUi();
@@ -75,22 +87,16 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
   Future<void> _restoreSystemUi() async {
     if (kIsWeb) return;
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    await SystemChrome.setPreferredOrientations(const []);
+    await ScreenOrientationHelper.reset();
   }
 
   Future<void> _applyOrientation({required bool landscape}) async {
     if (kIsWeb) return;
-    await SystemChrome.setPreferredOrientations(
-      landscape
-          ? const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
-          : const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.portraitDown,
-            ],
-    );
+    if (landscape) {
+      await ScreenOrientationHelper.setLandscape();
+    } else {
+      await ScreenOrientationHelper.setPortrait();
+    }
   }
 
   /// Toggles fullscreen mode. On normal phones, entering fullscreen always

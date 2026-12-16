@@ -83,16 +83,10 @@ class GirigiriSource extends MangaSource {
           SourceFilterOption(key: '', label: '最新更新'),
           SourceFilterOption(key: 'hits', label: '人氣最高'),
           SourceFilterOption(key: 'score', label: '評分最高'),
+          SourceFilterOption(key: 'season', label: '本季新番'),
         ],
         genreOptions: [
           SourceFilterOption(key: '', label: '全部'),
-          SourceFilterOption(key: 'weekday:1', label: '週一新番'),
-          SourceFilterOption(key: 'weekday:2', label: '週二新番'),
-          SourceFilterOption(key: 'weekday:3', label: '週三新番'),
-          SourceFilterOption(key: 'weekday:4', label: '週四新番'),
-          SourceFilterOption(key: 'weekday:5', label: '週五新番'),
-          SourceFilterOption(key: 'weekday:6', label: '週六新番'),
-          SourceFilterOption(key: 'weekday:7', label: '週日新番'),
           SourceFilterOption(key: '奇幻', label: '奇幻'),
           SourceFilterOption(key: '异世界', label: '異世界'),
           SourceFilterOption(key: '热血', label: '熱血'),
@@ -109,6 +103,18 @@ class GirigiriSource extends MangaSource {
           SourceFilterOption(key: '机甲', label: '機甲'),
           SourceFilterOption(key: '剧情', label: '劇情'),
         ],
+        genreOptionsBySortKey: {
+          'season': [
+            SourceFilterOption(key: '', label: '全部新番'),
+            SourceFilterOption(key: 'weekday:1', label: '週一新番'),
+            SourceFilterOption(key: 'weekday:2', label: '週二新番'),
+            SourceFilterOption(key: 'weekday:3', label: '週三新番'),
+            SourceFilterOption(key: 'weekday:4', label: '週四新番'),
+            SourceFilterOption(key: 'weekday:5', label: '週五新番'),
+            SourceFilterOption(key: 'weekday:6', label: '週六新番'),
+            SourceFilterOption(key: 'weekday:7', label: '週日新番'),
+          ],
+        },
         initialSortKey: '',
         initialGenreKey: '',
       );
@@ -143,13 +149,17 @@ class GirigiriSource extends MangaSource {
     int page = 1,
   }) async {
     final safePage = page < 1 ? 1 : page;
-    if (filter.genreKey.startsWith('weekday:')) {
+    if (filter.sortKey == 'season' || filter.genreKey.startsWith('weekday:')) {
       if (safePage > 1) return const [];
-      final week = int.tryParse(filter.genreKey.substring(8).trim());
-      if (week != null && week >= 1 && week <= 7) {
-        final data = await _getJson('App2/weekList');
-        return parseWeekListJson(data, week: week, baseUrl: _baseUrl);
+      int? targetWeek;
+      if (filter.genreKey.startsWith('weekday:')) {
+        final parsed = int.tryParse(filter.genreKey.substring(8).trim());
+        if (parsed != null && parsed >= 1 && parsed <= 7) {
+          targetWeek = parsed;
+        }
       }
+      final data = await _getJson('App2/weekList');
+      return parseWeekListJson(data, week: targetWeek, baseUrl: _baseUrl);
     }
     final data = await _getJson(
       'Vod/get_list',
@@ -277,30 +287,41 @@ class GirigiriSource extends MangaSource {
     '週日新番',
   ];
 
-  /// Parses `GET /api.php/App2/weekList` for a specific weekday (`1` = 週一 .. `7` = 週日).
+  /// Parses `GET /api.php/App2/weekList` for a specific weekday (`1` = 週一 .. `7` = 週日),
+  /// or returns all seasonal anime across Monday..Sunday when [week] is `null`.
   static List<Manga> parseWeekListJson(
     Map<String, dynamic> decoded, {
-    required int week,
+    int? week,
     required String baseUrl,
   }) {
     final info = decoded['info'];
     if (info is! List) return const [];
     final normalizedBase = _normalizeBaseUrl(baseUrl);
-    final weekLabel =
-        (week >= 1 && week <= 7) ? _weekdayLabels[week] : '新番表';
 
-    final out = <Manga>[];
-    final seenIds = <String>{};
+    final groups = <({int groupWeek, List<dynamic> videos})>[];
     for (final rawGroup in info) {
       if (rawGroup is! Map) continue;
       final groupWeek = rawGroup['week'] is num
           ? (rawGroup['week'] as num).toInt()
           : int.tryParse(rawGroup['week']?.toString() ?? '');
-      if (groupWeek != week) continue;
+      if (groupWeek == null) continue;
+      if (week != null && groupWeek != week) continue;
 
       final videos = rawGroup['video'];
       if (videos is! List) continue;
-      for (final raw in videos) {
+      groups.add((groupWeek: groupWeek, videos: videos));
+    }
+
+    groups.sort((a, b) => a.groupWeek.compareTo(b.groupWeek));
+
+    final out = <Manga>[];
+    final seenIds = <String>{};
+    for (final group in groups) {
+      final weekLabel = (group.groupWeek >= 1 && group.groupWeek <= 7)
+          ? _weekdayLabels[group.groupWeek]
+          : '本季新番';
+
+      for (final raw in group.videos) {
         if (raw is! Map) continue;
         final vodId = raw['vod_id']?.toString().trim() ?? '';
         final title =

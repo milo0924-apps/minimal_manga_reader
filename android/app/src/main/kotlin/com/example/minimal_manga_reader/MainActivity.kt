@@ -1,6 +1,7 @@
 package com.example.minimal_manga_reader
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -76,6 +77,21 @@ class MainActivity : FlutterActivity() {
                             result.success("launched")
                         } catch (e: Exception) {
                             result.success("failed")
+                        }
+                    }
+
+                    "setOrientation" -> {
+                        val mode = call.argument<String>("mode") ?: "unspecified"
+                        try {
+                            requestedOrientation = when (mode) {
+                                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                "sensor_landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
                         }
                     }
 

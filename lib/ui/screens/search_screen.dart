@@ -363,6 +363,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final viewMode = settings.settings.searchViewMode;
     final browseOptions = search.activeBrowseOptions;
     final activeFilter = search.activeFilter;
+    final activeGenreOptions =
+        browseOptions.genreOptionsForSort(activeFilter.sortKey);
     final isBrowsingCatalog = _controller.text.trim().isEmpty;
     final showFilters =
         (isBrowsingCatalog || browseOptions.showFiltersDuringSearch) &&
@@ -606,12 +608,12 @@ class _SearchScreenState extends State<SearchScreen> {
                         },
                       ),
                     ),
-                  if (browseOptions.genreOptions.isNotEmpty)
+                  if (activeGenreOptions.isNotEmpty)
                     SizedBox(
                       height: 40,
                       child: Row(
                         children: [
-                          if (kIsWeb && browseOptions.genreOptions.length > 4)
+                          if (kIsWeb && activeGenreOptions.length > 4)
                             IconButton(
                               tooltip: '向左捲動分類',
                               visualDensity: VisualDensity.compact,
@@ -634,17 +636,17 @@ class _SearchScreenState extends State<SearchScreen> {
                               controller: _genreBarController,
                               padding: EdgeInsets.symmetric(
                                 horizontal: (kIsWeb &&
-                                        browseOptions.genreOptions.length > 4)
+                                        activeGenreOptions.length > 4)
                                     ? 4
                                     : 14,
                                 vertical: 4,
                               ),
                               scrollDirection: Axis.horizontal,
-                              itemCount: browseOptions.genreOptions.length,
+                              itemCount: activeGenreOptions.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 6),
                               itemBuilder: (context, idx) {
-                                final opt = browseOptions.genreOptions[idx];
+                                final opt = activeGenreOptions[idx];
                                 final selected =
                                     activeFilter.genreKey == opt.key;
                                 final IconData? leadingIcon = switch (opt.key) {
@@ -674,7 +676,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               },
                             ),
                           ),
-                          if (kIsWeb && browseOptions.genreOptions.length > 4)
+                          if (kIsWeb && activeGenreOptions.length > 4)
                             IconButton(
                               tooltip: '向右捲動分類',
                               visualDensity: VisualDensity.compact,

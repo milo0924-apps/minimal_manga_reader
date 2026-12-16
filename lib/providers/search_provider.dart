@@ -71,8 +71,17 @@ class SearchProvider extends ChangeNotifier {
   static String _itemKey(Manga m) => '${m.sourceId}::${m.id}';
 
   Future<void> setSortKey(String sortKey) async {
-    final id = _sourceRegistry.activeSource.id;
-    _filtersBySource[id] = activeFilter.copyWith(sortKey: sortKey);
+    final source = _sourceRegistry.activeSource;
+    final current = activeFilter;
+    final validGenres = source.browseOptions.genreOptionsForSort(sortKey);
+    final genreStillValid = validGenres.any((g) => g.key == current.genreKey);
+    final nextGenreKey = genreStillValid
+        ? current.genreKey
+        : (validGenres.isNotEmpty ? validGenres.first.key : '');
+    _filtersBySource[source.id] = current.copyWith(
+      sortKey: sortKey,
+      genreKey: nextGenreKey,
+    );
     notifyListeners();
     await search(_lastQuery);
   }
