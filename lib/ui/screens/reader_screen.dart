@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -20,6 +19,7 @@ import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/local_file_image.dart';
 import '../widgets/manga_page_image.dart';
+import '../widgets/no_wheel_zoom_interactive_viewer.dart';
 import '../widgets/reader_zoomable_page.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -1171,32 +1171,26 @@ class _ReaderScreenState extends State<ReaderScreen> {
           behavior: HitTestBehavior.translucent,
           onDoubleTapDown: (d) => _webtoonDoubleTapDetails = d,
           onDoubleTap: _handleWebtoonDoubleTap,
-          child: InteractiveViewer(
+          child: NoWheelZoomInteractiveViewer(
             key: const ValueKey('webtoon_interactive_viewer'),
             transformationController: _webtoonTransformController,
             minScale: 1.0,
             maxScale: 4.0,
             panEnabled: _isWebtoonZoomed,
-            scaleEnabled: true,
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: (event) {
-                if (event is PointerScrollEvent &&
-                    !HardwareKeyboard.instance.isControlPressed) {
-                  GestureBinding.instance.pointerSignalResolver.register(
-                    event,
-                    (PointerSignalEvent resolved) {
-                      final scroll = resolved as PointerScrollEvent;
-                      if (!_webtoonScrollController.hasClients) return;
-                      final pos = _webtoonScrollController.position;
-                      final target = (pos.pixels + scroll.scrollDelta.dy)
-                          .clamp(0.0, pos.maxScrollExtent);
-                      _webtoonScrollController.jumpTo(target);
-                    },
-                  );
-                }
-              },
-              child: Center(
+            onMouseWheelScroll: (scroll) {
+              if (_isWebtoonZoomed) {
+                final m = _webtoonTransformController.value.clone()
+                  ..translateByDouble(0.0, -scroll.scrollDelta.dy, 0.0, 1.0);
+                _webtoonTransformController.value = m;
+                return;
+              }
+              if (!_webtoonScrollController.hasClients) return;
+              final pos = _webtoonScrollController.position;
+              final target = (pos.pixels + scroll.scrollDelta.dy)
+                  .clamp(0.0, pos.maxScrollExtent);
+              _webtoonScrollController.jumpTo(target);
+            },
+            child: Center(
                 child: SizedBox(
                   width: columnWidth,
                   child: ListView.builder(
@@ -1280,7 +1274,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ),
             ),
-            ),
           ),
         ),
         if (_isWebtoonZoomed)
@@ -1360,37 +1353,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
               final leftPage = settings.rightToLeft ? secondPage : firstPage;
               final rightPage = settings.rightToLeft ? firstPage : secondPage;
 
-              return InteractiveViewer(
+              return NoWheelZoomInteractiveViewer(
                 minScale: 1.0,
                 maxScale: 3.5,
-                child: Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerSignal: (event) {
-                    if (event is PointerScrollEvent &&
-                        !HardwareKeyboard.instance.isControlPressed) {
-                      GestureBinding.instance.pointerSignalResolver.register(
-                        event,
-                        (PointerSignalEvent resolved) {
-                          final scroll = resolved as PointerScrollEvent;
-                          _stepSlot(scroll.scrollDelta.dy < 0 ? -1 : 1, true);
-                        },
-                      );
-                    }
-                  },
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: leftPage != null
-                            ? _buildSpreadImage(leftPage, alignRight: true)
-                            : const SizedBox.shrink(),
-                      ),
-                      Expanded(
-                        child: rightPage != null
-                            ? _buildSpreadImage(rightPage, alignRight: false)
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
+                onMouseWheelScroll: (scroll) {
+                  _stepSlot(scroll.scrollDelta.dy < 0 ? -1 : 1, true);
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: leftPage != null
+                          ? _buildSpreadImage(leftPage, alignRight: true)
+                          : const SizedBox.shrink(),
+                    ),
+                    Expanded(
+                      child: rightPage != null
+                          ? _buildSpreadImage(rightPage, alignRight: false)
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ),
               );
             },

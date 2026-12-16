@@ -139,6 +139,7 @@ class ReaderSettings {
     this.novelLineHeight = 1.75,
     this.novelReaderTheme = NovelReaderTheme.dark,
     this.novelReadingMode = NovelReadingMode.paged,
+    this.novelShowVolumeTotalPages = false,
     this.preferTraditionalChinese = true,
     this.themePreference = AppThemePreference.dark,
     this.githubRepo = AppConstants.defaultGitHubRepo,
@@ -230,6 +231,10 @@ class ReaderSettings {
 
   /// Horizontal paged turning (`paged`, default) vs vertical scroll (`scroll`) inside NovelReaderScreen.
   final NovelReadingMode novelReadingMode;
+
+  /// When true, NovelReaderScreen displays cumulative page numbers across the
+  /// entire loaded volume instead of only the current section.
+  final bool novelShowVolumeTotalPages;
 
   /// When true (default), all titles, chapter names, and novel prose are displayed
   /// in Traditional Chinese; toggling switches to Simplified Chinese.
@@ -334,6 +339,7 @@ class ReaderSettings {
     double? novelLineHeight,
     NovelReaderTheme? novelReaderTheme,
     NovelReadingMode? novelReadingMode,
+    bool? novelShowVolumeTotalPages,
     bool? preferTraditionalChinese,
     AppThemePreference? themePreference,
     String? githubRepo,
@@ -378,6 +384,8 @@ class ReaderSettings {
       novelLineHeight: novelLineHeight ?? this.novelLineHeight,
       novelReaderTheme: novelReaderTheme ?? this.novelReaderTheme,
       novelReadingMode: novelReadingMode ?? this.novelReadingMode,
+      novelShowVolumeTotalPages:
+          novelShowVolumeTotalPages ?? this.novelShowVolumeTotalPages,
       preferTraditionalChinese:
           preferTraditionalChinese ?? this.preferTraditionalChinese,
       themePreference: themePreference ?? this.themePreference,
@@ -427,6 +435,7 @@ class ReaderSettings {
         'novelLineHeight': novelLineHeight,
         'novelReaderTheme': novelReaderTheme.name,
         'novelReadingMode': novelReadingMode.name,
+        'novelShowVolumeTotalPages': novelShowVolumeTotalPages,
         'preferTraditionalChinese': preferTraditionalChinese,
         'themePreference': themePreference.name,
         'githubRepo': githubRepo,
@@ -609,6 +618,8 @@ class ReaderSettings {
         (m) => m.name == json['novelReadingMode'],
         orElse: () => NovelReadingMode.paged,
       ),
+      novelShowVolumeTotalPages:
+          json['novelShowVolumeTotalPages'] as bool? ?? false,
       preferTraditionalChinese:
           json['preferTraditionalChinese'] as bool? ?? true,
       themePreference: AppThemePreference.values.firstWhere(

@@ -243,6 +243,11 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(novelReadingMode: mode));
   }
 
+  Future<void> setNovelShowVolumeTotalPages(bool value) async {
+    if (_settings.novelShowVolumeTotalPages == value) return;
+    await _update(_settings.copyWith(novelShowVolumeTotalPages: value));
+  }
+
   Future<void> setPreferTraditionalChinese(bool value) async {
     if (_settings.preferTraditionalChinese == value) return;
     await _update(_settings.copyWith(preferTraditionalChinese: value));

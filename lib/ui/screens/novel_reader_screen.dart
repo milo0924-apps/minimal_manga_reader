@@ -42,6 +42,13 @@ class NovelReaderScreen extends StatefulWidget {
   State<NovelReaderScreen> createState() => _NovelReaderScreenState();
 }
 
+enum _NovelHudPanel {
+  pages,
+  brightness,
+  theme,
+  typography,
+}
+
 class _NovelReaderScreenState extends State<NovelReaderScreen> {
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
@@ -54,11 +61,15 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
   bool _isLoading = true;
   String? _error;
   bool _showControls = false;
+  _NovelHudPanel? _activeHudPanel;
 
   // Pagination cache to keep page swiping smooth at 60 FPS.
   String _cachedPaginationKey = '';
   List<NovelPageSlice> _cachedPages = const [];
+  String _cachedVolumeKey = '';
+  List<int> _cachedSectionPageCounts = const [];
   bool _jumpToLastPageOnSectionLoad = false;
+  int _pendingTargetPageInSection = -1;
 
   Chapter get _currentChapter => widget.chapters[_chapterIndex];
 
@@ -96,6 +107,9 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
       _isLoading = true;
       _error = null;
       _cachedPaginationKey = '';
+      _cachedVolumeKey = '';
+      _cachedSectionPageCounts = const [];
+      _pendingTargetPageInSection = -1;
     });
 
     try {
@@ -219,7 +233,97 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
   }
 
   void _toggleControls() {
-    setState(() => _showControls = !_showControls);
+    setState(() {
+      _showControls = !_showControls;
+      if (!_showControls) {
+        _activeHudPanel = null;
+      }
+    });
+  }
+
+  void _toggleHudPanel(_NovelHudPanel panel) {
+    setState(() {
+      _activeHudPanel = _activeHudPanel == panel ? null : panel;
+    });
+  }
+
+  void _ensureVolumePageCounts({
+    required List<NovelSection> sections,
+    required TextStyle bodyStyle,
+    required double pageWidth,
+    required double pageHeight,
+    required bool preferTrad,
+  }) {
+    if (sections.isEmpty) return;
+    final key =
+        '$_chapterIndex|${sections.length}|${pageWidth.round()}x${pageHeight.round()}|'
+        '${bodyStyle.fontSize}|${bodyStyle.height}|$preferTrad';
+    if (_cachedVolumeKey == key &&
+        _cachedSectionPageCounts.length == sections.length) {
+      return;
+    }
+    final counts = <int>[];
+    for (var i = 0; i < sections.length; i++) {
+      if (i == _sectionIndex && _cachedPages.isNotEmpty) {
+        counts.add(_cachedPages.length);
+      } else {
+        final sec = sections[i];
+        final pages = NovelPaginator.paginate(
+          bodyText: _tx(sec.text, preferTrad),
+          textStyle: bodyStyle,
+          maxWidth: pageWidth,
+          maxHeight: pageHeight,
+          imageUrl: sec.isImage ? sec.imageUrl : null,
+          firstPageHeaderReserve: 84.0,
+        );
+        counts.add(pages.isEmpty ? 1 : pages.length);
+      }
+    }
+    _cachedVolumeKey = key;
+    _cachedSectionPageCounts = counts;
+  }
+
+  int get _volumeTotalPages {
+    if (_cachedSectionPageCounts.isEmpty) {
+      return _cachedPages.isEmpty ? 1 : _cachedPages.length;
+    }
+    var sum = 0;
+    for (final c in _cachedSectionPageCounts) {
+      sum += c;
+    }
+    return sum > 0 ? sum : 1;
+  }
+
+  int _volumeGlobalPageIndex(int sectionIdx, int pageInSection) {
+    if (_cachedSectionPageCounts.isEmpty) return pageInSection;
+    var offset = 0;
+    final limit = sectionIdx.clamp(0, _cachedSectionPageCounts.length);
+    for (var i = 0; i < limit; i++) {
+      offset += _cachedSectionPageCounts[i];
+    }
+    return offset + pageInSection;
+  }
+
+  void _jumpToVolumeGlobalPage(int globalPageIndex, int currentSectionPages) {
+    if (_cachedSectionPageCounts.isEmpty) {
+      _goToPage(globalPageIndex, currentSectionPages);
+      return;
+    }
+    var remaining = globalPageIndex.clamp(0, _volumeTotalPages - 1);
+    for (var i = 0; i < _cachedSectionPageCounts.length; i++) {
+      final count = _cachedSectionPageCounts[i];
+      if (remaining < count || i == _cachedSectionPageCounts.length - 1) {
+        final targetPage = remaining.clamp(0, count - 1);
+        if (i == _sectionIndex) {
+          _goToPage(targetPage, currentSectionPages);
+        } else {
+          _pendingTargetPageInSection = targetPage;
+          _goToSection(i);
+        }
+        return;
+      }
+      remaining -= count;
+    }
   }
 
   void _persistProgress() {
@@ -267,10 +371,13 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
     _cachedPaginationKey = key;
     _cachedPages = pages;
 
-    final targetPage = _jumpToLastPageOnSectionLoad
-        ? pages.length - 1
-        : _pageIndex.clamp(0, pages.length - 1);
+    final targetPage = _pendingTargetPageInSection >= 0
+        ? _pendingTargetPageInSection.clamp(0, pages.length - 1)
+        : (_jumpToLastPageOnSectionLoad
+            ? pages.length - 1
+            : _pageIndex.clamp(0, pages.length - 1));
     _jumpToLastPageOnSectionLoad = false;
+    _pendingTargetPageInSection = -1;
 
     if (targetPage != _pageIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -535,6 +642,13 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
         currentSection != null ? _tx(currentSection.title, preferTrad) : '';
     final totalPages = _cachedPages.isEmpty ? 1 : _cachedPages.length;
     final safePageIdx = _pageIndex.clamp(0, totalPages - 1);
+    final showVolumePages = settings.novelShowVolumeTotalPages;
+    final displayTotalPages =
+        showVolumePages ? _volumeTotalPages : totalPages;
+    final displayPageIdx = showVolumePages
+        ? _volumeGlobalPageIndex(_sectionIndex, safePageIdx)
+            .clamp(0, displayTotalPages - 1)
+        : safePageIdx;
 
     return KeyboardListener(
       focusNode: _focusNode,
@@ -639,7 +753,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                           const SizedBox(width: 8),
                           Text(
                             novelMode == NovelReadingMode.paged
-                                ? '第 ${safePageIdx + 1}/$totalPages 頁 · ${_sectionIndex + 1}/${sections.length} 節'
+                                ? (showVolumePages
+                                    ? '整卷 第 ${displayPageIdx + 1}/$displayTotalPages 頁'
+                                    : (sections.length > 1
+                                        ? '第 ${safePageIdx + 1}/$totalPages 頁 · ${_sectionIndex + 1}/${sections.length} 節'
+                                        : '第 ${safePageIdx + 1}/$totalPages 頁'))
                                 : '第 ${_sectionIndex + 1}/${sections.length} 節',
                             style: TextStyle(
                               fontSize: 11,
@@ -653,7 +771,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                 ),
               ),
 
-            // Top HUD bar
+            // Top HUD bar (with compact icon toggles for 頁數 / 光暗 / 底色 / 字型)
             if (_showControls)
               Positioned(
                 top: 0,
@@ -661,99 +779,171 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                 right: 0,
                 child: Container(
                   key: const ValueKey('novel_reader_top_hud'),
-                  color: Colors.black.withValues(alpha: 0.88),
+                  color: Colors.black.withValues(alpha: 0.90),
                   child: SafeArea(
                     bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            color: Colors.white,
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  displayBookTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  currentSection != null
-                                      ? '第 ${_chapterIndex + 1}/${widget.chapters.length} 卷 · $displayChapterTitle · $displaySectionTitle'
-                                      : '第 ${_chapterIndex + 1}/${widget.chapters.length} 卷 · $displayChapterTitle',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          // 1-tap 繁 / 簡 conversion button
-                          Material(
-                            color: preferTrad
-                                ? Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.25)
-                                : Colors.white12,
-                            borderRadius: BorderRadius.circular(16),
-                            child: InkWell(
-                              key: const ValueKey(
-                                'novel_reader_script_toggle_btn',
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 6, 10, 4),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                color: Colors.white,
+                                icon: const Icon(Icons.arrow_back_rounded),
+                                onPressed: () => Navigator.of(context).pop(),
                               ),
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () {
-                                _cachedPaginationKey = '';
-                                settingsProvider.toggleTraditionalChinese();
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                child: Text(
-                                  preferTrad ? '繁體' : '簡體',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      displayBookTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      currentSection != null
+                                          ? '第 ${_chapterIndex + 1}/${widget.chapters.length} 卷 · $displayChapterTitle · $displaySectionTitle'
+                                          : '第 ${_chapterIndex + 1}/${widget.chapters.length} 卷 · $displayChapterTitle',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
+                              const SizedBox(width: 6),
+                              // 1-tap 繁 / 簡 conversion button
+                              Material(
+                                color: preferTrad
+                                    ? Theme.of(context)
+                                        .colorScheme
+                                        .primary
+                                        .withValues(alpha: 0.25)
+                                    : Colors.white12,
+                                borderRadius: BorderRadius.circular(16),
+                                child: InkWell(
+                                  key: const ValueKey(
+                                    'novel_reader_script_toggle_btn',
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                  onTap: () {
+                                    _cachedPaginationKey = '';
+                                    _cachedVolumeKey = '';
+                                    settingsProvider.toggleTraditionalChinese();
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    child: Text(
+                                      preferTrad ? '繁體' : '簡體',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Top quick-setting icon bar: 頁數 / 光暗 / 底色 / 字型
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _TopHudIconButton(
+                                  key: const ValueKey('novel_hud_pages_btn'),
+                                  icon: Icons.format_list_numbered_rounded,
+                                  label: showVolumePages ? '整卷頁數' : '頁數',
+                                  active:
+                                      _activeHudPanel == _NovelHudPanel.pages,
+                                  onTap: () =>
+                                      _toggleHudPanel(_NovelHudPanel.pages),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _TopHudIconButton(
+                                  key:
+                                      const ValueKey('novel_hud_brightness_btn'),
+                                  icon: Icons.brightness_6_outlined,
+                                  label: '光暗',
+                                  active: _activeHudPanel ==
+                                      _NovelHudPanel.brightness,
+                                  onTap: () => _toggleHudPanel(
+                                    _NovelHudPanel.brightness,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _TopHudIconButton(
+                                  key: const ValueKey('novel_hud_theme_btn'),
+                                  icon: Icons.palette_outlined,
+                                  label: '底色',
+                                  active:
+                                      _activeHudPanel == _NovelHudPanel.theme,
+                                  onTap: () =>
+                                      _toggleHudPanel(_NovelHudPanel.theme),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _TopHudIconButton(
+                                  key:
+                                      const ValueKey('novel_hud_typography_btn'),
+                                  icon: Icons.text_fields_rounded,
+                                  label: '字型',
+                                  active: _activeHudPanel ==
+                                      _NovelHudPanel.typography,
+                                  onTap: () => _toggleHudPanel(
+                                    _NovelHudPanel.typography,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // On-demand sub-panel (only displayed when its top icon is tapped)
+                        if (_activeHudPanel != null)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                top: BorderSide(color: Colors.white12),
+                              ),
+                            ),
+                            child: _buildActiveHudSubPanel(
+                              settings: settings,
+                              settingsProvider: settingsProvider,
                             ),
                           ),
-                          IconButton(
-                            tooltip: '章節目錄',
-                            color: Colors.white,
-                            icon: const Icon(Icons.toc_rounded),
-                            onPressed: _showTocSheet,
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ),
 
-            // Bottom HUD bar
+            // Bottom HUD bar (compact: optional Page Slider + Reading Mode & 章節 button;
+            // chapter slider and 上一卷/下一卷 buttons are intentionally hidden)
             if (_showControls)
               Positioned(
                 left: 0,
@@ -769,14 +959,60 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Reading Mode switcher (翻頁 / 條頁拉動) + Script toggle
+                          // Page slider in Paged mode (single section or whole volume)
+                          if (novelMode == NovelReadingMode.paged &&
+                              displayTotalPages > 1) ...[
+                            Row(
+                              children: [
+                                Text(
+                                  showVolumePages ? '整卷頁數' : '頁數',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Slider(
+                                    key: const ValueKey(
+                                      'novel_reader_page_slider',
+                                    ),
+                                    value: displayPageIdx.toDouble(),
+                                    min: 0,
+                                    max: (displayTotalPages - 1).toDouble(),
+                                    divisions: displayTotalPages - 1,
+                                    onChanged: (v) {
+                                      if (showVolumePages) {
+                                        _jumpToVolumeGlobalPage(
+                                          v.round(),
+                                          totalPages,
+                                        );
+                                      } else {
+                                        _goToPage(v.round(), totalPages);
+                                      }
+                                    },
+                                  ),
+                                ),
+                                Text(
+                                  '${displayPageIdx + 1}/$displayTotalPages',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+
+                          // Reading Mode switcher (翻頁 / 條頁拉動) + bottom 章節 button
                           Row(
                             children: [
                               Expanded(
+                                flex: 3,
                                 child: _HudModeChip(
                                   key: const ValueKey('novel_mode_paged_btn'),
                                   icon: Icons.auto_stories_rounded,
-                                  label: '翻頁模式（預設）',
+                                  label: '翻頁模式',
                                   selected: novelMode == NovelReadingMode.paged,
                                   onTap: () => settingsProvider
                                       .setNovelReadingMode(
@@ -785,6 +1021,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                               ),
                               const SizedBox(width: 8),
                               Expanded(
+                                flex: 3,
                                 child: _HudModeChip(
                                   key: const ValueKey('novel_mode_scroll_btn'),
                                   icon: Icons.view_day_rounded,
@@ -796,275 +1033,16 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                                           NovelReadingMode.scroll),
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-
-                          // Page slider in Paged mode
-                          if (novelMode == NovelReadingMode.paged &&
-                              totalPages > 1)
-                            Row(
-                              children: [
-                                const Text(
-                                  '頁數',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Slider(
-                                    value: safePageIdx.toDouble(),
-                                    min: 0,
-                                    max: (totalPages - 1).toDouble(),
-                                    divisions: totalPages - 1,
-                                    onChanged: (v) =>
-                                        _goToPage(v.round(), totalPages),
-                                  ),
-                                ),
-                                Text(
-                                  '${safePageIdx + 1}/$totalPages',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                          // Section slider
-                          if (sections.length > 1)
-                            Row(
-                              children: [
-                                const Text(
-                                  '章節',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Slider(
-                                    value: _sectionIndex.toDouble().clamp(
-                                          0,
-                                          (sections.length - 1).toDouble(),
-                                        ),
-                                    min: 0,
-                                    max: (sections.length - 1).toDouble(),
-                                    divisions: sections.length - 1,
-                                    onChanged: (v) => _goToSection(v.round()),
-                                  ),
-                                ),
-                                Text(
-                                  '${_sectionIndex + 1}/${sections.length}',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                          // Brightness slider
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.brightness_6_outlined,
-                                color: Colors.white70,
-                                size: 18,
-                              ),
+                              const SizedBox(width: 8),
                               Expanded(
-                                child: Slider(
-                                  value: settings.brightness,
-                                  min: 0.25,
-                                  max: 1.0,
-                                  onChanged: settingsProvider.setBrightness,
+                                flex: 2,
+                                child: _HudModeChip(
+                                  key: const ValueKey('novel_bottom_chapters_btn'),
+                                  icon: Icons.toc_rounded,
+                                  label: '章節',
+                                  selected: false,
+                                  onTap: _showTocSheet,
                                 ),
-                              ),
-                              Text(
-                                '${(settings.brightness * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          // Font size & Line height
-                          Row(
-                            children: [
-                              const Text(
-                                '字級',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                color: Colors.white,
-                                icon: const Icon(
-                                  Icons.remove_circle_outline,
-                                  size: 20,
-                                ),
-                                onPressed: () =>
-                                    settingsProvider.setNovelFontSize(
-                                  settings.novelFontSize - 1,
-                                ),
-                              ),
-                              Text(
-                                '${settings.novelFontSize.round()}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                color: Colors.white,
-                                icon: const Icon(
-                                  Icons.add_circle_outline,
-                                  size: 20,
-                                ),
-                                onPressed: () =>
-                                    settingsProvider.setNovelFontSize(
-                                  settings.novelFontSize + 1,
-                                ),
-                              ),
-                              const Spacer(),
-                              const Text(
-                                '行距',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                color: Colors.white,
-                                icon: const Icon(
-                                  Icons.remove_circle_outline,
-                                  size: 20,
-                                ),
-                                onPressed: () =>
-                                    settingsProvider.setNovelLineHeight(
-                                  settings.novelLineHeight - 0.1,
-                                ),
-                              ),
-                              Text(
-                                settings.novelLineHeight.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                color: Colors.white,
-                                icon: const Icon(
-                                  Icons.add_circle_outline,
-                                  size: 20,
-                                ),
-                                onPressed: () =>
-                                    settingsProvider.setNovelLineHeight(
-                                  settings.novelLineHeight + 0.1,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 6),
-
-                          // Theme chips
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: NovelReaderTheme.values.map((theme) {
-                              final selected =
-                                  settings.novelReaderTheme == theme;
-                              final p = _paletteFor(theme);
-                              return Expanded(
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 3),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () => settingsProvider
-                                        .setNovelReaderTheme(theme),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: p.bg,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: selected
-                                              ? Theme.of(context)
-                                                  .colorScheme
-                                                  .primary
-                                              : Colors.white24,
-                                          width: selected ? 2 : 1,
-                                        ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        _themeLabel(theme),
-                                        style: TextStyle(
-                                          color: p.text,
-                                          fontSize: 12,
-                                          fontWeight: selected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-
-                          const SizedBox(height: 8),
-
-                          // Prev / TOC / Next volume controls
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              TextButton.icon(
-                                onPressed: _chapterIndex > 0
-                                    ? () => _loadChapter(
-                                          _chapterIndex - 1,
-                                          targetSection: 0,
-                                        )
-                                    : null,
-                                icon: const Icon(
-                                  Icons.skip_previous_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('上一卷'),
-                              ),
-                              TextButton.icon(
-                                onPressed: _showTocSheet,
-                                icon: const Icon(
-                                  Icons.menu_book_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('目錄'),
-                              ),
-                              TextButton.icon(
-                                onPressed:
-                                    _chapterIndex + 1 < widget.chapters.length
-                                        ? () => _loadChapter(
-                                              _chapterIndex + 1,
-                                              targetSection: 0,
-                                            )
-                                        : null,
-                                icon: const Icon(
-                                  Icons.skip_next_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('下一卷'),
                               ),
                             ],
                           ),
@@ -1179,6 +1157,16 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
               preferTrad: preferTrad,
             );
 
+            if (settings.novelShowVolumeTotalPages && _content != null) {
+              _ensureVolumePageCounts(
+                sections: _content!.sections,
+                bodyStyle: bodyStyle,
+                pageWidth: textWidth,
+                pageHeight: textHeight,
+                preferTrad: preferTrad,
+              );
+            }
+
             return GestureDetector(
               key: const ValueKey('novel_paged_surface'),
               behavior: HitTestBehavior.opaque,
@@ -1276,11 +1264,8 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
 
     // Vertical scroll mode (條頁拉動) — uses standard Text (not SelectableText)
     // so tapping anywhere in the reading area reliably opens settings!
-    final hasPrev = _sectionIndex > 0 || _chapterIndex > 0;
-    final hasNext = _sectionIndex + 1 < totalSections ||
-        _chapterIndex + 1 < widget.chapters.length;
-    final nextLabel = (_sectionIndex + 1 < totalSections) ? '下一節' : '下一卷';
-    final prevLabel = (_sectionIndex > 0) ? '上一節' : '上一卷';
+    final hasPrevSection = _sectionIndex > 0;
+    final hasNextSection = _sectionIndex + 1 < totalSections;
 
     return SafeArea(
       child: GestureDetector(
@@ -1339,29 +1324,295 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                       displayBodyText,
                       style: bodyStyle,
                     ),
-                  const SizedBox(height: 36),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: hasPrev ? _goPrevSectionOrVolume : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
-                          label: Text(prevLabel),
+                  if (totalSections > 1) ...[
+                    const SizedBox(height: 36),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: hasPrevSection
+                                ? () => _goToSection(_sectionIndex - 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_left_rounded),
+                            label: const Text('上一節'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: hasNext ? _goNextSectionOrVolume : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
-                          label: Text(nextLabel),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: hasNextSection
+                                ? () => _goToSection(_sectionIndex + 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_right_rounded),
+                            label: const Text('下一節'),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveHudSubPanel({
+    required ReaderSettings settings,
+    required SettingsProvider settingsProvider,
+  }) {
+    switch (_activeHudPanel) {
+      case _NovelHudPanel.pages:
+        final showVolume = settings.novelShowVolumeTotalPages;
+        return Column(
+          key: const ValueKey('novel_panel_pages'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '頁數顯示設定',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _HudModeChip(
+                    key: const ValueKey('novel_pages_mode_section_btn'),
+                    icon: Icons.article_outlined,
+                    label: '單節頁數',
+                    selected: !showVolume,
+                    onTap: () =>
+                        settingsProvider.setNovelShowVolumeTotalPages(false),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _HudModeChip(
+                    key: const ValueKey('novel_pages_mode_volume_btn'),
+                    icon: Icons.menu_book_rounded,
+                    label: '整卷總頁數',
+                    selected: showVolume,
+                    onTap: () {
+                      _cachedVolumeKey = '';
+                      settingsProvider.setNovelShowVolumeTotalPages(true);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+
+      case _NovelHudPanel.brightness:
+        return Row(
+          key: const ValueKey('novel_panel_brightness'),
+          children: [
+            const Icon(
+              Icons.brightness_6_outlined,
+              color: Colors.white70,
+              size: 18,
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              '光暗',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            Expanded(
+              child: Slider(
+                value: settings.brightness,
+                min: 0.25,
+                max: 1.0,
+                onChanged: settingsProvider.setBrightness,
+              ),
+            ),
+            Text(
+              '${(settings.brightness * 100).round()}%',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
+        );
+
+      case _NovelHudPanel.theme:
+        return Row(
+          key: const ValueKey('novel_panel_theme'),
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: NovelReaderTheme.values.map((theme) {
+            final selected = settings.novelReaderTheme == theme;
+            final p = _paletteFor(theme);
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => settingsProvider.setNovelReaderTheme(theme),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    decoration: BoxDecoration(
+                      color: p.bg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: selected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.white24,
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _themeLabel(theme),
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 12,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+
+      case _NovelHudPanel.typography:
+        return Row(
+          key: const ValueKey('novel_panel_typography'),
+          children: [
+            const Text(
+              '字級',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              color: Colors.white,
+              icon: const Icon(Icons.remove_circle_outline, size: 20),
+              onPressed: () {
+                _cachedPaginationKey = '';
+                _cachedVolumeKey = '';
+                settingsProvider.setNovelFontSize(settings.novelFontSize - 1);
+              },
+            ),
+            Text(
+              '${settings.novelFontSize.round()}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              color: Colors.white,
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              onPressed: () {
+                _cachedPaginationKey = '';
+                _cachedVolumeKey = '';
+                settingsProvider.setNovelFontSize(settings.novelFontSize + 1);
+              },
+            ),
+            const Spacer(),
+            const Text(
+              '行距',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              color: Colors.white,
+              icon: const Icon(Icons.remove_circle_outline, size: 20),
+              onPressed: () {
+                _cachedPaginationKey = '';
+                _cachedVolumeKey = '';
+                settingsProvider
+                    .setNovelLineHeight(settings.novelLineHeight - 0.1);
+              },
+            ),
+            Text(
+              settings.novelLineHeight.toStringAsFixed(1),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              color: Colors.white,
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              onPressed: () {
+                _cachedPaginationKey = '';
+                _cachedVolumeKey = '';
+                settingsProvider
+                    .setNovelLineHeight(settings.novelLineHeight + 0.1);
+              },
+            ),
+          ],
+        );
+
+      case null:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+class _TopHudIconButton extends StatelessWidget {
+  const _TopHudIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Material(
+      color: active ? primary.withValues(alpha: 0.28) : Colors.white10,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: active ? primary : Colors.white12,
+              width: active ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: active ? primary : Colors.white70,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? Colors.white : Colors.white70,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

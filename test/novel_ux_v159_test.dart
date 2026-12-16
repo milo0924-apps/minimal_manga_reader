@@ -162,5 +162,126 @@ void main() {
       expect(settings.settings.novelReadingMode, NovelReadingMode.scroll);
       expect(find.byKey(const ValueKey('novel_scroll_surface')), findsOneWidget);
     });
+
+    testWidgets(
+        'NovelReaderScreen hides chapter slider & prev/next volume, moves 章節 to bottom, and opens 頁數/光暗/底色/字型 on-demand from top icons',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+      final settings = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      const novel = Manga(
+        id: 'n2',
+        sourceId: 'copynovel',
+        title: '測試輕小說多節整卷',
+        url: 'https://www.mangacopy.com/book/n2',
+        coverUrl: '',
+        contentMode: AppContentMode.novel,
+      );
+      const chapters = [
+        Chapter(
+          id: 'v1',
+          title: '第一卷 起始',
+          url: 'https://www.mangacopy.com/book/n2/v1',
+          index: 0,
+        ),
+        Chapter(
+          id: 'v2',
+          title: '第二卷 續章',
+          url: 'https://www.mangacopy.com/book/n2/v2',
+          index: 1,
+        ),
+      ];
+      final content = NovelChapterContent(
+        title: '第一卷 起始',
+        sections: [
+          NovelSection(
+            title: '序章',
+            text: List.generate(
+              18,
+              (i) => '序章第 ${i + 1} 段測試內容，用來確認單節與整卷總頁數切換。',
+            ).join('\n\n'),
+          ),
+          NovelSection(
+            title: '第一章',
+            text: List.generate(
+              18,
+              (i) => '第一章第 ${i + 1} 段測試內容，用來累計整卷的總頁數。',
+            ).join('\n\n'),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+            ChangeNotifierProvider<BookshelfProvider>.value(value: bookshelf),
+          ],
+          child: MaterialApp(
+            home: NovelReaderScreen(
+              manga: novel,
+              chapters: chapters,
+              initialChapterIndex: 0,
+              preloadedContent: content,
+              saveProgress: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open HUD
+      await tester.tap(find.byKey(const ValueKey('novel_paged_surface')));
+      await tester.pumpAndSettle();
+
+      // 1. Prev/Next volume buttons & chapter slider are hidden; bottom 章節 button exists.
+      expect(find.text('上一卷'), findsNothing);
+      expect(find.text('下一卷'), findsNothing);
+      expect(find.byKey(const ValueKey('novel_bottom_chapters_btn')), findsOneWidget);
+      expect(find.descendant(
+        of: find.byKey(const ValueKey('novel_bottom_chapters_btn')),
+        matching: find.text('章節'),
+      ), findsOneWidget);
+      // Only 1 slider (page slider) is visible; chapter slider is removed.
+      expect(find.byType(Slider), findsOneWidget);
+
+      // 2. All 4 top setting sub-panels are collapsed until their top icon is tapped.
+      expect(find.byKey(const ValueKey('novel_panel_pages')), findsNothing);
+      expect(find.byKey(const ValueKey('novel_panel_brightness')), findsNothing);
+      expect(find.byKey(const ValueKey('novel_panel_theme')), findsNothing);
+      expect(find.byKey(const ValueKey('novel_panel_typography')), findsNothing);
+
+      // 3. Tap top 頁數 icon -> switch to 整卷總頁數.
+      await tester.tap(find.byKey(const ValueKey('novel_hud_pages_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('novel_panel_pages')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('novel_pages_mode_volume_btn')));
+      await tester.pumpAndSettle();
+      expect(settings.settings.novelShowVolumeTotalPages, isTrue);
+      expect(find.text('整卷頁數'), findsWidgets);
+
+      // 4. Tap top 光暗 / 底色 / 字型 icons to open each dedicated setting panel on demand.
+      await tester.tap(find.byKey(const ValueKey('novel_hud_brightness_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('novel_panel_brightness')), findsOneWidget);
+      expect(find.byKey(const ValueKey('novel_panel_pages')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('novel_hud_theme_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('novel_panel_theme')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('novel_hud_typography_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('novel_panel_typography')), findsOneWidget);
+    });
   });
 }
