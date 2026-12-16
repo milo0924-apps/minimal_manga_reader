@@ -596,9 +596,11 @@ class BilinovelSource extends MangaSource {
   }
 
   static bool isCloudflareChallengeHtml(String html) {
-    return html.contains('_cf_chl_opt') ||
-        html.contains('/cdn-cgi/challenge-platform/') ||
-        html.contains('<title>Just a moment...</title>');
+    // Only match actual Cloudflare interstitial challenge pages.
+    // Normal HTTP 200 Bilinovel pages include Cloudflare's passive JSD beacon
+    // (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) and must NOT be rejected.
+    return html.contains('<title>Just a moment...</title>') ||
+        html.contains('window._cf_chl_opt');
   }
 
   static String buildBlockedMessage({

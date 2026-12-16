@@ -513,7 +513,19 @@ void main() {
         isTrue,
       );
       expect(
-        BilinovelSource.isCloudflareChallengeHtml('<html><body>正常書目</body></html>'),
+        BilinovelSource.isCloudflareChallengeHtml(
+          '<script>window._cf_chl_opt = {cType: "managed"};</script>',
+        ),
+        isTrue,
+      );
+      // Normal HTTP 200 Bilinovel pages contain Cloudflare's passive JSD script
+      // and must NOT trigger false-positive blocking on Android/native.
+      expect(
+        BilinovelSource.isCloudflareChallengeHtml(
+          '<html><body><li class="book-li">正常書目</li>'
+          '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=abc";</script>'
+          '</body></html>',
+        ),
         isFalse,
       );
 
