@@ -103,26 +103,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final bookshelfIcon = switch (contentMode) {
       AppContentMode.novel => Icons.auto_stories_outlined,
+      AppContentMode.anime => Icons.live_tv_outlined,
       AppContentMode.darkManga => Icons.dark_mode_outlined,
       AppContentMode.manga => Icons.bookmarks_outlined,
     };
     final bookshelfSelectedIcon = switch (contentMode) {
       AppContentMode.novel => Icons.auto_stories_rounded,
+      AppContentMode.anime => Icons.live_tv_rounded,
       AppContentMode.darkManga => Icons.dark_mode_rounded,
       AppContentMode.manga => Icons.bookmarks_rounded,
     };
     final bookshelfLabel = switch (contentMode) {
       AppContentMode.novel => '小說書架',
+      AppContentMode.anime => '動畫書架',
       AppContentMode.darkManga => '暗黑書架',
       AppContentMode.manga => '書架',
     };
     final historyLabel = switch (contentMode) {
       AppContentMode.novel => '小說歷史',
+      AppContentMode.anime => '動畫歷史',
       AppContentMode.darkManga => '暗黑歷史',
       AppContentMode.manga => '歷史',
     };
     final searchLabel = switch (contentMode) {
       AppContentMode.novel => '搜小說',
+      AppContentMode.anime => '搜動畫',
       AppContentMode.darkManga => '搜暗黑',
       AppContentMode.manga => '搜尋',
     };

@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.5.5';
-  static const int appBuildNumber = 16;
+  static const String appVersion = '1.5.6';
+  static const int appBuildNumber = 17;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
@@ -29,10 +29,16 @@ class AppConstants {
   static const String defaultKlz9BaseUrl = 'https://jestful.net';
   static const String defaultBilinovelBaseUrl = 'https://www.bilinovel.com';
   static const String defaultEsjZoneBaseUrl = 'https://www.esjzone.cc';
+  static const String defaultNovel8BaseUrl = 'https://www.8novel.com';
+  static const String defaultLnovelBaseUrl = 'https://lnovel.tw';
   static const String defaultCopyNovelBaseUrl = 'https://www.mangacopy.com';
   static const String defaultNhentaiBaseUrl = 'https://nhentai.net';
   static const String defaultWnacgBaseUrl = 'https://www.wnacg.com';
   static const String defaultJmComicBaseUrl = 'https://18comic.ink';
+  static const String defaultDm530BaseUrl = 'https://dm530.org';
+  static const String defaultMuseHkBaseUrl = 'https://www.youtube.com';
+  static const String defaultAniGamerBaseUrl = 'https://ani.gamer.com.tw';
+  static const String defaultMikanBaseUrl = 'https://mikanani.me';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
   /// Default starting URL for the visible interactive in-app web browser.
@@ -40,6 +46,9 @@ class AppConstants {
 
   /// Default starting URL for Light Novel WebView browsing.
   static const String defaultNovelWebBrowserUrl = defaultBilinovelBaseUrl;
+
+  /// Default starting URL for Anime WebView browsing.
+  static const String defaultAnimeWebBrowserUrl = defaultDm530BaseUrl;
 
   /// Default starting URL for Dark Manga WebView browsing.
   static const String defaultDarkMangaWebBrowserUrl = defaultWnacgBaseUrl;
@@ -55,11 +64,17 @@ class AppConstants {
     'mock': defaultMangaCopyBaseUrl,
     'bilinovel': defaultBilinovelBaseUrl,
     'esjzone': defaultEsjZoneBaseUrl,
+    '8novel': defaultNovel8BaseUrl,
+    'lnovel': defaultLnovelBaseUrl,
     'copynovel': defaultCopyNovelBaseUrl,
     'mock_novel': defaultCopyNovelBaseUrl,
     'nhentai': defaultNhentaiBaseUrl,
     'wnacg': defaultWnacgBaseUrl,
     'jmcomic': defaultJmComicBaseUrl,
+    'dm530': defaultDm530BaseUrl,
+    'musehk': defaultMuseHkBaseUrl,
+    'anigamer': defaultAniGamerBaseUrl,
+    'mikan': defaultMikanBaseUrl,
   };
 
   /// Mobile browser User-Agent used for web-based sources and image loading.

@@ -7,6 +7,9 @@ enum AppContentMode {
   /// 輕小說模式
   novel,
 
+  /// 動畫區模式
+  anime,
+
   /// 暗黑漫模式（同人誌／成人漫畫）
   darkManga,
 }
@@ -104,7 +107,7 @@ class ReaderSettings {
     this.showBrightnessBar = true,
     this.showPageBar = true,
     this.webtoonAspectMode = WebtoonAspectMode.fullWidth,
-    this.webtoonWidthFraction = 0.78,
+    this.webtoonWidthFraction = 0.55,
     this.bookshelfViewMode = MangaViewMode.mediumGrid,
     this.searchViewMode = MangaViewMode.detailedList,
     this.historyViewMode = MangaViewMode.detailedList,
@@ -118,6 +121,7 @@ class ReaderSettings {
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
     this.activeNovelSourceId = 'bilinovel',
+    this.activeAnimeSourceId = 'dm530',
     this.activeDarkMangaSourceId = 'nhentai',
     this.sourceOrderByMode = const {},
     this.showMockSources = false,
@@ -191,6 +195,9 @@ class ReaderSettings {
   /// Currently selected Novel source id for Light Novel Search / browsing.
   final String activeNovelSourceId;
 
+  /// Currently selected Anime source id for Anime Search / browsing.
+  final String activeAnimeSourceId;
+
   /// Currently selected Dark Manga source id for Dark Manga Search / browsing.
   final String activeDarkMangaSourceId;
 
@@ -224,6 +231,7 @@ class ReaderSettings {
   final String ignoredUpdateVersion;
 
   bool get isNovelMode => contentMode == AppContentMode.novel;
+  bool get isAnimeMode => contentMode == AppContentMode.anime;
   bool get isDarkMangaMode => contentMode == AppContentMode.darkManga;
 
   /// Returns the active source id corresponding to the current [contentMode].
@@ -233,6 +241,8 @@ class ReaderSettings {
         return activeSourceId;
       case AppContentMode.novel:
         return activeNovelSourceId;
+      case AppContentMode.anime:
+        return activeAnimeSourceId;
       case AppContentMode.darkManga:
         return activeDarkMangaSourceId;
     }
@@ -257,6 +267,8 @@ class ReaderSettings {
     switch (mode) {
       case AppContentMode.novel:
         return AppConstants.defaultNovelWebBrowserUrl;
+      case AppContentMode.anime:
+        return AppConstants.defaultAnimeWebBrowserUrl;
       case AppContentMode.darkManga:
         return AppConstants.defaultDarkMangaWebBrowserUrl;
       case AppContentMode.manga:
@@ -295,6 +307,7 @@ class ReaderSettings {
     Map<String, String>? sourceBaseUrls,
     String? activeSourceId,
     String? activeNovelSourceId,
+    String? activeAnimeSourceId,
     String? activeDarkMangaSourceId,
     Map<String, List<String>>? sourceOrderByMode,
     bool? showMockSources,
@@ -335,6 +348,7 @@ class ReaderSettings {
       sourceBaseUrls: sourceBaseUrls ?? this.sourceBaseUrls,
       activeSourceId: activeSourceId ?? this.activeSourceId,
       activeNovelSourceId: activeNovelSourceId ?? this.activeNovelSourceId,
+      activeAnimeSourceId: activeAnimeSourceId ?? this.activeAnimeSourceId,
       activeDarkMangaSourceId:
           activeDarkMangaSourceId ?? this.activeDarkMangaSourceId,
       sourceOrderByMode: sourceOrderByMode ?? this.sourceOrderByMode,
@@ -381,6 +395,7 @@ class ReaderSettings {
         'sourceBaseUrls': sourceBaseUrls,
         'activeSourceId': activeSourceId,
         'activeNovelSourceId': activeNovelSourceId,
+        'activeAnimeSourceId': activeAnimeSourceId,
         'activeDarkMangaSourceId': activeDarkMangaSourceId,
         'sourceOrderByMode': sourceOrderByMode,
         'showMockSources': showMockSources,
@@ -402,10 +417,53 @@ class ReaderSettings {
     return map;
   }
 
+  /// Cloud-sync JSON that omits sensitive credentials AND per-device
+  /// reading experience, display layout, and appearance theme settings
+  /// so each device keeps settings suited to its own screen.
+  Map<String, dynamic> toCloudSyncJson() {
+    return {
+      'sourceBaseUrls': sourceBaseUrls,
+      'sourceOrderByMode': sourceOrderByMode,
+      'acceptedDarkMangaWarning': acceptedDarkMangaWarning,
+      'bookshelfSortOrder': bookshelfSortOrder.name,
+      'contentMode': contentMode.name,
+      'activeSourceId': activeSourceId,
+      'activeNovelSourceId': activeNovelSourceId,
+      'activeAnimeSourceId': activeAnimeSourceId,
+      'activeDarkMangaSourceId': activeDarkMangaSourceId,
+      'showMockSources': showMockSources,
+      'githubRepo': githubRepo,
+      'githubRepoSchemaVersion': 2,
+      'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
+    };
+  }
+
+  /// Applies only non-display account/source settings from [remote] while
+  /// preserving this device's reading experience, display layout, and theme.
+  ReaderSettings mergeAccountPreferencesFrom(ReaderSettings remote) {
+    return copyWith(
+      sourceBaseUrls: remote.sourceBaseUrls,
+      sourceOrderByMode: remote.sourceOrderByMode,
+      acceptedDarkMangaWarning:
+          acceptedDarkMangaWarning || remote.acceptedDarkMangaWarning,
+      bookshelfSortOrder: remote.bookshelfSortOrder,
+      contentMode: remote.contentMode,
+      activeSourceId: remote.activeSourceId,
+      activeNovelSourceId: remote.activeNovelSourceId,
+      activeAnimeSourceId: remote.activeAnimeSourceId,
+      activeDarkMangaSourceId: remote.activeDarkMangaSourceId,
+      showMockSources: remote.showMockSources,
+      githubRepo: remote.githubRepo,
+      autoCheckUpdateOnStartup: remote.autoCheckUpdateOnStartup,
+    );
+  }
+
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
     final activeId = json['activeSourceId'] as String? ?? 'mangacopy';
     final activeNovelId =
         json['activeNovelSourceId'] as String? ?? 'bilinovel';
+    final activeAnimeId =
+        json['activeAnimeSourceId'] as String? ?? 'dm530';
     final activeDarkMangaId =
         json['activeDarkMangaSourceId'] as String? ?? 'nhentai';
 
@@ -472,8 +530,8 @@ class ReaderSettings {
         orElse: () => WebtoonAspectMode.fullWidth,
       ),
       webtoonWidthFraction:
-          ((json['webtoonWidthFraction'] as num?)?.toDouble() ?? 0.78)
-              .clamp(0.45, 1.0),
+          ((json['webtoonWidthFraction'] as num?)?.toDouble() ?? 0.55)
+              .clamp(0.25, 1.0),
       bookshelfViewMode: MangaViewMode.values.firstWhere(
         (m) => m.name == json['bookshelfViewMode'],
         orElse: () => MangaViewMode.mediumGrid,
@@ -505,6 +563,7 @@ class ReaderSettings {
       sourceBaseUrls: mergedUrls,
       activeSourceId: activeId,
       activeNovelSourceId: activeNovelId,
+      activeAnimeSourceId: activeAnimeId,
       activeDarkMangaSourceId: activeDarkMangaId,
       sourceOrderByMode: parsedOrder,
       showMockSources: json['showMockSources'] as bool? ?? false,

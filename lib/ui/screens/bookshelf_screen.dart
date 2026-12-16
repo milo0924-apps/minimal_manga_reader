@@ -103,8 +103,9 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         settingsProvider.sourcesForCurrentMode.map((s) => s.id).toList();
     final List<String> chipSourceIds;
     if (contentMode == AppContentMode.novel ||
+        contentMode == AppContentMode.anime ||
         contentMode == AppContentMode.darkManga) {
-      // Always display every source in Light Novel & Dark Manga bookshelves
+      // Always display every source in Light Novel, Anime & Dark Manga bookshelves
       // (plus any extra favorited sourceId) so source classification is always 1 tap away.
       chipSourceIds = [
         ...modeSourceIds,
@@ -121,6 +122,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
       ];
     }
     final showSourceFilterBar = contentMode == AppContentMode.novel ||
+        contentMode == AppContentMode.anime ||
         contentMode == AppContentMode.darkManga ||
         allFavorites.isNotEmpty;
     final updatedCount = allFavorites
@@ -129,6 +131,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
 
     final appBarTitle = switch (contentMode) {
       AppContentMode.novel => '輕小說書架',
+      AppContentMode.anime => '動畫書架',
       AppContentMode.darkManga => '暗黑漫書架',
       AppContentMode.manga => '我的書架',
     };
@@ -216,6 +219,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
           IconButton(
             tooltip: switch (contentMode) {
               AppContentMode.novel => '輕小說網頁模式（WebView 閱讀）',
+              AppContentMode.anime => '動畫網頁模式（WebView 觀看）',
               AppContentMode.darkManga => '暗黑漫網頁模式（WebView 閱讀）',
               AppContentMode.manga => '網頁模式（WebView 閱讀）',
             },
@@ -226,6 +230,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                     initialUrl: webUrl,
                     isNovelMode: isNovelMode,
                     contentMode: contentMode,
+                    isAnimeMode: contentMode == AppContentMode.anime,
                   ),
                 ),
               );
@@ -251,15 +256,15 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         maxWidth: 1320,
         child: Column(
           children: [
-            // 1-Tap 3-Mode Switcher (漫畫 / 輕小說 / 暗黑漫)
+            // 1-Tap 4-Mode Switcher (漫畫 / 輕小說 / 動畫區 / 暗黑漫)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: MediaQuery.of(context).size.width >= 900
-                        ? 460
+                        ? 580
                         : double.infinity,
                   ),
                   child: Row(
@@ -273,7 +278,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                           onTap: () => selectMode(AppContentMode.manga),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _ModeSwitchPill(
                           key: const ValueKey('bookshelf_mode_novel'),
@@ -283,7 +288,17 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                           onTap: () => selectMode(AppContentMode.novel),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _ModeSwitchPill(
+                          key: const ValueKey('bookshelf_mode_anime'),
+                          icon: Icons.live_tv_rounded,
+                          label: '動畫區',
+                          selected: contentMode == AppContentMode.anime,
+                          onTap: () => selectMode(AppContentMode.anime),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _ModeSwitchPill(
                           key: const ValueKey('bookshelf_mode_darkManga'),
@@ -384,16 +399,19 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
       final mode = settingsProvider.contentMode;
       final noun = switch (mode) {
         AppContentMode.novel => '輕小說',
+        AppContentMode.anime => '動畫',
         AppContentMode.darkManga => '暗黑漫',
         AppContentMode.manga => '漫畫',
       };
       final emptyTitle = switch (mode) {
         AppContentMode.novel => '輕小說書架目前是空的',
+        AppContentMode.anime => '動畫書架目前是空的',
         AppContentMode.darkManga => '暗黑漫書架目前是空的',
         AppContentMode.manga => '書架目前是空的',
       };
       final emptyIcon = switch (mode) {
         AppContentMode.novel => Icons.auto_stories_outlined,
+        AppContentMode.anime => Icons.live_tv_outlined,
         AppContentMode.darkManga => Icons.dark_mode_outlined,
         AppContentMode.manga => Icons.menu_book_outlined,
       };
@@ -957,25 +975,25 @@ class _ModeSwitchPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 16,
+                size: 15,
                 color: selected
                     ? colorScheme.onPrimaryContainer
                     : colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
                         ? colorScheme.onPrimaryContainer

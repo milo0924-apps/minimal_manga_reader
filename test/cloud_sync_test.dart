@@ -105,6 +105,10 @@ void main() {
         settings: const ReaderSettings(
           githubToken: 'local-secret-token',
           chapterGridColumns: 2,
+          themePreference: AppThemePreference.dark,
+          readingMode: ReadingMode.webtoon,
+          webtoonAspectMode: WebtoonAspectMode.ratio9x16,
+          bookshelfSortOrder: BookshelfSortOrder.addedAt,
         ),
         settingsUpdatedAt: t1,
         updatedAt: t3,
@@ -134,6 +138,9 @@ void main() {
           githubToken: '',
           chapterGridColumns: 4,
           themePreference: AppThemePreference.light,
+          readingMode: ReadingMode.manga,
+          webtoonAspectMode: WebtoonAspectMode.fullWidth,
+          bookshelfSortOrder: BookshelfSortOrder.latestUpdate,
         ),
         settingsUpdatedAt: t2,
         updatedAt: t2,
@@ -150,9 +157,13 @@ void main() {
       expect(shared.lastPageIndex, 12);
       expect(shared.latestChapterDate, '2026-12-14');
 
-      // Remote settings were newer -> adopted, while local githubToken is preserved!
-      expect(merged.settings?.chapterGridColumns, 4);
-      expect(merged.settings?.themePreference, AppThemePreference.light);
+      // Account-level sort/source preferences sync, while per-device reading
+      // experience, display settings, theme, and githubToken stay local!
+      expect(merged.settings?.bookshelfSortOrder, BookshelfSortOrder.latestUpdate);
+      expect(merged.settings?.chapterGridColumns, 2);
+      expect(merged.settings?.themePreference, AppThemePreference.dark);
+      expect(merged.settings?.readingMode, ReadingMode.webtoon);
+      expect(merged.settings?.webtoonAspectMode, WebtoonAspectMode.ratio9x16);
       expect(merged.settings?.githubToken, 'local-secret-token');
     });
 

@@ -417,7 +417,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '在 Android 手機與 iPad／iPhone 網頁版登入同一個 Google 帳號，即可自動雙向同步收藏書架、閱讀進度與介面設定；各帳號資料彼此完全隔離。',
+                  '在 Android 手機與 iPad／iPhone 網頁版登入同一個 Google 帳號，即可自動雙向同步收藏書架、閱讀進度與來源設定（每台裝置將保留各自的閱讀體驗、顯示與外觀主題設定）；各帳號資料彼此完全隔離。',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.45,
@@ -638,10 +638,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const Text('寬度比例', style: TextStyle(fontSize: 12)),
               Expanded(
                 child: Slider(
-                  value: settings.webtoonWidthFraction,
-                  min: 0.45,
+                  value: settings.webtoonWidthFraction.clamp(0.25, 1.0),
+                  min: 0.25,
                   max: 1.0,
-                  divisions: 11,
+                  divisions: 15,
                   onChanged: settingsProvider.setWebtoonWidthFraction,
                 ),
               ),

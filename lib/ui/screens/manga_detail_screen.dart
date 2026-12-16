@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chapters/chapter_classifier.dart';
+import '../../core/platform/external_url_launcher.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
@@ -18,6 +19,7 @@ import '../widgets/manga_page_image.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 import 'search_screen.dart';
+import 'web_browser_screen.dart';
 
 class MangaDetailScreen extends StatefulWidget {
   const MangaDetailScreen({
@@ -186,7 +188,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = '載入${_manga.isNovel ? '輕小說' : '漫畫'}詳情失敗：$e';
+        _error =
+            '載入${_manga.isNovel ? '輕小說' : (_manga.isAnime ? '動畫' : '漫畫')}詳情失敗：$e';
         _isLoading = false;
       });
     }
@@ -223,6 +226,37 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   }) {
     final targetList = chapterList ?? _chapters;
     if (targetList.isEmpty) return;
+    if (_manga.isAnime) {
+      final safeIdx = chapterIndex.clamp(0, targetList.length - 1);
+      final episode = targetList[safeIdx];
+      final latestPrimary = ChapterClassifier.pickLatestPrimaryChapter(_chapters);
+      final isLatest = safeIdx >= targetList.length - 1 ||
+          (latestPrimary != null && latestPrimary.id == episode.id);
+      final bookshelf = context.read<BookshelfProvider>();
+      bookshelf.clearNewBadge(_manga);
+      bookshelf.updateReadingProgress(
+        manga: _manga,
+        chapter: episode,
+        pageIndex: 0,
+        totalPages: 1,
+        totalChapterCount: _chapters.length,
+        latestChapterTitle: _chapters.last.title,
+        isLatestChapter: isLatest,
+      );
+      if (kIsWeb) {
+        ExternalUrlLauncher.openUrl(episode.url);
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => WebBrowserScreen(
+            initialUrl: episode.url,
+            isAnimeMode: true,
+          ),
+        ),
+      );
+      return;
+    }
     if (_manga.isNovel) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -394,7 +428,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (_chapters.isNotEmpty && !_manga.isNovel && !kIsWeb)
+          if (_chapters.isNotEmpty && !_manga.isNovel && !_manga.isAnime && !kIsWeb)
             IconButton(
               tooltip: _selectionMode ? '退出批次下載' : '批次下載章節',
               icon: Icon(
@@ -718,8 +752,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                               icon: const Icon(Icons.play_arrow_rounded),
                               label: Text(
                                 resumeChapterIndex != null
-                                    ? '繼續閱讀 (${progress!.lastChapterTitle})'
-                                    : '開始閱讀',
+                                    ? '${_manga.isAnime ? '繼續觀看' : '繼續閱讀'} (${progress!.lastChapterTitle})'
+                                    : (_manga.isAnime ? '開始觀看' : '開始閱讀'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -767,9 +801,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                         : '縮圖預覽')
                                     : (_manga.isNovel
                                         ? '卷次／章節列表（共 ${_chapters.length} 卷）'
-                                        : (downloadedCount > 0
-                                            ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
-                                            : '章節列表（共 ${_chapters.length} 話）')),
+                                        : (_manga.isAnime
+                                            ? '劇集列表（共 ${_chapters.length} 集）'
+                                            : (downloadedCount > 0
+                                                ? '章節列表（共 ${_chapters.length} 話 · 已下載 $downloadedCount）'
+                                                : '章節列表（共 ${_chapters.length} 話）'))),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -1130,7 +1166,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                           activeCategoryChapters.indexOf(chapter);
                       final isLastRead = progress?.lastChapterId == chapter.id;
                       final isTrackedNew = newChapterIdSet.contains(chapter.id);
+                      final alreadyReadLatest = progress?.hasReadLatest ?? false;
                       final isRecentLatest = !isTrackedNew &&
+                          !isLastRead &&
+                          !alreadyReadLatest &&
                           chapter.id == latestChapterInActiveId &&
                           (isDateWithinRecentWindow ||
                               ChapterClassifier.isWithinDays(
@@ -1174,6 +1213,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                           },
                           onLongPress: () {
                             if (!_manga.isNovel &&
+                                !_manga.isAnime &&
                                 !isDownloaded &&
                                 !isDownloading) {
                               downloads.enqueueChapters(
@@ -1303,7 +1343,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         activeCategoryChapters.indexOf(chapter);
                     final isLastRead = progress?.lastChapterId == chapter.id;
                     final isTrackedNew = newChapterIdSet.contains(chapter.id);
+                    final alreadyReadLatest = progress?.hasReadLatest ?? false;
                     final isRecentLatest = !isTrackedNew &&
+                        !isLastRead &&
+                        !alreadyReadLatest &&
                         chapter.id == latestChapterInActiveId &&
                         (isDateWithinRecentWindow ||
                             ChapterClassifier.isWithinDays(
@@ -1405,10 +1448,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 style: const TextStyle(fontSize: 12),
                               )
                             : null,
-                        trailing: (_selectionMode || _manga.isNovel)
-                            ? (_manga.isNovel
-                                ? const Icon(Icons.chevron_right_rounded, size: 20)
-                                : null)
+                        trailing: (_selectionMode || _manga.isNovel || _manga.isAnime)
+                            ? (_manga.isAnime
+                                ? const Icon(Icons.play_circle_outline_rounded, size: 22)
+                                : (_manga.isNovel
+                                    ? const Icon(Icons.chevron_right_rounded, size: 20)
+                                    : null))
                             : _buildChapterTrailing(
                                 chapter: chapter,
                                 downloads: downloads,

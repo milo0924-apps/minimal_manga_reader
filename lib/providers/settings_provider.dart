@@ -24,6 +24,7 @@ class SettingsProvider extends ChangeNotifier {
     _sourceRegistry.setContentMode(AppContentMode.manga);
     _sourceRegistry.setActiveSource(_settings.activeSourceId);
     _sourceRegistry.setActiveSource(_settings.activeNovelSourceId);
+    _sourceRegistry.setActiveSource(_settings.activeAnimeSourceId);
     _sourceRegistry.setActiveSource(_settings.activeDarkMangaSourceId);
     _ensureActiveSourceVisible();
   }
@@ -36,6 +37,7 @@ class SettingsProvider extends ChangeNotifier {
   SourceRegistry get sourceRegistry => _sourceRegistry;
   AppContentMode get contentMode => _settings.contentMode;
   bool get isNovelMode => _settings.isNovelMode;
+  bool get isAnimeMode => _settings.isAnimeMode;
   bool get isDarkMangaMode => _settings.isDarkMangaMode;
   MangaSource get activeSource => _sourceRegistry.activeSource;
 
@@ -54,11 +56,12 @@ class SettingsProvider extends ChangeNotifier {
         customOrder: _settings.sourceOrderFor(mode),
       );
       if (visible.isEmpty) continue;
-      final currentId = mode == AppContentMode.novel
-          ? _sourceRegistry.activeNovelSourceId
-          : (mode == AppContentMode.darkManga
-              ? _sourceRegistry.activeDarkMangaSourceId
-              : _sourceRegistry.activeMangaSourceId);
+      final currentId = switch (mode) {
+        AppContentMode.novel => _sourceRegistry.activeNovelSourceId,
+        AppContentMode.anime => _sourceRegistry.activeAnimeSourceId,
+        AppContentMode.darkManga => _sourceRegistry.activeDarkMangaSourceId,
+        AppContentMode.manga => _sourceRegistry.activeMangaSourceId,
+      };
       if (!visible.any((s) => s.id == currentId)) {
         _sourceRegistry.setActiveSource(visible.first.id);
       }
@@ -156,7 +159,7 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setWebtoonWidthFraction(double value) async {
-    final clamped = value.clamp(0.45, 1.0);
+    final clamped = value.clamp(0.25, 1.0);
     await _update(
       _settings.copyWith(
         webtoonAspectMode: WebtoonAspectMode.custom,
@@ -288,6 +291,13 @@ class SettingsProvider extends ChangeNotifier {
           ),
         );
         break;
+      case AppContentMode.anime:
+        await _update(
+          _settings.copyWith(
+            activeAnimeSourceId: _sourceRegistry.activeAnimeSourceId,
+          ),
+        );
+        break;
       case AppContentMode.darkManga:
         await _update(
           _settings.copyWith(
@@ -312,6 +322,7 @@ class SettingsProvider extends ChangeNotifier {
       _settings.copyWith(
         activeSourceId: _sourceRegistry.activeMangaSourceId,
         activeNovelSourceId: _sourceRegistry.activeNovelSourceId,
+        activeAnimeSourceId: _sourceRegistry.activeAnimeSourceId,
         activeDarkMangaSourceId: _sourceRegistry.activeDarkMangaSourceId,
       ),
     );
@@ -330,6 +341,7 @@ class SettingsProvider extends ChangeNotifier {
     _sourceRegistry.setContentMode(safeRestored.contentMode);
     _sourceRegistry.setActiveSource(safeRestored.activeSourceId);
     _sourceRegistry.setActiveSource(safeRestored.activeNovelSourceId);
+    _sourceRegistry.setActiveSource(safeRestored.activeAnimeSourceId);
     _sourceRegistry.setActiveSource(safeRestored.activeDarkMangaSourceId);
     _settings = safeRestored;
     _ensureActiveSourceVisible();
