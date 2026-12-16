@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/text/chinese_converter.dart';
 import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
@@ -672,8 +673,14 @@ class _BookshelfGridCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            entry.manga.title,
-            maxLines: large ? 2 : 1,
+            ChineseConverter.convert(
+              entry.manga.title,
+              preferTraditional: context
+                  .watch<SettingsProvider>()
+                  .settings
+                  .preferTraditionalChinese,
+            ),
+            maxLines: (large || entry.manga.isNovel) ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.w600,
@@ -694,7 +701,13 @@ class _BookshelfGridCard extends StatelessWidget {
           ] else if (!compact) ...[
             const SizedBox(height: 2),
             Text(
-              _subtitleLine(entry),
+              ChineseConverter.convert(
+                _subtitleLine(entry),
+                preferTraditional: context
+                    .watch<SettingsProvider>()
+                    .settings
+                    .preferTraditionalChinese,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -879,8 +892,14 @@ class _BookshelfDetailTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    entry.manga.title,
-                    maxLines: 1,
+                    ChineseConverter.convert(
+                      entry.manga.title,
+                      preferTraditional: context
+                          .watch<SettingsProvider>()
+                          .settings
+                          .preferTraditionalChinese,
+                    ),
+                    maxLines: entry.manga.isNovel ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
@@ -889,7 +908,13 @@ class _BookshelfDetailTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    entry.manga.author,
+                    ChineseConverter.convert(
+                      entry.manga.author,
+                      preferTraditional: context
+                          .watch<SettingsProvider>()
+                          .settings
+                          .preferTraditionalChinese,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

@@ -238,6 +238,19 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(themePreference: preference));
   }
 
+  Future<void> setNovelReadingMode(NovelReadingMode mode) async {
+    if (_settings.novelReadingMode == mode) return;
+    await _update(_settings.copyWith(novelReadingMode: mode));
+  }
+
+  Future<void> setPreferTraditionalChinese(bool value) async {
+    if (_settings.preferTraditionalChinese == value) return;
+    await _update(_settings.copyWith(preferTraditionalChinese: value));
+  }
+
+  Future<void> toggleTraditionalChinese() =>
+      setPreferTraditionalChinese(!_settings.preferTraditionalChinese);
+
   Future<void> setGitHubConfig({
     required String repo,
     required String token,

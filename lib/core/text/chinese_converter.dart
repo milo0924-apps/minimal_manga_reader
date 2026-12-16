@@ -199,29 +199,181 @@ class ChineseConverter {
 
   static final Map<String, String> _simpToTrad = _buildReverseMap();
 
+  /// Ambiguous Simplified characters that are ALSO valid & much more frequent
+  /// as-is in Traditional Chinese prose (e.g. `了` must never become `瞭`,
+  /// `面` must never become `麵`, `回` must never become `迴`, `卷` must never
+  /// become `捲`, `只` must never become `隻`, `彩` must never become `綵`).
+  static const Set<String> _keepAsIsInSimpToTrad = {
+    '了',
+    '面',
+    '回',
+    '只',
+    '卷',
+    '彩',
+    '致',
+    '沈',
+    '蒙',
+    '谷',
+    '舍',
+    '胡',
+    '扎',
+    '炮',
+    '范',
+    '采',
+    '系',
+    '松',
+    '干',
+    '台',
+    '游',
+    '向',
+    '曲',
+    '表',
+    '制',
+    '咸',
+    '布',
+    '板',
+    '丑',
+    '划',
+    '折',
+    '斗',
+    '克',
+    '冲',
+    '准',
+    '复',
+    '历',
+    '征',
+  };
+
+  /// High-frequency multi-character phrases disambiguated BEFORE single-char
+  /// Simplified -> Traditional mapping so Light Novel prose reads naturally.
+  static const List<(String, String)> _simpToTradPhrases = [
+    ('什么', '什麼'),
+    ('怎么', '怎麼'),
+    ('这么', '這麼'),
+    ('那么', '那麼'),
+    ('里面', '裡面'),
+    ('拉面', '拉麵'),
+    ('面包', '麵包'),
+    ('面条', '麵條'),
+    ('泡面', '泡麵'),
+    ('头发', '頭髮'),
+    ('金发', '金髮'),
+    ('黑发', '黑髮'),
+    ('白发', '白髮'),
+    ('长发', '長髮'),
+    ('短发', '短髮'),
+    ('银发', '銀髮'),
+    ('发色', '髮色'),
+    ('发现', '發現'),
+    ('发生', '發生'),
+    ('出发', '出發'),
+    ('发动', '發動'),
+    ('发出', '發出'),
+    ('干净', '乾淨'),
+    ('干燥', '乾燥'),
+    ('干脆', '乾脆'),
+    ('饼干', '餅乾'),
+    ('干什么', '幹什麼'),
+    ('干嘛', '幹嘛'),
+    ('干活', '幹活'),
+    ('能干', '能幹'),
+    ('干掉', '幹掉'),
+    ('皇后', '皇后'),
+    ('王后', '王后'),
+    ('太后', '太后'),
+    ('以后', '以後'),
+    ('之后', '之後'),
+    ('然后', '然後'),
+    ('最后', '最後'),
+    ('背后', '背後'),
+    ('后来', '後來'),
+    ('关系', '關係'),
+    ('联系', '聯繫'),
+    ('没关系', '沒關係'),
+    ('系统', '系統'),
+    ('轻松', '輕鬆'),
+    ('放松', '放鬆'),
+    ('松开', '鬆開'),
+    ('松手', '鬆手'),
+    ('松了口气', '鬆了口氣'),
+    ('范围', '範圍'),
+    ('示范', '示範'),
+    ('典范', '典範'),
+    ('准备', '準備'),
+    ('准确', '準確'),
+    ('标准', '標準'),
+    ('批准', '批准'),
+    ('恢复', '恢復'),
+    ('回复', '回覆'),
+    ('重复', '重複'),
+    ('复仇', '復仇'),
+    ('复杂', '複雜'),
+    ('历史', '歷史'),
+    ('经历', '經歷'),
+    ('战斗', '戰鬥'),
+    ('决斗', '決鬥'),
+    ('奋斗', '奮鬥'),
+    ('斗志', '鬥志'),
+    ('特征', '特徵'),
+    ('象征', '象徵'),
+    ('征兆', '徵兆'),
+    ('一只', '一隻'),
+    ('两只', '兩隻'),
+    ('几只', '幾隻'),
+    ('这只', '這隻'),
+    ('那只', '那隻'),
+    ('船只', '船隻'),
+    ('采集', '採集'),
+    ('采用', '採用'),
+    ('采取', '採取'),
+    ('采访', '採訪'),
+    ('家伙', '傢伙'),
+    ('仿佛', '彷彿'),
+    ('仔细', '仔細'),
+    ('于是', '於是'),
+    ('时钟', '時鐘'),
+    ('钟表', '鐘錶'),
+    ('分钟', '分鐘'),
+    ('秒钟', '秒鐘'),
+    ('冲击', '衝擊'),
+    ('冲动', '衝動'),
+    ('冲刺', '衝刺'),
+    ('冲突', '衝突'),
+    ('制止', '制止'),
+    ('制作', '製作'),
+    ('制造', '製造'),
+    ('制服', '制服'),
+    ('胡须', '鬍鬚'),
+    ('胡子', '鬍子'),
+    ('炼金', '鍊金'),
+    ('锻炼', '鍛鍊'),
+    ('修炼', '修煉'),
+    ('试炼', '試煉'),
+    ('台湾', '台灣'),
+    ('舞台', '舞台'),
+    ('阳台', '陽台'),
+  ];
+
   static Map<String, String> _buildReverseMap() {
     final rev = <String, String>{};
     _tradToSimp.forEach((trad, simp) {
-      if (simp.length == 1 && trad.length == 1 && simp != trad) {
+      if (simp.length == 1 &&
+          trad.length == 1 &&
+          simp != trad &&
+          !_keepAsIsInSimpToTrad.contains(simp)) {
         rev.putIfAbsent(simp, () => trad);
       }
     });
-    // Prefer canonical Traditional variants for common ambiguous Simplified chars.
+    // Canonical Traditional forms for frequent unambiguous Simplified chars.
     rev.addAll(const {
       '发': '發',
       '后': '後',
-      '面': '麵',
       '里': '裡',
-      '台': '臺',
-      '复': '復',
       '钟': '鐘',
-      '炼': '鍊',
-      '回': '迴',
-      '系': '係',
-      '征': '徵',
-      '斗': '鬥',
-      '只': '隻',
-      '松': '鬆',
+      '炼': '煉',
+      '复': '復',
+      '历': '歷',
+      '准': '準',
     });
     return rev;
   }
@@ -238,15 +390,29 @@ class ChineseConverter {
     return buf.toString();
   }
 
-  /// Converts Simplified Chinese characters in [input] to Traditional Chinese.
+  /// Converts Simplified Chinese characters in [input] to natural Traditional Chinese
+  /// using phrase disambiguation followed by single-character mapping.
   static String toTraditional(String input) {
     if (input.isEmpty) return input;
+    var text = input;
+    for (final (simp, trad) in _simpToTradPhrases) {
+      if (text.contains(simp)) {
+        text = text.replaceAll(simp, trad);
+      }
+    }
     final buf = StringBuffer();
-    for (final rune in input.runes) {
+    for (final rune in text.runes) {
       final ch = String.fromCharCode(rune);
       buf.write(_simpToTrad[ch] ?? ch);
     }
     return buf.toString();
+  }
+
+  /// Converts [input] to Traditional Chinese when [preferTraditional] is true,
+  /// or to Simplified Chinese when false (1-tap global/reader script switcher).
+  static String convert(String input, {required bool preferTraditional}) {
+    if (input.isEmpty) return input;
+    return preferTraditional ? toTraditional(input) : toSimplified(input);
   }
 
   /// Returns deduplicated search variants `[original, simplified, traditional]`

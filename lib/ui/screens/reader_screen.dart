@@ -101,6 +101,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   DateTime? _lastPagePromptAt;
   ReadingMode? _sessionReadingMode;
   bool _autoSwitchedNoticePending = false;
+  bool _userManuallyOverrodeMode = false;
+  bool _hasProbedImageAspect = false;
 
   // Auto-scroll state for Webtoon mode
   bool _autoScrollActive = false;
@@ -378,6 +380,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       _saveProgress();
       _prefetchUpcomingPages(safePage);
+      _probePageDimensionsForAutoMode(fetchedPages);
 
       if (safePage > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -565,11 +568,123 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  Future<void> _probePageDimensionsForAutoMode(List<MangaPage> pages) async {
+    if (!mounted ||
+        _hasProbedImageAspect ||
+        _userManuallyOverrodeMode ||
+        pages.isEmpty) {
+      return;
+    }
+    final settings = context.read<SettingsProvider>().settings;
+    if (!settings.autoSwitchReadingMode) return;
+    // Skip probing if metadata/source already gave a high-confidence decision.
+    if (ReadingModeDetector.detect(widget.manga) != null) {
+      _hasProbedImageAspect = true;
+      return;
+    }
+    _hasProbedImageAspect = true;
+
+    // Sample up to 3 interior pages (skipping page 0 cover/credits when possible).
+    final startIdx = pages.length > 2 ? 1 : 0;
+    final samplePages = pages
+        .skip(startIdx)
+        .take(3)
+        .where((p) => p.imageUrl.trim().isNotEmpty && p.localFilePath == null)
+        .toList();
+    if (samplePages.isEmpty) return;
+
+    final sizes = <Size>[];
+    for (final page in samplePages) {
+      if (!mounted || _userManuallyOverrodeMode) return;
+      final size = await _resolveNetworkImageSize(page);
+      if (size != null) {
+        sizes.add(size);
+        // Short-circuit as soon as a clear tall webtoon strip is observed.
+        if (size.width > 0 && size.height / size.width >= 2.2) {
+          break;
+        }
+      }
+    }
+
+    if (!mounted || _userManuallyOverrodeMode || sizes.isEmpty) return;
+    final detected = ReadingModeDetector.detectFromPageSizes(
+      sizes,
+      totalPages: pages.length,
+    );
+    if (detected == null) return;
+    final current = _effectiveReadingMode(
+      context.read<SettingsProvider>().settings,
+    );
+    if (detected == current) return;
+
+    final doublePage =
+        context.read<SettingsProvider>().settings.doublePageSpread;
+    setState(() => _sessionReadingMode = detected);
+    if (detected == ReadingMode.manga) {
+      _pageController?.dispose();
+      _pageController = PageController(
+        initialPage: _pageIndexToSlot(_currentPageIndex, doublePage),
+      );
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpWebtoonToPage(_currentPageIndex);
+      });
+    }
+    final label = detected == ReadingMode.webtoon ? '條漫' : '日漫';
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        content: Text('已依內頁圖片比例自動切換為「$label模式」（實驗性）'),
+      ),
+    );
+  }
+
+  Future<Size?> _resolveNetworkImageSize(MangaPage page) async {
+    final resolvedUrl = WebProxy.proxyImageUrl(
+      page.imageUrl,
+      page.headers,
+    );
+    final provider = CachedNetworkImageProvider(
+      resolvedUrl,
+      headers: kIsWeb ? null : page.headers,
+    );
+    final completer = Completer<Size?>();
+    final stream = provider.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (ImageInfo info, bool _) {
+        if (!completer.isCompleted) {
+          completer.complete(
+            Size(
+              info.image.width.toDouble(),
+              info.image.height.toDouble(),
+            ),
+          );
+        }
+        stream.removeListener(listener);
+      },
+      onError: (Object _, StackTrace? __) {
+        if (!completer.isCompleted) completer.complete(null);
+        stream.removeListener(listener);
+      },
+    );
+    stream.addListener(listener);
+    return completer.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () {
+        stream.removeListener(listener);
+        return null;
+      },
+    );
+  }
+
   void _switchReadingMode(ReadingMode nextMode) {
     _stopAutoScroll();
     final settingsProvider = context.read<SettingsProvider>();
     final currentMode = _effectiveReadingMode(settingsProvider.settings);
     if (currentMode == nextMode) return;
+    _userManuallyOverrodeMode = true;
     setState(() => _sessionReadingMode = nextMode);
     if (!settingsProvider.settings.autoSwitchReadingMode) {
       settingsProvider.setReadingMode(nextMode);

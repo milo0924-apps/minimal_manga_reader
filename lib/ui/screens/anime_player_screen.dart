@@ -43,6 +43,7 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
   bool _isResolving = true;
   String? _error;
   bool _isFullscreen = false;
+  bool _isLandscape = false;
   bool _autoPlayNext = true;
   double _playbackRate = 1.0;
   int _reloadNonce = 0;
@@ -65,7 +66,7 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
 
   @override
   void dispose() {
-    if (_isFullscreen) {
+    if (_isFullscreen || _isLandscape) {
       _restoreSystemUi();
     }
     super.dispose();
@@ -77,19 +78,45 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
     await SystemChrome.setPreferredOrientations(const []);
   }
 
-  Future<void> _toggleFullscreen() async {
-    final next = !_isFullscreen;
-    setState(() => _isFullscreen = next);
+  Future<void> _applyOrientation({required bool landscape}) async {
     if (kIsWeb) return;
-    if (next) {
+    await SystemChrome.setPreferredOrientations(
+      landscape
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]
+          : const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.portraitDown,
+            ],
+    );
+  }
+
+  /// Toggles fullscreen mode. On normal phones, entering fullscreen always
+  /// defaults to Landscape (橫屏) for comfortable 16:9 viewing.
+  Future<void> _toggleFullscreen() async {
+    final nextFullscreen = !_isFullscreen;
+    setState(() {
+      _isFullscreen = nextFullscreen;
+      _isLandscape = nextFullscreen;
+    });
+    if (kIsWeb) return;
+    if (nextFullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      await _applyOrientation(landscape: true);
     } else {
       await _restoreSystemUi();
     }
+  }
+
+  /// Explicit 1-tap Landscape ↔ Portrait screen rotation toggle available right
+  /// on the player screen (both in normal view and in fullscreen mode).
+  Future<void> _toggleOrientation() async {
+    final nextLandscape = !_isLandscape;
+    setState(() => _isLandscape = nextLandscape);
+    if (kIsWeb) return;
+    await _applyOrientation(landscape: nextLandscape);
   }
 
   Future<void> _loadEpisode(int index, {bool forceReload = false}) async {
@@ -247,31 +274,73 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
             top: 10,
             left: 12,
             child: SafeArea(
-              child: Material(
-                color: Colors.black54,
-                borderRadius: BorderRadius.circular(20),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: _toggleFullscreen,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.fullscreen_exit_rounded,
-                          color: Colors.white,
-                          size: 18,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      key: const ValueKey('anime_player_exit_fullscreen_btn'),
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _toggleFullscreen,
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.fullscreen_exit_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              '退出全螢幕',
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 12),
+                            ),
+                          ],
                         ),
-                        SizedBox(width: 4),
-                        Text(
-                          '退出全螢幕',
-                          style: TextStyle(color: Colors.white, fontSize: 12),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      key: const ValueKey(
+                        'anime_player_fullscreen_orientation_btn',
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _toggleOrientation,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.screen_rotation_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _isLandscape ? '切換直屏' : '切換橫屏',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -286,7 +355,95 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
       constraints: BoxConstraints(maxHeight: maxPlayerHeight),
       child: AspectRatio(
         aspectRatio: 16 / 9,
-        child: content,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            if (!kIsWeb)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        key: const ValueKey(
+                          'anime_player_overlay_orientation_btn',
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: _toggleOrientation,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.screen_rotation_rounded,
+                                color: Colors.white,
+                                size: 15,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _isLandscape ? '直屏' : '橫屏',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Material(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        key: const ValueKey(
+                          'anime_player_overlay_fullscreen_btn',
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: _toggleFullscreen,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.fullscreen_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                '橫屏全螢幕',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -361,6 +518,12 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
               ),
             ),
           IconButton(
+            key: const ValueKey('anime_player_orientation_btn'),
+            tooltip: _isLandscape ? '切換直屏' : '切換橫屏',
+            icon: const Icon(Icons.screen_rotation_rounded),
+            onPressed: _toggleOrientation,
+          ),
+          IconButton(
             key: const ValueKey('anime_player_reload_btn'),
             tooltip: '重新載入影片',
             icon: const Icon(Icons.refresh_rounded),
@@ -368,7 +531,7 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen> {
           ),
           IconButton(
             key: const ValueKey('anime_player_fullscreen_btn'),
-            tooltip: '全螢幕播放',
+            tooltip: '橫屏全螢幕播放',
             icon: const Icon(Icons.fullscreen_rounded),
             onPressed: _toggleFullscreen,
           ),

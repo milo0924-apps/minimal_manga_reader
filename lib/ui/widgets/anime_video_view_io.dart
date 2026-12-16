@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -12,7 +13,8 @@ import '../../models/anime_video_source.dart';
 ///
 /// Plays direct `.m3u8` / `.mp4` streams via a clean zero-clutter HTML5/HLS player
 /// and YouTube episodes via YouTube's embed endpoint (locking navigation so taps
-/// never escape to the host website).
+/// never escape to the host website). Tapping the built-in HTML5/YouTube fullscreen
+/// button automatically enters Landscape fullscreen with an on-screen 橫／直屏 toggle.
 class AnimeVideoView extends StatefulWidget {
   const AnimeVideoView({
     super.key,
@@ -34,6 +36,7 @@ class AnimeVideoView extends StatefulWidget {
 class _AnimeVideoViewState extends State<AnimeVideoView> {
   WebViewController? _controller;
   bool _isLoading = true;
+  bool _customFullscreenOpen = false;
 
   @override
   void initState() {
@@ -111,6 +114,35 @@ class _AnimeVideoViewState extends State<AnimeVideoView> {
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       platform.setMediaPlaybackRequiresUserGesture(false);
+      // Hook native HTML5/YouTube fullscreen button so it defaults to Landscape
+      // on phones and offers a quick on-screen 橫／直屏 switch button.
+      platform.setCustomWidgetCallbacks(
+        onShowCustomWidget: (Widget customView, void Function() onHidden) {
+          if (!mounted) {
+            onHidden();
+            return;
+          }
+          _customFullscreenOpen = true;
+          Navigator.of(context)
+              .push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => _NativeFullscreenVideoRoute(
+                customView: customView,
+                onExit: onHidden,
+              ),
+            ),
+          )
+              .whenComplete(() {
+            _customFullscreenOpen = false;
+          });
+        },
+        onHideCustomWidget: () {
+          if (_customFullscreenOpen && mounted && Navigator.of(context).canPop()) {
+            _customFullscreenOpen = false;
+            Navigator.of(context).pop();
+          }
+        },
+      );
     }
 
     _controller = controller;
@@ -197,3 +229,144 @@ class _AnimeVideoViewState extends State<AnimeVideoView> {
     );
   }
 }
+
+/// Fullscreen route presented when the user taps the built-in fullscreen button
+/// inside Android WebView's HTML5/YouTube player. Defaults to Landscape (橫屏)
+/// and provides a 1-tap 橫／直屏 toggle right on screen.
+class _NativeFullscreenVideoRoute extends StatefulWidget {
+  const _NativeFullscreenVideoRoute({
+    required this.customView,
+    required this.onExit,
+  });
+
+  final Widget customView;
+  final VoidCallback onExit;
+
+  @override
+  State<_NativeFullscreenVideoRoute> createState() =>
+      _NativeFullscreenVideoRouteState();
+}
+
+class _NativeFullscreenVideoRouteState
+    extends State<_NativeFullscreenVideoRoute> {
+  bool _isLandscape = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyOrientation(landscape: true);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const []);
+    widget.onExit();
+    super.dispose();
+  }
+
+  Future<void> _applyOrientation({required bool landscape}) async {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations(
+      landscape
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]
+          : const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.portraitDown,
+            ],
+    );
+  }
+
+  Future<void> _toggleOrientation() async {
+    final next = !_isLandscape;
+    setState(() => _isLandscape = next);
+    await _applyOrientation(landscape: next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.customView,
+          Positioned(
+            top: 10,
+            left: 12,
+            child: SafeArea(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => Navigator.of(context).maybePop(),
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.fullscreen_exit_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              '退出全螢幕',
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _toggleOrientation,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.screen_rotation_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _isLandscape ? '切換直屏' : '切換橫屏',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

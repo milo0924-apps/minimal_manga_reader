@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chapters/chapter_classifier.dart';
+import '../../core/novel/novel_paginator.dart';
+import '../../core/text/chinese_converter.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
@@ -326,6 +328,13 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final downloadedCount = downloads.downloadedCountForManga(_manga);
     final chapterColumns = settings.settings.chapterGridColumns;
+    final preferTrad = settings.settings.preferTraditionalChinese;
+    String tx(String raw) =>
+        ChineseConverter.convert(raw, preferTraditional: preferTrad);
+    final displayTitle = tx(_manga.title);
+    final displayAuthor = tx(_manga.author);
+    final displayStatus = tx(_manga.status);
+    final displayDescription = tx(_manga.description);
 
     final serialChapters = _chapters
         .where((c) => c.effectiveCategory == ChapterCategory.serial)
@@ -404,7 +413,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         title: Text(
           _selectionMode
               ? '已選擇 ${_selectedChapterIds.length} 話'
-              : _manga.title,
+              : displayTitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -502,7 +511,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _manga.title,
+                                displayTitle,
                                 style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -540,14 +549,14 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 )
                               else
                                 Text(
-                                  '作者：${_manga.author}',
+                                  '作者：$displayAuthor',
                                   style: TextStyle(
                                     color: colorScheme.onSurfaceVariant,
                                   ),
                                 ),
                               const SizedBox(height: 4),
                               Text(
-                                '狀態：${_manga.status}',
+                                '狀態：$displayStatus',
                                 style: TextStyle(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
@@ -613,8 +622,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                               if (latestPrimaryChapter != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
-                                  '最新：${latestPrimaryChapter.title}',
-                                  maxLines: 1,
+                                  '最新：${tx(latestPrimaryChapter.title)}',
+                                  maxLines: _manga.isNovel ? 2 : 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 12,
@@ -696,7 +705,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                           () => _expandDescription = !_expandDescription,
                         ),
                         child: Text(
-                          _manga.description,
+                          displayDescription,
                           maxLines: _expandDescription ? null : 3,
                           overflow: _expandDescription
                               ? TextOverflow.visible
@@ -1125,7 +1134,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                     ),
                   ),
                 )
-            else if (chapterColumns > 1)
+            else if (chapterColumns > 1 && !_manga.isNovel)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   isDesktop ? 24 : 16,
@@ -1243,7 +1252,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                   ),
                                 Expanded(
                                   child: Text(
-                                    chapter.title,
+                                    tx(chapter.title),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: _selectionMode
@@ -1363,13 +1372,39 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                   });
                                 },
                               )
-                            : null,
+                            : (_manga.isNovel
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isLastRead
+                                          ? colorScheme.primaryContainer
+                                          : colorScheme.surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      NovelPaginator.extractEpisodeBadge(
+                                            tx(chapter.title),
+                                          ) ??
+                                          '第${canonicalIndex + 1}集',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isLastRead
+                                            ? colorScheme.onPrimaryContainer
+                                            : colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  )
+                                : null),
                         title: Row(
                           children: [
                             Expanded(
                               child: Text(
-                                chapter.title,
-                                maxLines: 1,
+                                tx(chapter.title),
+                                maxLines: _manga.isNovel ? 3 : 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontWeight: (isLastRead || isTrackedNew)

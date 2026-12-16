@@ -86,6 +86,13 @@ class GirigiriSource extends MangaSource {
         ],
         genreOptions: [
           SourceFilterOption(key: '', label: '全部'),
+          SourceFilterOption(key: 'weekday:1', label: '週一新番'),
+          SourceFilterOption(key: 'weekday:2', label: '週二新番'),
+          SourceFilterOption(key: 'weekday:3', label: '週三新番'),
+          SourceFilterOption(key: 'weekday:4', label: '週四新番'),
+          SourceFilterOption(key: 'weekday:5', label: '週五新番'),
+          SourceFilterOption(key: 'weekday:6', label: '週六新番'),
+          SourceFilterOption(key: 'weekday:7', label: '週日新番'),
           SourceFilterOption(key: '奇幻', label: '奇幻'),
           SourceFilterOption(key: '异世界', label: '異世界'),
           SourceFilterOption(key: '热血', label: '熱血'),
@@ -136,6 +143,14 @@ class GirigiriSource extends MangaSource {
     int page = 1,
   }) async {
     final safePage = page < 1 ? 1 : page;
+    if (filter.genreKey.startsWith('weekday:')) {
+      if (safePage > 1) return const [];
+      final week = int.tryParse(filter.genreKey.substring(8).trim());
+      if (week != null && week >= 1 && week <= 7) {
+        final data = await _getJson('App2/weekList');
+        return parseWeekListJson(data, week: week, baseUrl: _baseUrl);
+      }
+    }
     final data = await _getJson(
       'Vod/get_list',
       query: {
@@ -250,6 +265,71 @@ class GirigiriSource extends MangaSource {
   // ---------------------------------------------------------------------------
   // Static parsers (100% unit-testable offline)
   // ---------------------------------------------------------------------------
+
+  static const List<String> _weekdayLabels = [
+    '',
+    '週一新番',
+    '週二新番',
+    '週三新番',
+    '週四新番',
+    '週五新番',
+    '週六新番',
+    '週日新番',
+  ];
+
+  /// Parses `GET /api.php/App2/weekList` for a specific weekday (`1` = 週一 .. `7` = 週日).
+  static List<Manga> parseWeekListJson(
+    Map<String, dynamic> decoded, {
+    required int week,
+    required String baseUrl,
+  }) {
+    final info = decoded['info'];
+    if (info is! List) return const [];
+    final normalizedBase = _normalizeBaseUrl(baseUrl);
+    final weekLabel =
+        (week >= 1 && week <= 7) ? _weekdayLabels[week] : '新番表';
+
+    final out = <Manga>[];
+    final seenIds = <String>{};
+    for (final rawGroup in info) {
+      if (rawGroup is! Map) continue;
+      final groupWeek = rawGroup['week'] is num
+          ? (rawGroup['week'] as num).toInt()
+          : int.tryParse(rawGroup['week']?.toString() ?? '');
+      if (groupWeek != week) continue;
+
+      final videos = rawGroup['video'];
+      if (videos is! List) continue;
+      for (final raw in videos) {
+        if (raw is! Map) continue;
+        final vodId = raw['vod_id']?.toString().trim() ?? '';
+        final title =
+            _decodeHtmlEntities(raw['vod_name']?.toString().trim() ?? '');
+        if (vodId.isEmpty || title.isEmpty || !seenIds.add(vodId)) continue;
+
+        final scheduleInfo =
+            _decodeHtmlEntities(raw['vod_time']?.toString().trim() ?? '');
+        final cover = normalizeCoverUrl(raw['vod_pic']?.toString() ?? '');
+
+        out.add(
+          Manga(
+            id: vodId,
+            sourceId: 'girigiri',
+            title: title,
+            url: '$normalizedBase/detail/$vodId',
+            coverUrl: cover,
+            author: weekLabel,
+            status: scheduleInfo.isNotEmpty ? scheduleInfo : weekLabel,
+            tags: [weekLabel],
+            latestChapterTitle:
+                scheduleInfo.isNotEmpty ? scheduleInfo : weekLabel,
+            contentMode: AppContentMode.anime,
+          ),
+        );
+      }
+    }
+    return out;
+  }
 
   static List<Manga> parseVodListJson(
     Map<String, dynamic> decoded, {

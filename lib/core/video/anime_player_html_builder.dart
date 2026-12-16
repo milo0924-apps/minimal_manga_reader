@@ -149,6 +149,14 @@ class AnimePlayerHtmlBuilder {
       video.addEventListener('ended', function() {
         notifyHost('ended');
       });
+      document.addEventListener('fullscreenchange', function() {
+        var inFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        if (inFs && screen.orientation && typeof screen.orientation.lock === 'function') {
+          screen.orientation.lock('landscape').catch(function() {});
+        } else if (!inFs && screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try { screen.orientation.unlock(); } catch (e) {}
+        }
+      });
       video.addEventListener('error', function() {
         setStatus('影片載入失敗，請點擊重載或切換集數', false);
         notifyHost('error', 'video_error');

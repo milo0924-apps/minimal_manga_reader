@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/constants/app_constants.dart';
+import '../../core/text/chinese_converter.dart';
 import '../../models/manga.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/search_provider.dart';
@@ -1078,8 +1078,14 @@ class _SearchGridCard extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        manga.latestChapterTitle ??
-                            '更新 ${manga.shortUpdatedDate}',
+                        ChineseConverter.convert(
+                          manga.latestChapterTitle ??
+                              '更新 ${manga.shortUpdatedDate}',
+                          preferTraditional: context
+                              .watch<SettingsProvider>()
+                              .settings
+                              .preferTraditionalChinese,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1094,8 +1100,14 @@ class _SearchGridCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            manga.title,
-            maxLines: large ? 2 : 1,
+            ChineseConverter.convert(
+              manga.title,
+              preferTraditional: context
+                  .watch<SettingsProvider>()
+                  .settings
+                  .preferTraditionalChinese,
+            ),
+            maxLines: (large || manga.isNovel) ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.w600,
@@ -1116,9 +1128,15 @@ class _SearchGridCard extends StatelessWidget {
           ] else if (!compact) ...[
             const SizedBox(height: 2),
             Text(
-              manga.shortUpdatedDate != null
-                  ? '${manga.author} · ${manga.shortUpdatedDate}'
-                  : manga.author,
+              ChineseConverter.convert(
+                manga.shortUpdatedDate != null
+                    ? '${manga.author} · ${manga.shortUpdatedDate}'
+                    : manga.author,
+                preferTraditional: context
+                    .watch<SettingsProvider>()
+                    .settings
+                    .preferTraditionalChinese,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1182,8 +1200,14 @@ class _SearchResultTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          manga.title,
-                          maxLines: 1,
+                          ChineseConverter.convert(
+                            manga.title,
+                            preferTraditional: context
+                                .watch<SettingsProvider>()
+                                .settings
+                                .preferTraditionalChinese,
+                          ),
+                          maxLines: manga.isNovel ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 16,
@@ -1215,9 +1239,15 @@ class _SearchResultTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    manga.normalizedUpdatedDate != null
-                        ? '${manga.author} · ${manga.status} · 更新 ${manga.normalizedUpdatedDate}'
-                        : '${manga.author} · ${manga.status}',
+                    ChineseConverter.convert(
+                      manga.normalizedUpdatedDate != null
+                          ? '${manga.author} · ${manga.status} · 更新 ${manga.normalizedUpdatedDate}'
+                          : '${manga.author} · ${manga.status}',
+                      preferTraditional: context
+                          .watch<SettingsProvider>()
+                          .settings
+                          .preferTraditionalChinese,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1228,8 +1258,14 @@ class _SearchResultTile extends StatelessWidget {
                   if (manga.latestChapterTitle != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '最新：${manga.latestChapterTitle}',
-                      maxLines: 1,
+                      ChineseConverter.convert(
+                        '最新：${manga.latestChapterTitle}',
+                        preferTraditional: context
+                            .watch<SettingsProvider>()
+                            .settings
+                            .preferTraditionalChinese,
+                      ),
+                      maxLines: manga.isNovel ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/text/chinese_converter.dart';
 import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
@@ -333,8 +334,14 @@ class HistoryScreen extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                entry.manga.title,
-                maxLines: isLargeGrid ? 2 : 1,
+                ChineseConverter.convert(
+                  entry.manga.title,
+                  preferTraditional: context
+                      .watch<SettingsProvider>()
+                      .settings
+                      .preferTraditionalChinese,
+                ),
+                maxLines: (isLargeGrid || entry.manga.isNovel) ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
@@ -452,8 +459,14 @@ class _HistoryTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    entry.manga.title,
-                    maxLines: 1,
+                    ChineseConverter.convert(
+                      entry.manga.title,
+                      preferTraditional: context
+                          .watch<SettingsProvider>()
+                          .settings
+                          .preferTraditionalChinese,
+                    ),
+                    maxLines: entry.manga.isNovel ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,

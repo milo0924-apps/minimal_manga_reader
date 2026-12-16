@@ -9,6 +9,7 @@ import 'package:minimal_manga_reader/models/anime_video_source.dart';
 import 'package:minimal_manga_reader/models/chapter.dart';
 import 'package:minimal_manga_reader/models/manga.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
+import 'package:minimal_manga_reader/models/source_browse.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
@@ -127,9 +128,70 @@ void main() {
                   r'01$https://akua.girigirilove.com/chs/01.m3u8#02$https://akua.girigirilove.com/chs/02.m3u8$$$01$https://akua.girigirilove.com/cht/01.m3u8#02$https://akua.girigirilove.com/cht/02.m3u8',
             },
           }),
+          'https://m3u8.girigirilove.com/api.php/App2/weekList': jsonEncode({
+            'code': 1,
+            'info': [
+              {
+                'id': 1,
+                'week': 1,
+                'video': [
+                  {
+                    'vod_id': 27235,
+                    'vod_name': '七龙珠超：比鲁斯',
+                    'vod_time': '更新至10集 / 23點30分',
+                    'vod_pic':
+                        'https://jpg.girigirilove.com/upload/vod/20261012-1/db.webp',
+                  }
+                ],
+              },
+              {
+                'id': 3,
+                'week': 3,
+                'video': [
+                  {
+                    'vod_id': 27211,
+                    'vod_name': 'Re：从零开始 &amp; 异世界',
+                    'vod_time': '完结',
+                    'vod_pic': 'upload/vod/rezero.webp',
+                  }
+                ],
+              },
+            ],
+          }),
         });
 
       final giri = GirigiriSource(dio: giriDio);
+      // Verify Monday..Sunday weekday genres are exposed at the front of browseOptions.
+      final genreKeys =
+          giri.browseOptions.genreOptions.map((g) => g.key).toList();
+      expect(
+        genreKeys.sublist(1, 8),
+        [
+          'weekday:1',
+          'weekday:2',
+          'weekday:3',
+          'weekday:4',
+          'weekday:5',
+          'weekday:6',
+          'weekday:7',
+        ],
+      );
+
+      final monList = await giri.browseManga(
+        filter: const SourceBrowseFilter(genreKey: 'weekday:1'),
+      );
+      expect(monList.length, 1);
+      expect(monList.first.id, '27235');
+      expect(monList.first.title, '七龙珠超：比鲁斯');
+      expect(monList.first.latestChapterTitle, '更新至10集 / 23點30分');
+
+      final wedList = await giri.browseManga(
+        filter: const SourceBrowseFilter(genreKey: 'weekday:3'),
+      );
+      expect(wedList.length, 1);
+      expect(wedList.first.title, 'Re：从零开始 & 异世界');
+      expect(wedList.first.coverUrl, 'https://jpg.girigirilove.com/upload/vod/rezero.webp');
+
       final list = await giri.browseManga();
       expect(list.length, 1);
       expect(list.first.id, '26879');
@@ -392,6 +454,28 @@ void main() {
 
       expect(find.text('第 2 / 2 集'), findsOneWidget);
       expect(bookshelf.getProgress(anime)?.lastChapterId, '1002');
+
+      // On-screen 橫/直屏 toggle & fullscreen default-landscape controls exist and switch labels cleanly.
+      expect(
+        find.byKey(const ValueKey('anime_player_overlay_orientation_btn')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('anime_player_fullscreen_btn')));
+      await tester.pumpAndSettle();
+
+      // Entering fullscreen defaults to Landscape -> button offers switching to Portrait ('切換直屏').
+      expect(find.text('切換直屏'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('anime_player_fullscreen_orientation_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('切換橫屏'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('anime_player_exit_fullscreen_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('第 2 / 2 集'), findsOneWidget);
     });
 
     testWidgets(

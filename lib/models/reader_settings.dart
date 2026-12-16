@@ -96,11 +96,21 @@ enum DarkThumbnailSize {
   large,
 }
 
+/// Reading layout for Light Novels: horizontal page-by-page turning (default)
+/// vs vertical continuous scrolling (條頁拉動).
+enum NovelReadingMode {
+  /// 翻頁模式（擷頁／橫向分頁，預設）
+  paged,
+
+  /// 條頁拉動模式（直向捲動）
+  scroll,
+}
+
 class ReaderSettings {
   const ReaderSettings({
     this.contentMode = AppContentMode.manga,
     this.readingMode = ReadingMode.webtoon,
-    this.autoSwitchReadingMode = true,
+    this.autoSwitchReadingMode = false,
     this.rightToLeft = true,
     this.doublePageSpread = false,
     this.brightness = 1.0,
@@ -128,6 +138,8 @@ class ReaderSettings {
     this.novelFontSize = 18.0,
     this.novelLineHeight = 1.75,
     this.novelReaderTheme = NovelReaderTheme.dark,
+    this.novelReadingMode = NovelReadingMode.paged,
+    this.preferTraditionalChinese = true,
     this.themePreference = AppThemePreference.dark,
     this.githubRepo = AppConstants.defaultGitHubRepo,
     this.githubToken = '',
@@ -215,6 +227,13 @@ class ReaderSettings {
 
   /// Reading background/text color theme inside NovelReaderScreen.
   final NovelReaderTheme novelReaderTheme;
+
+  /// Horizontal paged turning (`paged`, default) vs vertical scroll (`scroll`) inside NovelReaderScreen.
+  final NovelReadingMode novelReadingMode;
+
+  /// When true (default), all titles, chapter names, and novel prose are displayed
+  /// in Traditional Chinese; toggling switches to Simplified Chinese.
+  final bool preferTraditionalChinese;
 
   final AppThemePreference themePreference;
 
@@ -314,6 +333,8 @@ class ReaderSettings {
     double? novelFontSize,
     double? novelLineHeight,
     NovelReaderTheme? novelReaderTheme,
+    NovelReadingMode? novelReadingMode,
+    bool? preferTraditionalChinese,
     AppThemePreference? themePreference,
     String? githubRepo,
     String? githubToken,
@@ -356,6 +377,9 @@ class ReaderSettings {
       novelFontSize: novelFontSize ?? this.novelFontSize,
       novelLineHeight: novelLineHeight ?? this.novelLineHeight,
       novelReaderTheme: novelReaderTheme ?? this.novelReaderTheme,
+      novelReadingMode: novelReadingMode ?? this.novelReadingMode,
+      preferTraditionalChinese:
+          preferTraditionalChinese ?? this.preferTraditionalChinese,
       themePreference: themePreference ?? this.themePreference,
       githubRepo: githubRepo ?? this.githubRepo,
       githubToken: githubToken ?? this.githubToken,
@@ -402,6 +426,8 @@ class ReaderSettings {
         'novelFontSize': novelFontSize,
         'novelLineHeight': novelLineHeight,
         'novelReaderTheme': novelReaderTheme.name,
+        'novelReadingMode': novelReadingMode.name,
+        'preferTraditionalChinese': preferTraditionalChinese,
         'themePreference': themePreference.name,
         'githubRepo': githubRepo,
         'githubRepoSchemaVersion': 2,
@@ -453,6 +479,7 @@ class ReaderSettings {
       activeAnimeSourceId: remote.activeAnimeSourceId,
       activeDarkMangaSourceId: remote.activeDarkMangaSourceId,
       showMockSources: remote.showMockSources,
+      preferTraditionalChinese: remote.preferTraditionalChinese,
       githubRepo: remote.githubRepo,
       autoCheckUpdateOnStartup: remote.autoCheckUpdateOnStartup,
     );
@@ -521,7 +548,7 @@ class ReaderSettings {
         (m) => m.name == json['readingMode'],
         orElse: () => ReadingMode.webtoon,
       ),
-      autoSwitchReadingMode: json['autoSwitchReadingMode'] as bool? ?? true,
+      autoSwitchReadingMode: json['autoSwitchReadingMode'] as bool? ?? false,
       rightToLeft: json['rightToLeft'] as bool? ?? true,
       doublePageSpread: json['doublePageSpread'] as bool? ?? false,
       brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0)
@@ -578,6 +605,12 @@ class ReaderSettings {
         (t) => t.name == json['novelReaderTheme'],
         orElse: () => NovelReaderTheme.dark,
       ),
+      novelReadingMode: NovelReadingMode.values.firstWhere(
+        (m) => m.name == json['novelReadingMode'],
+        orElse: () => NovelReadingMode.paged,
+      ),
+      preferTraditionalChinese:
+          json['preferTraditionalChinese'] as bool? ?? true,
       themePreference: AppThemePreference.values.firstWhere(
         (t) => t.name == json['themePreference'],
         orElse: () => AppThemePreference.dark,

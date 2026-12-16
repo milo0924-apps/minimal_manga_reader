@@ -28,7 +28,7 @@ void main() {
     test('detects webtoon sources and tags as ReadingMode.webtoon', () {
       const lineComic = Manga(
         id: 'lw1',
-        sourceId: 'line_webtoon',
+        sourceId: 'linewebtoon',
         title: '神之塔',
         url: 'https://www.webtoons.com/1',
         coverUrl: '',
@@ -43,6 +43,52 @@ void main() {
       );
       expect(ReadingModeDetector.detect(lineComic), ReadingMode.webtoon);
       expect(ReadingModeDetector.detect(taggedKorean), ReadingMode.webtoon);
+    });
+
+    test(
+        'defaults autoSwitchReadingMode to manual (false), avoids prose false positives, and detects via page image aspect ratios',
+        () {
+      expect(const ReaderSettings().autoSwitchReadingMode, isFalse);
+      expect(ReaderSettings.fromJson(const {}).autoSwitchReadingMode, isFalse);
+
+      // Prose words like "少年" / "日本" in description must NOT cause false flips.
+      const proseOnly = Manga(
+        id: 'k_manhwa',
+        sourceId: 'manhuaren',
+        title: '無標籤作品',
+        url: 'https://www.manhuaren.com/k/',
+        coverUrl: '',
+        description: '一名少年穿越到異世界並展開全彩冒險',
+        tags: ['奇幻', '冒險'],
+      );
+      expect(ReadingModeDetector.detect(proseOnly), isNull);
+
+      // Tall vertical webtoon strip (800 x 3200 -> ratio 4.0) => webtoon.
+      expect(
+        ReadingModeDetector.detectFromPageSizes(
+          const [Size(800, 3200), Size(800, 2800)],
+          totalPages: 18,
+        ),
+        ReadingMode.webtoon,
+      );
+
+      // Standard Japanese manga pages (1060 x 1500 -> ratio 1.41) => manga.
+      expect(
+        ReadingModeDetector.detectFromPageSizes(
+          const [Size(1060, 1500), Size(1060, 1500), Size(2120, 1500)],
+          totalPages: 24,
+        ),
+        ReadingMode.manga,
+      );
+
+      // Sliced short-tile webtoon with 90 slices stays indeterminate instead of misclassifying as manga.
+      expect(
+        ReadingModeDetector.detectFromPageSizes(
+          const [Size(800, 1200), Size(800, 1200)],
+          totalPages: 90,
+        ),
+        isNull,
+      );
     });
 
     test('detects Japanese / dark manga sources and tags as ReadingMode.manga', () {

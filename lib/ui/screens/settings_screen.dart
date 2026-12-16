@@ -567,10 +567,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 8),
         SwitchListTile(
+          key: const ValueKey('settings_traditional_chinese_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('全站文字優先顯示繁體中文（一鍵簡繁轉換）'),
+          subtitle: Text(
+            settings.preferTraditionalChinese
+                ? '目前：繁體中文（自動轉換書名、章節與輕小說內文）'
+                : '目前：簡體中文（點此可一鍵轉回繁體中文）',
+          ),
+          value: settings.preferTraditionalChinese,
+          onChanged: settingsProvider.setPreferTraditionalChinese,
+        ),
+        SwitchListTile(
           key: const ValueKey('settings_auto_reading_mode_switch'),
           contentPadding: EdgeInsets.zero,
-          title: const Text('依漫畫類型自動切換條漫／日漫'),
-          subtitle: const Text('韓漫／彩漫／條漫自動切條漫，日漫／暗黑漫自動切日漫'),
+          title: const Text('自動切換條漫／日漫（實驗性）'),
+          subtitle: const Text(
+            '預設以手動切換為主。此自動功能仍未完善，開啟後會依來源、標籤與內頁圖片長寬比推測，部分裁切式條漫仍可能判斷失準。',
+          ),
           value: settings.autoSwitchReadingMode,
           onChanged: settingsProvider.setAutoSwitchReadingMode,
         ),
@@ -707,13 +721,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
-              '字體 ${settings.novelFontSize.round()} · 行距 ${settings.novelLineHeight.toStringAsFixed(1)}',
+              '${settings.novelReadingMode == NovelReadingMode.paged ? '翻頁模式' : '條頁拉動'} · 字體 ${settings.novelFontSize.round()} · 行距 ${settings.novelLineHeight.toStringAsFixed(1)}',
               style: TextStyle(
                 fontSize: 11.5,
                 color: colorScheme.onSurfaceVariant,
               ),
             ),
             children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    PillChip(
+                      label: '翻頁模式（預設）',
+                      selected:
+                          settings.novelReadingMode == NovelReadingMode.paged,
+                      showCheckmark: true,
+                      fontSize: 12.5,
+                      horizontalPadding: 12,
+                      verticalPadding: 6,
+                      onTap: () => settingsProvider
+                          .setNovelReadingMode(NovelReadingMode.paged),
+                    ),
+                    PillChip(
+                      label: '條頁拉動',
+                      selected:
+                          settings.novelReadingMode == NovelReadingMode.scroll,
+                      showCheckmark: true,
+                      fontSize: 12.5,
+                      horizontalPadding: 12,
+                      verticalPadding: 6,
+                      onTap: () => settingsProvider
+                          .setNovelReadingMode(NovelReadingMode.scroll),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   const Text('預設字體大小', style: TextStyle(fontSize: 13)),
