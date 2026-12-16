@@ -238,6 +238,30 @@ class ManhuaguiSource extends MangaSource {
       }
     }
 
+    final detailDate = ChapterClassifier.normalizeDate(
+      RegExp(r'''更新(?:于|於)[：:]?\s*([^<\s]+)''')
+          .firstMatch(html)
+          ?.group(1),
+    );
+    if (detailDate != null && chapters.isNotEmpty) {
+      final latestPrimary = ChapterClassifier.pickLatestPrimaryChapter(chapters);
+      final targetIdx = latestPrimary != null
+          ? chapters.indexWhere((c) => c.id == latestPrimary.id)
+          : chapters.length - 1;
+      if (targetIdx >= 0) {
+        final target = chapters[targetIdx];
+        chapters[targetIdx] = Chapter(
+          id: target.id,
+          title: target.title,
+          url: target.url,
+          index: target.index,
+          publishedAt: detailDate,
+          group: target.group,
+          category: target.category,
+        );
+      }
+    }
+
     return chapters;
   }
 

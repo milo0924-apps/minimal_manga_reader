@@ -8,7 +8,10 @@ import '../../core/platform/external_url_launcher.dart';
 import '../../core/web/web_image_extractor.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
+import '../../models/reader_settings.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/web_bookmark_provider.dart';
+import '../widgets/desktop_content_frame.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
 
@@ -27,10 +30,12 @@ class WebBrowserScreen extends StatefulWidget {
     super.key,
     this.initialUrl = AppConstants.defaultWebBrowserUrl,
     this.isNovelMode = false,
+    this.contentMode,
   });
 
   final String initialUrl;
   final bool isNovelMode;
+  final AppContentMode? contentMode;
 
   @override
   State<WebBrowserScreen> createState() => _WebBrowserScreenState();
@@ -48,6 +53,102 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
   bool _adFilterEnabled = false;
   bool _isExtracting = false;
   late bool _extractAsNovel;
+
+  AppContentMode get _resolvedContentMode =>
+      widget.contentMode ??
+      (widget.isNovelMode ? AppContentMode.novel : AppContentMode.manga);
+
+  Future<void> _openWebHomeSettingsDialog() async {
+    final settingsProvider = context.read<SettingsProvider>();
+    final mode = _resolvedContentMode;
+    final currentHome = settingsProvider.settings.webHomeUrlFor(mode);
+    final defaultHome = ReaderSettings.defaultWebHomeUrlFor(mode);
+    final controller = TextEditingController(text: currentHome);
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('網頁模式主頁設定'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '設定每次打開「網頁模式」時預設載入的網站，不再固定為包子漫畫主頁：',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('web_home_url_input'),
+                controller: controller,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: '主頁網址',
+                  hintText: defaultHome,
+                ),
+              ),
+              if (!kIsWeb && _currentUrl.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    controller.text = _currentUrl;
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 16),
+                  label: const Text('填入目前開啟的網頁'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('reset'),
+            child: const Text('重設預設'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('web_home_url_save_btn'),
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('儲存主頁'),
+          ),
+        ],
+      ),
+    );
+
+    final typedUrl = controller.text.trim();
+    controller.dispose();
+    if (!mounted || action == null) return;
+
+    if (action == 'reset') {
+      await settingsProvider.resetWebHomeUrlFor(mode);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已重設網頁主頁為預設值：$defaultHome')),
+      );
+      return;
+    }
+
+    if (action == 'save' && typedUrl.isNotEmpty) {
+      final normalized = _normalizeInputUrl(typedUrl);
+      final uri = Uri.tryParse(normalized);
+      if (uri == null || !uri.hasAuthority) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('請輸入有效的網址')),
+        );
+        return;
+      }
+      await settingsProvider.setWebHomeUrlFor(mode, normalized);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已將網頁主頁設為：$normalized')),
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -346,11 +447,35 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 12),
                             ),
-                            trailing: IconButton(
-                              tooltip: '刪除書籤',
-                              icon: const Icon(Icons.delete_outline_rounded),
-                              onPressed: () =>
-                                  provider.removeBookmarkById(bm.id),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: '設為網頁主頁',
+                                  icon: const Icon(Icons.home_outlined, size: 20),
+                                  onPressed: () async {
+                                    await context
+                                        .read<SettingsProvider>()
+                                        .setWebHomeUrlFor(
+                                          _resolvedContentMode,
+                                          bm.url,
+                                        );
+                                    if (!context.mounted) return;
+                                    Navigator.of(sheetCtx).pop();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('已將「${bm.title}」設為網頁主頁'),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: '刪除書籤',
+                                  icon: const Icon(Icons.delete_outline_rounded),
+                                  onPressed: () =>
+                                      provider.removeBookmarkById(bm.id),
+                                ),
+                              ],
                             ),
                             onTap: () {
                               Navigator.of(sheetCtx).pop();
@@ -377,77 +502,143 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
 
     if (kIsWeb) {
       final bookmarks = bookmarkProvider.bookmarks;
+      final savedHome = context
+          .watch<SettingsProvider>()
+          .settings
+          .webHomeUrlFor(_resolvedContentMode);
       return Scaffold(
-        appBar: AppBar(title: const Text('網頁書籤與外部網站')),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '網頁版（iOS Safari / PWA）',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '所有內建漫畫、輕小說與暗黑漫來源皆可直接於「搜尋」分頁流暢閱讀。'
-                    '如需瀏覽外部網站，可在下方輸入網址並以 Safari 新分頁開啟。',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _urlController,
-                          keyboardType: TextInputType.url,
-                          decoration: const InputDecoration(
-                            hintText: '輸入網址...',
-                            isDense: true,
+        appBar: AppBar(
+          title: const Text('網頁書籤與外部網站'),
+          actions: [
+            IconButton(
+              key: const ValueKey('web_browser_home_settings_btn'),
+              tooltip: '設定預設主頁',
+              icon: const Icon(Icons.home_outlined),
+              onPressed: _openWebHomeSettingsDialog,
+            ),
+          ],
+        ),
+        body: DesktopContentFrame(
+          maxWidth: 860,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '網頁版（iOS Safari / PWA）',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          onSubmitted: (v) =>
-                              ExternalUrlLauncher.openUrl(_normalizeInputUrl(v)),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: () => ExternalUrlLauncher.openUrl(
-                          _normalizeInputUrl(_urlController.text),
+                        TextButton.icon(
+                          onPressed: _openWebHomeSettingsDialog,
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('設定主頁'),
                         ),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: const Text('開啟'),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '目前預設主頁：$savedHome',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.primary,
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '所有內建漫畫、輕小說與暗黑漫來源皆可直接於「搜尋」分頁流暢閱讀。'
+                      '如需瀏覽外部網站，可在下方輸入網址並以瀏覽器新分頁開啟。',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _urlController,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              hintText: '輸入網址...',
+                              isDense: true,
+                            ),
+                            onSubmitted: (v) => ExternalUrlLauncher.openUrl(
+                              _normalizeInputUrl(v),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: () => ExternalUrlLauncher.openUrl(
+                            _normalizeInputUrl(_urlController.text),
+                          ),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          label: const Text('開啟'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '常用網頁書籤',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              for (final bm in bookmarks)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.public_rounded),
+                  title: Text(
+                    bm.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    bm.url,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '設為預設主頁',
+                        icon: const Icon(Icons.home_outlined, size: 20),
+                        onPressed: () async {
+                          await context
+                              .read<SettingsProvider>()
+                              .setWebHomeUrlFor(_resolvedContentMode, bm.url);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('已將「${bm.title}」設為預設主頁')),
+                          );
+                        },
+                      ),
+                      const Icon(Icons.open_in_new_rounded, size: 18),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              '常用網頁書籤',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            for (final bm in bookmarks)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.public_rounded),
-                title: Text(bm.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(bm.url, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                onTap: () => ExternalUrlLauncher.openUrl(bm.url),
-              ),
-          ],
+                  onTap: () => ExternalUrlLauncher.openUrl(bm.url),
+                ),
+            ],
+          ),
         ),
       );
     }
@@ -494,6 +685,12 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
             tooltip: '書籤列表',
             icon: const Icon(Icons.bookmarks_outlined),
             onPressed: _openBookmarksSheet,
+          ),
+          IconButton(
+            key: const ValueKey('web_browser_home_settings_btn'),
+            tooltip: '設定網頁主頁',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: _openWebHomeSettingsDialog,
           ),
         ],
         bottom: _loadingProgress > 0 && _loadingProgress < 100
@@ -547,6 +744,17 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                 tooltip: '下一頁',
                 onPressed: _canGoForward ? () => _controller.goForward() : null,
                 icon: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
+              ),
+              IconButton(
+                tooltip: '回到自訂主頁',
+                onPressed: () {
+                  final home = context
+                      .read<SettingsProvider>()
+                      .settings
+                      .webHomeUrlFor(_resolvedContentMode);
+                  _navigateTo(home);
+                },
+                icon: const Icon(Icons.home_outlined, size: 20),
               ),
               IconButton(
                 tooltip: '重新整理',

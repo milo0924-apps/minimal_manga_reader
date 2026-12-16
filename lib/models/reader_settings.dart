@@ -81,10 +81,23 @@ enum WebtoonAspectMode {
   custom,
 }
 
+/// Thumbnail grid size options for single-chapter Dark Manga preview.
+enum DarkThumbnailSize {
+  /// 小圖示（較多欄）
+  small,
+
+  /// 中圖示（預設）
+  medium,
+
+  /// 大圖示（較少欄，細節較大）
+  large,
+}
+
 class ReaderSettings {
   const ReaderSettings({
     this.contentMode = AppContentMode.manga,
     this.readingMode = ReadingMode.webtoon,
+    this.autoSwitchReadingMode = true,
     this.rightToLeft = true,
     this.doublePageSpread = false,
     this.brightness = 1.0,
@@ -98,7 +111,10 @@ class ReaderSettings {
     this.bookshelfSortOrder = BookshelfSortOrder.recentlyRead,
     this.chapterGridColumns = 1,
     this.acceptedDarkMangaWarning = false,
+    this.hasSeenWebOnboarding = false,
     this.darkMangaShowThumbnails = true,
+    this.darkThumbnailSize = DarkThumbnailSize.medium,
+    this.webHomeUrls = const {},
     this.sourceBaseUrls = AppConstants.defaultSourceBaseUrls,
     this.activeSourceId = 'mangacopy',
     this.activeNovelSourceId = 'bilinovel',
@@ -119,6 +135,10 @@ class ReaderSettings {
   final AppContentMode contentMode;
 
   final ReadingMode readingMode;
+
+  /// Automatically chooses Webtoon (條漫) vs Manga (日漫) based on comic type/source/tags.
+  final bool autoSwitchReadingMode;
+
   final bool rightToLeft;
 
   /// Double-page spread mode for Manga (horizontal) mode — ideal on Z Fold 6 inner screen.
@@ -150,8 +170,17 @@ class ReaderSettings {
   /// Whether the user has accepted the 18+ adult content warning before entering Dark Manga mode.
   final bool acceptedDarkMangaWarning;
 
+  /// Whether the first-time Web/PWA onboarding prompt has already been shown.
+  final bool hasSeenWebOnboarding;
+
   /// When viewing a single-chapter Dark Manga detail page, display a page thumbnail grid instead of a single chapter button.
   final bool darkMangaShowThumbnails;
+
+  /// Thumbnail size preset (small / medium / large) for single-chapter Dark Manga preview.
+  final DarkThumbnailSize darkThumbnailSize;
+
+  /// User-customized homepage URLs for Web Browser mode keyed by [AppContentMode.name].
+  final Map<String, String> webHomeUrls;
 
   /// Independent configurable Base URL per sourceId (e.g. mangacopy, mangadex, manhuagui, manhuaren, copynovel, mock).
   final Map<String, String> sourceBaseUrls;
@@ -223,9 +252,29 @@ class ReaderSettings {
   /// Convenience getter for the active source's Base URL.
   String get sourceBaseUrl => baseUrlFor(currentModeSourceId);
 
+  /// Default Web Browser homepage URL for [mode] when no custom URL is saved.
+  static String defaultWebHomeUrlFor(AppContentMode mode) {
+    switch (mode) {
+      case AppContentMode.novel:
+        return AppConstants.defaultNovelWebBrowserUrl;
+      case AppContentMode.darkManga:
+        return AppConstants.defaultDarkMangaWebBrowserUrl;
+      case AppContentMode.manga:
+        return AppConstants.defaultWebBrowserUrl;
+    }
+  }
+
+  /// Returns the effective Web Browser homepage URL for [mode].
+  String webHomeUrlFor(AppContentMode mode) {
+    final saved = webHomeUrls[mode.name]?.trim();
+    if (saved != null && saved.isNotEmpty) return saved;
+    return defaultWebHomeUrlFor(mode);
+  }
+
   ReaderSettings copyWith({
     AppContentMode? contentMode,
     ReadingMode? readingMode,
+    bool? autoSwitchReadingMode,
     bool? rightToLeft,
     bool? doublePageSpread,
     double? brightness,
@@ -239,7 +288,10 @@ class ReaderSettings {
     BookshelfSortOrder? bookshelfSortOrder,
     int? chapterGridColumns,
     bool? acceptedDarkMangaWarning,
+    bool? hasSeenWebOnboarding,
     bool? darkMangaShowThumbnails,
+    DarkThumbnailSize? darkThumbnailSize,
+    Map<String, String>? webHomeUrls,
     Map<String, String>? sourceBaseUrls,
     String? activeSourceId,
     String? activeNovelSourceId,
@@ -258,6 +310,8 @@ class ReaderSettings {
     return ReaderSettings(
       contentMode: contentMode ?? this.contentMode,
       readingMode: readingMode ?? this.readingMode,
+      autoSwitchReadingMode:
+          autoSwitchReadingMode ?? this.autoSwitchReadingMode,
       rightToLeft: rightToLeft ?? this.rightToLeft,
       doublePageSpread: doublePageSpread ?? this.doublePageSpread,
       brightness: brightness ?? this.brightness,
@@ -272,8 +326,12 @@ class ReaderSettings {
       chapterGridColumns: chapterGridColumns ?? this.chapterGridColumns,
       acceptedDarkMangaWarning:
           acceptedDarkMangaWarning ?? this.acceptedDarkMangaWarning,
+      hasSeenWebOnboarding:
+          hasSeenWebOnboarding ?? this.hasSeenWebOnboarding,
       darkMangaShowThumbnails:
           darkMangaShowThumbnails ?? this.darkMangaShowThumbnails,
+      darkThumbnailSize: darkThumbnailSize ?? this.darkThumbnailSize,
+      webHomeUrls: webHomeUrls ?? this.webHomeUrls,
       sourceBaseUrls: sourceBaseUrls ?? this.sourceBaseUrls,
       activeSourceId: activeSourceId ?? this.activeSourceId,
       activeNovelSourceId: activeNovelSourceId ?? this.activeNovelSourceId,
@@ -302,6 +360,7 @@ class ReaderSettings {
   Map<String, dynamic> toJson() => {
         'contentMode': contentMode.name,
         'readingMode': readingMode.name,
+        'autoSwitchReadingMode': autoSwitchReadingMode,
         'rightToLeft': rightToLeft,
         'doublePageSpread': doublePageSpread,
         'brightness': brightness,
@@ -315,7 +374,10 @@ class ReaderSettings {
         'bookshelfSortOrder': bookshelfSortOrder.name,
         'chapterGridColumns': chapterGridColumns,
         'acceptedDarkMangaWarning': acceptedDarkMangaWarning,
+        'hasSeenWebOnboarding': hasSeenWebOnboarding,
         'darkMangaShowThumbnails': darkMangaShowThumbnails,
+        'darkThumbnailSize': darkThumbnailSize.name,
+        'webHomeUrls': webHomeUrls,
         'sourceBaseUrls': sourceBaseUrls,
         'activeSourceId': activeSourceId,
         'activeNovelSourceId': activeNovelSourceId,
@@ -377,6 +439,18 @@ class ReaderSettings {
       }
     }
 
+    final parsedWebHomeUrls = <String, String>{};
+    final rawWebHomes = json['webHomeUrls'];
+    if (rawWebHomes is Map) {
+      rawWebHomes.forEach((k, v) {
+        final key = k.toString().trim();
+        final val = v?.toString().trim() ?? '';
+        if (key.isNotEmpty && val.isNotEmpty) {
+          parsedWebHomeUrls[key] = val;
+        }
+      });
+    }
+
     return ReaderSettings(
       contentMode: AppContentMode.values.firstWhere(
         (m) => m.name == json['contentMode'],
@@ -386,6 +460,7 @@ class ReaderSettings {
         (m) => m.name == json['readingMode'],
         orElse: () => ReadingMode.webtoon,
       ),
+      autoSwitchReadingMode: json['autoSwitchReadingMode'] as bool? ?? true,
       rightToLeft: json['rightToLeft'] as bool? ?? true,
       doublePageSpread: json['doublePageSpread'] as bool? ?? false,
       brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0)
@@ -419,8 +494,14 @@ class ReaderSettings {
           ((json['chapterGridColumns'] as num?)?.toInt() ?? 1).clamp(1, 5),
       acceptedDarkMangaWarning:
           json['acceptedDarkMangaWarning'] as bool? ?? false,
+      hasSeenWebOnboarding: json['hasSeenWebOnboarding'] as bool? ?? false,
       darkMangaShowThumbnails:
           json['darkMangaShowThumbnails'] as bool? ?? true,
+      darkThumbnailSize: DarkThumbnailSize.values.firstWhere(
+        (s) => s.name == json['darkThumbnailSize'],
+        orElse: () => DarkThumbnailSize.medium,
+      ),
+      webHomeUrls: parsedWebHomeUrls,
       sourceBaseUrls: mergedUrls,
       activeSourceId: activeId,
       activeNovelSourceId: activeNovelId,

@@ -347,11 +347,41 @@ class GuaziSource extends MangaSource {
     // 2. Fallback: JSON-LD ItemList (only used if HTML list is empty or smaller).
     final ldChapters = _parseJsonLdChapters(html, baseUrl: baseUrl);
 
-    if (allHtmlChapters.length >= ldChapters.length &&
-        allHtmlChapters.isNotEmpty) {
-      return allHtmlChapters;
+    final dateMatch = RegExp(
+      r'"dateModified"\s*:\s*"([^"]+)"',
+      caseSensitive: false,
+    ).firstMatch(html);
+    final detailDate = dateMatch != null
+        ? ChapterClassifier.normalizeDate(dateMatch.group(1))
+        : null;
+
+    final resolved = (allHtmlChapters.length >= ldChapters.length &&
+            allHtmlChapters.isNotEmpty)
+        ? allHtmlChapters
+        : ldChapters;
+
+    if (detailDate != null && resolved.isNotEmpty) {
+      final list = List<Chapter>.from(resolved);
+      final latestPrimary = ChapterClassifier.pickLatestPrimaryChapter(list);
+      final targetIdx = latestPrimary != null
+          ? list.indexWhere((c) => c.id == latestPrimary.id)
+          : list.length - 1;
+      if (targetIdx >= 0 && list[targetIdx].normalizedPublishedDate == null) {
+        final target = list[targetIdx];
+        list[targetIdx] = Chapter(
+          id: target.id,
+          title: target.title,
+          url: target.url,
+          index: target.index,
+          publishedAt: detailDate,
+          group: target.group,
+          category: target.category,
+        );
+      }
+      return list;
     }
-    return ldChapters;
+
+    return resolved;
   }
 
   static List<Chapter> _parseHtmlChapterLinks(

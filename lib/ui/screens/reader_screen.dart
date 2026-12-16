@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/network/web_proxy.dart';
+import '../../core/reader/reading_mode_detector.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
@@ -49,7 +50,9 @@ class ReaderScreen extends StatefulWidget {
   ) {
     switch (settings.webtoonAspectMode) {
       case WebtoonAspectMode.fullWidth:
-        return viewport.width;
+        // On ultrawide desktop monitors (>= 1100dp), cap comfortable reading width
+        // to avoid giant unreadable stretched panels while keeping phones & foldables 100%.
+        return viewport.width >= 1100 ? 920.0 : viewport.width;
       case WebtoonAspectMode.ratio4x3:
         return (viewport.height * 3 / 4).clamp(240.0, viewport.width);
       case WebtoonAspectMode.ratio9x16:
@@ -89,6 +92,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _isCurrentPageZoomed = false;
   bool _isDraggingSlider = false;
   double _sliderDraftValue = 0;
+  bool _hasShownLastPagePrompt = false;
+  DateTime? _lastPagePromptAt;
+  ReadingMode? _sessionReadingMode;
+  bool _autoSwitchedNoticePending = false;
 
   // Auto-scroll state for Webtoon mode
   bool _autoScrollActive = false;
@@ -108,9 +115,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool get _hasPrevChapter => _chapterIndex > 0;
   bool get _hasNextChapter => _chapterIndex < widget.chapters.length - 1;
 
+  ReadingMode _effectiveReadingMode(ReaderSettings settings) =>
+      _sessionReadingMode ?? settings.readingMode;
+
   @override
   void initState() {
     super.initState();
+    final initialSettings = context.read<SettingsProvider>().settings;
+    final detected = initialSettings.autoSwitchReadingMode
+        ? ReadingModeDetector.detect(widget.manga)
+        : null;
+    _sessionReadingMode = detected ?? initialSettings.readingMode;
+    _autoSwitchedNoticePending =
+        detected != null && detected != initialSettings.readingMode;
     _chapterIndex =
         widget.initialChapterIndex.clamp(0, widget.chapters.length - 1);
     _currentPageIndex = widget.initialPageIndex;
@@ -118,6 +135,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
     _applySystemUiVisibility(visible: false);
     _loadChapter(_chapterIndex, targetPage: _currentPageIndex);
+    if (_autoSwitchedNoticePending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final label = _sessionReadingMode == ReadingMode.webtoon ? '條漫' : '日漫';
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+            content: Text('已依作品類型自動切換為「$label模式」'),
+          ),
+        );
+      });
+    }
   }
 
   @override
@@ -237,8 +267,48 @@ class _ReaderScreenState extends State<ReaderScreen> {
   int _slotToPageIndex(int slot, bool doublePage) =>
       doublePage ? (slot * 2).clamp(0, _pages.length - 1) : slot;
 
+  void _triggerLastPagePrompt({bool force = false}) {
+    if (!mounted || _hasNextChapter || _pages.isEmpty) return;
+    if (!force && _hasShownLastPagePrompt) return;
+    final now = DateTime.now();
+    if (_lastPagePromptAt != null &&
+        now.difference(_lastPagePromptAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _hasShownLastPagePrompt = true;
+    _lastPagePromptAt = now;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const ValueKey('reader_last_page_snackbar'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+          content: const Row(
+            children: [
+              Icon(Icons.flag_rounded, color: Colors.amber, size: 18),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('已到達最後一話的最後一頁'),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: '返回詳情',
+            onPressed: () {
+              if (mounted) Navigator.of(context).maybePop();
+            },
+          ),
+        ),
+      );
+  }
+
   Future<void> _loadChapter(int chapterIndex, {int targetPage = 0}) async {
     _stopAutoScroll();
+    _hasShownLastPagePrompt = false;
+    _lastPagePromptAt = null;
     setState(() {
       _chapterIndex = chapterIndex;
       _isLoading = true;
@@ -307,8 +377,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       if (safePage > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          final mode = context.read<SettingsProvider>().settings.readingMode;
-          if (mode == ReadingMode.webtoon) {
+          final settings = context.read<SettingsProvider>().settings;
+          if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
             _jumpWebtoonToPage(safePage);
           }
         });
@@ -370,6 +440,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
     _saveProgress();
     _prefetchUpcomingPages(newIndex);
+    if (!_hasNextChapter) {
+      if (newSlot >= _spreadCount(doublePage) - 1) {
+        _triggerLastPagePrompt();
+      } else {
+        _hasShownLastPagePrompt = false;
+      }
+    }
   }
 
   void _onWebtoonScroll() {
@@ -390,6 +467,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _saveProgress();
       _prefetchUpcomingPages(estimatedIndex);
     }
+
+    if (!_hasNextChapter) {
+      if (position.pixels >= position.maxScrollExtent - 24) {
+        _triggerLastPagePrompt();
+      } else if (position.pixels < position.maxScrollExtent - 180) {
+        _hasShownLastPagePrompt = false;
+      }
+    }
   }
 
   void _jumpToPage(int pageIndex) {
@@ -402,7 +487,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _sliderDraftValue = target.toDouble();
     });
 
-    if (settings.readingMode == ReadingMode.manga) {
+    if (_effectiveReadingMode(settings) == ReadingMode.manga) {
       _pageController?.jumpToPage(
         _pageIndexToSlot(target, settings.doublePageSpread),
       );
@@ -429,7 +514,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return;
     }
 
-    if (settings.readingMode == ReadingMode.webtoon) {
+    if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
       if (ReaderScreen.isWebtoonCenterTap(details.globalPosition, viewport)) {
         _toggleOverlay();
       }
@@ -463,6 +548,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     } else if (delta > 0 && _hasNextChapter) {
       _loadChapter(_chapterIndex + 1);
+    } else if (delta > 0 && !_hasNextChapter) {
+      _triggerLastPagePrompt(force: true);
     } else if (delta < 0 && _hasPrevChapter) {
       _loadChapter(_chapterIndex - 1);
     }
@@ -471,8 +558,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _switchReadingMode(ReadingMode nextMode) {
     _stopAutoScroll();
     final settingsProvider = context.read<SettingsProvider>();
-    if (settingsProvider.settings.readingMode == nextMode) return;
-    settingsProvider.setReadingMode(nextMode);
+    final currentMode = _effectiveReadingMode(settingsProvider.settings);
+    if (currentMode == nextMode) return;
+    setState(() => _sessionReadingMode = nextMode);
+    if (!settingsProvider.settings.autoSwitchReadingMode) {
+      settingsProvider.setReadingMode(nextMode);
+    }
 
     if (nextMode == ReadingMode.manga) {
       final doublePage = settingsProvider.settings.doublePageSpread;
@@ -712,7 +803,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return KeyEventResult.handled;
     }
 
-    if (settings.readingMode == ReadingMode.webtoon) {
+    if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
       if (key == LogicalKeyboardKey.arrowDown ||
           key == LogicalKeyboardKey.keyS ||
           key == LogicalKeyboardKey.space ||
@@ -938,7 +1029,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
 
-    if (settings.readingMode == ReadingMode.webtoon) {
+    if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
       return _buildWebtoonView(settings);
     }
     return _buildMangaPageView(settings);
@@ -1078,59 +1169,67 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final doublePage = settings.doublePageSpread;
     final totalSlots = _spreadCount(doublePage);
 
-    return PageView.builder(
-      controller: _pageController,
-      reverse: settings.rightToLeft,
-      physics: _isCurrentPageZoomed
-          ? const NeverScrollableScrollPhysics()
-          : const BouncingScrollPhysics(),
-      itemCount: totalSlots,
-      onPageChanged: (slot) => _onSlotChanged(slot, doublePage),
-      itemBuilder: (context, slot) {
-        if (!doublePage) {
-          final page = _pages[slot];
-          return ReaderZoomablePage(
-            key: ValueKey('${_currentChapter.id}_$slot'),
-            imageUrl: page.imageUrl,
-            headers: page.headers,
-            localFilePath: page.localFilePath,
-            pageNumber: slot + 1,
-            onZoomChanged: (zoomed) {
-              if (mounted && zoomed != _isCurrentPageZoomed) {
-                setState(() => _isCurrentPageZoomed = zoomed);
-              }
-            },
-          );
+    return NotificationListener<OverscrollNotification>(
+      onNotification: (notification) {
+        if (!_hasNextChapter && notification.overscroll > 12) {
+          _triggerLastPagePrompt(force: true);
         }
-
-        final firstIdx = slot * 2;
-        final secondIdx = firstIdx + 1;
-        final firstPage = _pages[firstIdx];
-        final secondPage = secondIdx < _pages.length ? _pages[secondIdx] : null;
-
-        // In RTL manga reading, the earlier page sits on the RIGHT and next page on the LEFT.
-        final leftPage = settings.rightToLeft ? secondPage : firstPage;
-        final rightPage = settings.rightToLeft ? firstPage : secondPage;
-
-        return InteractiveViewer(
-          minScale: 1.0,
-          maxScale: 3.5,
-          child: Row(
-            children: [
-              Expanded(
-                child: leftPage != null
-                    ? _buildSpreadImage(leftPage, alignRight: true)
-                    : const SizedBox.shrink(),
-              ),
-              Expanded(
-                child: rightPage != null
-                    ? _buildSpreadImage(rightPage, alignRight: false)
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-        );
+        return false;
       },
+      child: PageView.builder(
+        controller: _pageController,
+        reverse: settings.rightToLeft,
+        physics: _isCurrentPageZoomed
+            ? const NeverScrollableScrollPhysics()
+            : const BouncingScrollPhysics(),
+        itemCount: totalSlots,
+        onPageChanged: (slot) => _onSlotChanged(slot, doublePage),
+        itemBuilder: (context, slot) {
+          if (!doublePage) {
+            final page = _pages[slot];
+            return ReaderZoomablePage(
+              key: ValueKey('${_currentChapter.id}_$slot'),
+              imageUrl: page.imageUrl,
+              headers: page.headers,
+              localFilePath: page.localFilePath,
+              pageNumber: slot + 1,
+              onZoomChanged: (zoomed) {
+                if (mounted && zoomed != _isCurrentPageZoomed) {
+                  setState(() => _isCurrentPageZoomed = zoomed);
+                }
+              },
+            );
+          }
+
+          final firstIdx = slot * 2;
+          final secondIdx = firstIdx + 1;
+          final firstPage = _pages[firstIdx];
+          final secondPage = secondIdx < _pages.length ? _pages[secondIdx] : null;
+
+          // In RTL manga reading, the earlier page sits on the RIGHT and next page on the LEFT.
+          final leftPage = settings.rightToLeft ? secondPage : firstPage;
+          final rightPage = settings.rightToLeft ? firstPage : secondPage;
+
+          return InteractiveViewer(
+            minScale: 1.0,
+            maxScale: 3.5,
+            child: Row(
+              children: [
+                Expanded(
+                  child: leftPage != null
+                      ? _buildSpreadImage(leftPage, alignRight: true)
+                      : const SizedBox.shrink(),
+                ),
+                Expanded(
+                  child: rightPage != null
+                      ? _buildSpreadImage(rightPage, alignRight: false)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1167,7 +1266,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
       child: Column(
         children: [
           Text(
-            '已閱讀完畢：${_currentChapter.title}',
+            _hasNextChapter
+                ? '已閱讀完畢：${_currentChapter.title}'
+                : '已到達最後一話的最後一頁（${_currentChapter.title}）',
+            textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70, fontSize: 14),
           ),
           const SizedBox(height: 16),
@@ -1179,11 +1281,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   onPressed: () => _loadChapter(_chapterIndex - 1),
                   child: const Text('上一話'),
                 ),
-              if (_hasPrevChapter && _hasNextChapter) const SizedBox(width: 12),
+              if (_hasPrevChapter) const SizedBox(width: 12),
               if (_hasNextChapter)
                 FilledButton(
                   onPressed: () => _loadChapter(_chapterIndex + 1),
                   child: const Text('閱讀下一話'),
+                )
+              else
+                FilledButton.tonal(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: const Text('返回詳情'),
                 ),
             ],
           ),
@@ -1196,6 +1303,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ReaderSettings settings,
     SettingsProvider settingsProvider,
   ) {
+    final activeMode = _effectiveReadingMode(settings);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {},
@@ -1203,106 +1311,122 @@ class _ReaderScreenState extends State<ReaderScreen> {
         color: const Color(0xDF121318),
         child: SafeArea(
           bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.manga.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Colors.white,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.manga.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            _isOfflineChapter
+                                ? '${_currentChapter.title} · 離線快取'
+                                : _currentChapter.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (activeMode == ReadingMode.webtoon)
+                      TextButton.icon(
+                        onPressed: _openDisplaySettingsSheet,
+                        icon: const Icon(
+                          Icons.aspect_ratio_rounded,
                           color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                          size: 18,
+                        ),
+                        label: Text(
+                          aspectModeShortLabel(settings),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                      Text(
-                        _isOfflineChapter
-                            ? '${_currentChapter.title} · 離線快取'
-                            : _currentChapter.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    if (activeMode == ReadingMode.manga)
+                      TextButton.icon(
+                        onPressed: _toggleDoublePageSpread,
+                        icon: Icon(
+                          settings.doublePageSpread
+                              ? Icons.auto_stories_rounded
+                              : Icons.crop_portrait_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        label: Text(
+                          settings.doublePageSpread ? '雙頁' : '單頁',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    TextButton.icon(
+                      onPressed: () {
+                        final nextMode = activeMode == ReadingMode.webtoon
+                            ? ReadingMode.manga
+                            : ReadingMode.webtoon;
+                        _switchReadingMode(nextMode);
+                      },
+                      icon: Icon(
+                        activeMode == ReadingMode.webtoon
+                            ? Icons.view_day_outlined
+                            : Icons.menu_book_outlined,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      label: Text(
+                        activeMode == ReadingMode.webtoon ? '條漫' : '日漫',
                         style: const TextStyle(
-                          color: Colors.white70,
+                          color: Colors.white,
                           fontSize: 12,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    if (activeMode == ReadingMode.manga)
+                      IconButton(
+                        tooltip: settings.rightToLeft
+                            ? '目前：右至左翻頁'
+                            : '目前：左至右翻頁',
+                        icon: Icon(
+                          settings.rightToLeft
+                              ? Icons.format_textdirection_r_to_l_rounded
+                              : Icons.format_textdirection_l_to_r_rounded,
+                          color: Colors.white,
+                        ),
+                        onPressed: () => settingsProvider
+                            .setRightToLeft(!settings.rightToLeft),
+                      ),
+                  ],
                 ),
-                if (settings.readingMode == ReadingMode.webtoon)
-                  TextButton.icon(
-                    onPressed: _openDisplaySettingsSheet,
-                    icon: const Icon(
-                      Icons.aspect_ratio_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                    label: Text(
-                      aspectModeShortLabel(settings),
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ),
-                if (settings.readingMode == ReadingMode.manga)
-                  TextButton.icon(
-                    onPressed: _toggleDoublePageSpread,
-                    icon: Icon(
-                      settings.doublePageSpread
-                          ? Icons.auto_stories_rounded
-                          : Icons.crop_portrait_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                    label: Text(
-                      settings.doublePageSpread ? '雙頁' : '單頁',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ),
-                TextButton.icon(
-                  onPressed: () {
-                    final nextMode = settings.readingMode == ReadingMode.webtoon
-                        ? ReadingMode.manga
-                        : ReadingMode.webtoon;
-                    _switchReadingMode(nextMode);
-                  },
-                  icon: Icon(
-                    settings.readingMode == ReadingMode.webtoon
-                        ? Icons.view_day_outlined
-                        : Icons.menu_book_outlined,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: Text(
-                    settings.readingMode == ReadingMode.webtoon ? '條漫' : '日漫',
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ),
-                if (settings.readingMode == ReadingMode.manga)
-                  IconButton(
-                    tooltip: settings.rightToLeft ? '目前：右至左翻頁' : '目前：左至右翻頁',
-                    icon: Icon(
-                      settings.rightToLeft
-                          ? Icons.format_textdirection_r_to_l_rounded
-                          : Icons.format_textdirection_l_to_r_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: () =>
-                        settingsProvider.setRightToLeft(!settings.rightToLeft),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1379,11 +1503,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
         color: const Color(0xDF121318),
         child: SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                 // 1. Brightness Row (with independent toggles for both bars)
                 if (settings.showBrightnessBar)
                   Row(
@@ -1543,7 +1670,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       label: const Text('目錄'),
                       style: TextButton.styleFrom(foregroundColor: Colors.white),
                     ),
-                    if (settings.readingMode == ReadingMode.webtoon)
+                    if (_effectiveReadingMode(settings) == ReadingMode.webtoon)
                       TextButton.icon(
                         onPressed: _openDisplaySettingsSheet,
                         icon: const Icon(Icons.aspect_ratio_rounded, size: 18),
@@ -1566,6 +1693,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ],
             ),
+          ),
+          ),
           ),
         ),
       ),

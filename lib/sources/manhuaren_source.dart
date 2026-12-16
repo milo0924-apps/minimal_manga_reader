@@ -209,12 +209,12 @@ class ManhuarenSource extends MangaSource {
       final isFinished = statusCode == 1 || statusCode?.toString() == '1';
 
       final updatedDate = ChapterClassifier.maxDate([
-        item['LastUpdateTime']?.toString(),
-        item['ShelvesTime']?.toString(),
-        item['LastPartTime']?.toString(),
-        item['UpdateTime']?.toString(),
-        item['ShowLastPartTime']?.toString(),
-      ]);
+            item['LastUpdateTime']?.toString(),
+            item['LastPartTime']?.toString(),
+            item['UpdateTime']?.toString(),
+            item['ShowLastPartTime']?.toString(),
+          ]) ??
+          ChapterClassifier.normalizeDate(item['ShelvesTime']?.toString());
 
       results.add(
         Manga(

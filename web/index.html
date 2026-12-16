@@ -63,6 +63,39 @@
     <div style="font-size: 14px; opacity: 0.85;">極簡漫畫載入中...</div>
   </div>
   <script>
+    window.__mmrDeferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__mmrDeferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', function () {
+      window.__mmrDeferredInstallPrompt = null;
+    });
+    window.__mmrIsStandalone = function () {
+      try {
+        return (
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.navigator.standalone === true
+        );
+      } catch (_) {
+        return false;
+      }
+    };
+    window.__mmrCanInstallPwa = function () {
+      return window.__mmrDeferredInstallPrompt != null;
+    };
+    window.__mmrTriggerInstallPwa = async function () {
+      var promptEvent = window.__mmrDeferredInstallPrompt;
+      if (!promptEvent) return false;
+      try {
+        promptEvent.prompt();
+        var choice = await promptEvent.userChoice;
+        window.__mmrDeferredInstallPrompt = null;
+        return !!(choice && choice.outcome === 'accepted');
+      } catch (_) {
+        return false;
+      }
+    };
     window.addEventListener('flutter-first-frame', function () {
       var el = document.getElementById('loading-splash');
       if (el) el.remove();

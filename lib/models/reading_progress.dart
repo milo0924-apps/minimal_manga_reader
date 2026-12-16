@@ -50,6 +50,14 @@ class ReadingProgress {
 
   final DateTime updatedAt;
 
+  /// Number of days within which a release date displays the orange 「新」 badge.
+  static const int recentUpdateDays = 7;
+
+  /// If a work's known latest release date is older than this many days, any
+  /// leftover `hasNewChapters` / `newChapterIds` flags are treated as stale
+  /// (e.g. caused by historical volume/extra group backfill) and suppressed.
+  static const int staleNewBadgeDays = 30;
+
   bool get isInHistory => lastChapterId != null && lastReadAt != null;
 
   /// Best available normalized `YYYY-MM-DD` update date.
@@ -60,11 +68,40 @@ class ReadingProgress {
   String? get shortLastUpdatedDate =>
       ChapterClassifier.formatShortDate(effectiveLastUpdatedDate);
 
-  /// True if updated within the last 7 days or has unread new chapter notifications.
-  bool get isRecentlyUpdated =>
-      hasNewChapters ||
-      newChapterIds.isNotEmpty ||
-      ChapterClassifier.isWithinDays(effectiveLastUpdatedDate, days: 7);
+  /// True when the work has a known release date older than [staleNewBadgeDays].
+  bool isUpdateDateStale({DateTime? now}) {
+    final date = effectiveLastUpdatedDate;
+    if (date == null) return false;
+    return !ChapterClassifier.isWithinDays(
+      date,
+      days: staleNewBadgeDays,
+      now: now,
+    );
+  }
+
+  bool get hasStaleUpdateDate => isUpdateDateStale();
+
+  /// True only when unseen new chapters exist AND the work's known release date
+  /// is not stale (older than [staleNewBadgeDays]).
+  bool get hasActiveNewChapters => hasNewChapters && !hasStaleUpdateDate;
+
+  /// Active new chapter IDs, automatically empty when the work's release date is stale.
+  List<String> get activeNewChapterIds =>
+      hasStaleUpdateDate ? const [] : newChapterIds;
+
+  /// True only when the work was actually updated within the last [recentUpdateDays] days.
+  bool get isRecentlyUpdated => ChapterClassifier.isWithinDays(
+        effectiveLastUpdatedDate,
+        days: recentUpdateDays,
+      );
+
+  /// Returns a cleaned copy with stale `hasNewChapters` / `newChapterIds` cleared
+  /// when the known release date is older than [staleNewBadgeDays].
+  ReadingProgress sanitizeStaleNewFlags({DateTime? now}) {
+    if (!isUpdateDateStale(now: now)) return this;
+    if (!hasNewChapters && newChapterIds.isEmpty) return this;
+    return copyWith(hasNewChapters: false, newChapterIds: const []);
+  }
 
   String get progressSummary {
     if (lastChapterTitle == null) return '尚未閱讀';

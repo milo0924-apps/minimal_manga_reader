@@ -7,10 +7,12 @@ import '../../models/chapter.dart';
 import '../../models/manga.dart';
 import '../../models/manga_page.dart';
 import '../../models/reader_settings.dart';
+import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../sources/nhentai_source.dart';
+import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/manga_page_image.dart';
 import 'novel_reader_screen.dart';
@@ -76,6 +78,21 @@ class MangaDetailScreen extends StatefulWidget {
     return (artists: artists, groups: groups);
   }
 
+  /// Resolves responsive grid column count for Dark Manga thumbnail preview.
+  static int resolveDarkThumbnailColumns(
+    double screenWidth,
+    DarkThumbnailSize size,
+  ) {
+    switch (size) {
+      case DarkThumbnailSize.small:
+        return screenWidth >= 1000 ? 8 : (screenWidth >= 600 ? 6 : 4);
+      case DarkThumbnailSize.medium:
+        return screenWidth >= 1000 ? 6 : (screenWidth >= 600 ? 5 : 3);
+      case DarkThumbnailSize.large:
+        return screenWidth >= 1000 ? 4 : (screenWidth >= 600 ? 3 : 2);
+    }
+  }
+
   @override
   State<MangaDetailScreen> createState() => _MangaDetailScreenState();
 }
@@ -95,6 +112,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   List<MangaPage> _singleChapterPages = const [];
   bool _isLoadingThumbnails = false;
   String? _thumbnailError;
+  bool _showDarkThumbnails = true;
 
   @override
   void initState() {
@@ -121,9 +139,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       if (!mounted) return;
       final fetchedManga = results[0] as Manga;
       final fetchedChapters = results[1] as List<Chapter>;
-      final fallbackDate = fetchedManga.normalizedUpdatedDate ??
-          ChapterClassifier.extractLatestDate(fetchedChapters) ??
-          _manga.normalizedUpdatedDate;
+      final freshDate = ChapterClassifier.maxDate([
+        fetchedManga.normalizedUpdatedDate,
+        ChapterClassifier.extractLatestDate(fetchedChapters),
+      ]);
+      final fallbackDate = freshDate ?? _manga.normalizedUpdatedDate;
       final mergedManga = fallbackDate != null
           ? fetchedManga.copyWith(lastUpdatedAt: fallbackDate)
           : fetchedManga;
@@ -156,11 +176,11 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
             chapters: fetchedChapters,
           );
 
-      // For single-chapter Dark Manga, auto-load page thumbnails if enabled.
+      // For single-chapter Dark Manga, always auto-load page thumbnails by default.
       if (mounted &&
           mergedManga.contentMode == AppContentMode.darkManga &&
           fetchedChapters.length == 1 &&
-          context.read<SettingsProvider>().settings.darkMangaShowThumbnails) {
+          _showDarkThumbnails) {
         _loadSingleChapterThumbnails(fetchedChapters.first);
       }
     } catch (e) {
@@ -330,13 +350,16 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         : activeCategoryChapters;
 
     final newChapterIdSet =
-        (progress?.newChapterIds ?? const <String>[]).toSet();
+        (progress?.activeNewChapterIds ?? const <String>[]).toSet();
     final effectiveUpdatedDate = _manga.normalizedUpdatedDate ??
         ChapterClassifier.extractLatestDate(_chapters) ??
         progress?.effectiveLastUpdatedDate;
+    final isDateWithinRecentWindow = ChapterClassifier.isWithinDays(
+      effectiveUpdatedDate,
+      days: ReadingProgress.recentUpdateDays,
+    );
     final isWorkRecentlyUpdated =
-        (progress?.isRecentlyUpdated ?? false) ||
-            ChapterClassifier.isWithinDays(effectiveUpdatedDate, days: 7);
+        newChapterIdSet.isNotEmpty || isDateWithinRecentWindow;
     final latestChapterInActiveId = activeCategoryChapters.isNotEmpty
         ? activeCategoryChapters.last.id
         : null;
@@ -356,6 +379,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     final hasDarkCreditButtons =
         _manga.isDarkManga &&
         (darkCredits.artists.isNotEmpty || darkCredits.groups.isNotEmpty);
+
+    final isDesktop = MediaQuery.of(context).size.width >= 900;
+    final detailFrameWidth =
+        MediaQuery.of(context).size.width.clamp(0.0, 1140.0);
 
     return Scaffold(
       appBar: AppBar(
@@ -424,30 +451,37 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               ),
             )
           : null,
-      body: RefreshIndicator(
-        onRefresh: _loadData,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 112,
-                          height: 156,
-                          child: MangaCoverImage(
-                            imageUrl: _manga.coverUrl,
-                            headers: headers,
-                            borderRadius: 10,
+      body: DesktopContentFrame(
+        maxWidth: 1140,
+        child: RefreshIndicator(
+          onRefresh: _loadData,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isDesktop ? 24 : 16,
+                    isDesktop ? 16 : 8,
+                    isDesktop ? 24 : 16,
+                    12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: isDesktop ? 156 : 112,
+                            height: isDesktop ? 218 : 156,
+                            child: MangaCoverImage(
+                              imageUrl: _manga.coverUrl,
+                              headers: headers,
+                              borderRadius: 10,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 16),
+                          SizedBox(width: isDesktop ? 22 : 16),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -660,49 +694,54 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _chapters.isEmpty
-                                ? null
-                                : () {
-                                    if (resumeChapterIndex != null) {
-                                      _openReader(
-                                        chapterIndex: resumeChapterIndex,
-                                        initialPage:
-                                            progress?.lastPageIndex ?? 0,
-                                      );
-                                    } else {
-                                      _openReader(chapterIndex: 0);
-                                    }
-                                  },
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: Text(
-                              resumeChapterIndex != null
-                                  ? '繼續閱讀 (${progress!.lastChapterTitle})'
-                                  : '開始閱讀',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isDesktop ? 440 : double.infinity,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _chapters.isEmpty
+                                  ? null
+                                  : () {
+                                      if (resumeChapterIndex != null) {
+                                        _openReader(
+                                          chapterIndex: resumeChapterIndex,
+                                          initialPage:
+                                              progress?.lastPageIndex ?? 0,
+                                        );
+                                      } else {
+                                        _openReader(chapterIndex: 0);
+                                      }
+                                    },
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: Text(
+                                resumeChapterIndex != null
+                                    ? '繼續閱讀 (${progress!.lastChapterTitle})'
+                                    : '開始閱讀',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            bookshelf.toggleFavorite(
-                              _manga,
-                              knownChapters: _chapters,
-                            );
-                          },
-                          icon: Icon(
-                            isFavorite
-                                ? Icons.check_rounded
-                                : Icons.add_rounded,
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              bookshelf.toggleFavorite(
+                                _manga,
+                                knownChapters: _chapters,
+                              );
+                            },
+                            icon: Icon(
+                              isFavorite
+                                  ? Icons.check_rounded
+                                  : Icons.add_rounded,
+                            ),
+                            label: Text(isFavorite ? '已收藏' : '收藏'),
                           ),
-                          label: Text(isFavorite ? '已收藏' : '收藏'),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 20),
                     Builder(
@@ -710,8 +749,14 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                         final isSingleDarkManga = !_isLoading &&
                             _manga.contentMode == AppContentMode.darkManga &&
                             _chapters.length == 1;
-                        final showDarkThumbnails = isSingleDarkManga &&
-                            settings.settings.darkMangaShowThumbnails;
+                        final showDarkThumbnails =
+                            isSingleDarkManga && _showDarkThumbnails;
+                        final thumbSize = settings.settings.darkThumbnailSize;
+                        final thumbSizeIcon = switch (thumbSize) {
+                          DarkThumbnailSize.small => Icons.apps_rounded,
+                          DarkThumbnailSize.medium => Icons.grid_view_rounded,
+                          DarkThumbnailSize.large => Icons.crop_portrait_rounded,
+                        };
                         return Row(
                           children: [
                             Expanded(
@@ -733,16 +778,43 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                 ),
                               ),
                             ),
+                            if (showDarkThumbnails)
+                              PopupMenuButton<DarkThumbnailSize>(
+                                key: const ValueKey(
+                                  'detail_dark_thumbnail_size_menu',
+                                ),
+                                tooltip: '縮圖大小',
+                                icon: Icon(thumbSizeIcon, size: 20),
+                                onSelected: settings.setDarkThumbnailSize,
+                                itemBuilder: (context) => [
+                                  CheckedPopupMenuItem<DarkThumbnailSize>(
+                                    value: DarkThumbnailSize.small,
+                                    checked:
+                                        thumbSize == DarkThumbnailSize.small,
+                                    child: const Text('小圖示'),
+                                  ),
+                                  CheckedPopupMenuItem<DarkThumbnailSize>(
+                                    value: DarkThumbnailSize.medium,
+                                    checked:
+                                        thumbSize == DarkThumbnailSize.medium,
+                                    child: const Text('中圖示'),
+                                  ),
+                                  CheckedPopupMenuItem<DarkThumbnailSize>(
+                                    value: DarkThumbnailSize.large,
+                                    checked:
+                                        thumbSize == DarkThumbnailSize.large,
+                                    child: const Text('大圖示'),
+                                  ),
+                                ],
+                              ),
                             if (isSingleDarkManga)
                               TextButton.icon(
                                 key: const ValueKey(
                                   'detail_dark_thumbnail_toggle',
                                 ),
-                                onPressed: () async {
-                                  final next = !settings
-                                      .settings.darkMangaShowThumbnails;
-                                  await settings
-                                      .setDarkMangaShowThumbnails(next);
+                                onPressed: () {
+                                  final next = !_showDarkThumbnails;
+                                  setState(() => _showDarkThumbnails = next);
                                   if (next &&
                                       _singleChapterPages.isEmpty &&
                                       !_isLoadingThumbnails &&
@@ -887,7 +959,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               )
             else if (_manga.contentMode == AppContentMode.darkManga &&
                 _chapters.length == 1 &&
-                settings.settings.darkMangaShowThumbnails)
+                _showDarkThumbnails)
               if (_isLoadingThumbnails)
                 const SliverFillRemaining(
                   hasScrollBody: false,
@@ -941,14 +1013,29 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               else
                 SliverPadding(
                   key: const ValueKey('detail_dark_thumbnail_grid'),
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    isDesktop ? 24 : 16,
+                    4,
+                    isDesktop ? 24 : 16,
+                    32,
+                  ),
                   sliver: SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: MediaQuery.of(context).size.width >= 1000
-                          ? 6
-                          : (MediaQuery.of(context).size.width >= 600 ? 5 : 3),
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
+                      crossAxisCount:
+                          MangaDetailScreen.resolveDarkThumbnailColumns(
+                        detailFrameWidth,
+                        settings.settings.darkThumbnailSize,
+                      ),
+                      mainAxisSpacing:
+                          settings.settings.darkThumbnailSize ==
+                                  DarkThumbnailSize.large
+                              ? 10
+                              : 8,
+                      crossAxisSpacing:
+                          settings.settings.darkThumbnailSize ==
+                                  DarkThumbnailSize.large
+                              ? 10
+                              : 8,
                       childAspectRatio: 0.70,
                     ),
                     delegate: SliverChildBuilderDelegate(
@@ -1023,13 +1110,18 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                 )
             else if (chapterColumns > 1)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 24 : 16,
+                  0,
+                  isDesktop ? 24 : 16,
+                  32,
+                ),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: chapterColumns,
                     mainAxisSpacing: 8,
                     crossAxisSpacing: 8,
-                    childAspectRatio: chapterColumns >= 4 ? 2.1 : 2.5,
+                    mainAxisExtent: isDesktop ? 46 : 44,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, idx) {
@@ -1040,10 +1132,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       final isTrackedNew = newChapterIdSet.contains(chapter.id);
                       final isRecentLatest = !isTrackedNew &&
                           chapter.id == latestChapterInActiveId &&
-                          (isWorkRecentlyUpdated ||
+                          (isDateWithinRecentWindow ||
                               ChapterClassifier.isWithinDays(
                                 chapter.publishedAt,
-                                days: 7,
+                                days: ReadingProgress.recentUpdateDays,
                               ));
                       final isDownloaded =
                           downloads.isDownloaded(_manga, chapter);
@@ -1196,7 +1288,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 24 : 16,
+                  0,
+                  isDesktop ? 24 : 16,
+                  32,
+                ),
                 sliver: SliverList.separated(
                   itemCount: displayedChapters.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
@@ -1208,10 +1305,10 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                     final isTrackedNew = newChapterIdSet.contains(chapter.id);
                     final isRecentLatest = !isTrackedNew &&
                         chapter.id == latestChapterInActiveId &&
-                        (isWorkRecentlyUpdated ||
+                        (isDateWithinRecentWindow ||
                             ChapterClassifier.isWithinDays(
                               chapter.publishedAt,
-                              days: 7,
+                              days: ReadingProgress.recentUpdateDays,
                             ));
                     final isDownloaded = downloads.isDownloaded(_manga, chapter);
                     final isDownloading =
@@ -1345,7 +1442,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   },
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );

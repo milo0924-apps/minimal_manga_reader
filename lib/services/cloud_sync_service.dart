@@ -255,10 +255,19 @@ abstract class CloudSyncService {
       }
     }
 
-    final bestDate = ChapterClassifier.maxDate([
-      a.effectiveLastUpdatedDate,
-      b.effectiveLastUpdatedDate,
-    ]);
+    // Prefer the newer record's date when it already covers at least as many
+    // chapters (so healed release dates overwrite older polluted cloud dates);
+    // otherwise take the newest known date across both devices.
+    final preferNewerDate = newer.knownChapterCount > 0 &&
+        older.knownChapterCount > 0 &&
+        newer.knownChapterCount >= older.knownChapterCount &&
+        newer.effectiveLastUpdatedDate != null;
+    final bestDate = preferNewerDate
+        ? newer.effectiveLastUpdatedDate
+        : ChapterClassifier.maxDate([
+            a.effectiveLastUpdatedDate,
+            b.effectiveLastUpdatedDate,
+          ]);
 
     DateTime? earliestAdded;
     if (newer.isFavorite) {

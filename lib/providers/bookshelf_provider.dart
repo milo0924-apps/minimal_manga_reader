@@ -71,7 +71,7 @@ class BookshelfProvider extends ChangeNotifier {
       list = list.where((e) => e.manga.sourceId == sourceFilter);
     }
     if (onlyUpdated) {
-      list = list.where((e) => e.hasNewChapters);
+      list = list.where((e) => e.hasActiveNewChapters || e.isRecentlyUpdated);
     }
     final result = list.toList();
 
@@ -92,8 +92,8 @@ class BookshelfProvider extends ChangeNotifier {
             if (db == null) return -1;
             return db.compareTo(da);
           }
-          if (a.hasNewChapters != b.hasNewChapters) {
-            return a.hasNewChapters ? -1 : 1;
+          if (a.hasActiveNewChapters != b.hasActiveNewChapters) {
+            return a.hasActiveNewChapters ? -1 : 1;
           }
           return b.updatedAt.compareTo(a.updatedAt);
         case BookshelfSortOrder.addedAt:
@@ -153,7 +153,10 @@ class BookshelfProvider extends ChangeNotifier {
   bool isFavorite(Manga manga) => getProgress(manga)?.isFavorite ?? false;
 
   void _reload() {
-    _allEntries = _storage.loadAllProgress();
+    _allEntries = _storage
+        .loadAllProgress()
+        .map((e) => e.sanitizeStaleNewFlags())
+        .toList();
   }
 
   /// Seed initial mock favorites on first launch so the bookshelf isn't empty during Step 1 testing.
@@ -192,14 +195,14 @@ class BookshelfProvider extends ChangeNotifier {
     final chapterDate = knownChapters != null
         ? ChapterClassifier.extractLatestDate(knownChapters)
         : null;
-    final resolvedDate = ChapterClassifier.maxDate([
+    final freshDate = ChapterClassifier.maxDate([
       chapterDate,
       manga.normalizedUpdatedDate,
-      existing?.latestChapterDate,
     ]);
+    final resolvedDate = freshDate ?? existing?.effectiveLastUpdatedDate;
 
     final updated = ReadingProgress(
-      manga: resolvedDate != null && manga.lastUpdatedAt == null
+      manga: resolvedDate != null
           ? manga.copyWith(lastUpdatedAt: resolvedDate)
           : manga,
       isFavorite: nextFavorite,
@@ -245,14 +248,24 @@ class BookshelfProvider extends ChangeNotifier {
     final remainingNewIds = (existing?.newChapterIds ?? const <String>[])
         .where((id) => id != chapter.id)
         .toList();
-    final resolvedDate = ChapterClassifier.maxDate([
-      existing?.latestChapterDate,
-      manga.normalizedUpdatedDate,
-      chapter.publishedAt,
-    ]);
+    final resolvedDate = manga.normalizedUpdatedDate != null
+        ? ChapterClassifier.maxDate([
+            manga.normalizedUpdatedDate,
+            chapter.publishedAt,
+          ])
+        : ChapterClassifier.maxDate([
+            existing?.effectiveLastUpdatedDate,
+            chapter.publishedAt,
+          ]);
+    final isStaleDate = resolvedDate != null &&
+        !ChapterClassifier.isWithinDays(
+          resolvedDate,
+          days: ReadingProgress.staleNewBadgeDays,
+        );
+    final cleanedNewIds = isStaleDate ? const <String>[] : remainingNewIds;
 
     final updated = ReadingProgress(
-      manga: resolvedDate != null && manga.lastUpdatedAt == null
+      manga: resolvedDate != null
           ? manga.copyWith(lastUpdatedAt: resolvedDate)
           : manga,
       isFavorite: existing?.isFavorite ?? false,
@@ -265,8 +278,10 @@ class BookshelfProvider extends ChangeNotifier {
       latestChapterTitle:
           latestChapterTitle ?? existing?.latestChapterTitle ?? chapter.title,
       latestChapterDate: resolvedDate,
-      hasNewChapters: remainingNewIds.isNotEmpty ? (existing?.hasNewChapters ?? false) : false,
-      newChapterIds: remainingNewIds,
+      hasNewChapters: !isStaleDate && cleanedNewIds.isNotEmpty
+          ? (existing?.hasNewChapters ?? false)
+          : false,
+      newChapterIds: cleanedNewIds,
       addedAt: existing?.addedAt,
       lastReadAt: now,
       updatedAt: now,
@@ -346,23 +361,46 @@ class BookshelfProvider extends ChangeNotifier {
 
     final primaryLatest = ChapterClassifier.pickLatestPrimaryChapter(chapters);
     final chapterDate = ChapterClassifier.extractLatestDate(chapters);
-    final resolvedDate = ChapterClassifier.maxDate([
+    // Trust fresh authoritative dates from the live detail page / chapter list
+    // so any previously polluted cached date (e.g. a refresh-day timestamp) is healed.
+    final freshDate = ChapterClassifier.maxDate([
       manga.normalizedUpdatedDate,
       chapterDate,
-      existing.latestChapterDate,
     ]);
+    final resolvedDate = freshDate ?? existing.effectiveLastUpdatedDate;
+    final dateChanged = resolvedDate != existing.effectiveLastUpdatedDate;
 
-    var nextNewIds = List<String>.from(existing.newChapterIds);
-    var hasNew = existing.hasNewChapters;
-    if (existing.knownChapterCount > 0 &&
+    final isStaleDate = resolvedDate != null &&
+        !ChapterClassifier.isWithinDays(
+          resolvedDate,
+          days: ReadingProgress.staleNewBadgeDays,
+        );
+
+    var nextNewIds = isStaleDate
+        ? <String>[]
+        : List<String>.from(existing.newChapterIds);
+    var hasNew = isStaleDate ? false : existing.hasNewChapters;
+    if (!isStaleDate &&
+        existing.knownChapterCount > 0 &&
         chapters.length > existing.knownChapterCount) {
-      final newlyAdded = chapters
-          .sublist(existing.knownChapterCount)
-          .map((c) => c.id);
-      for (final id in newlyAdded) {
-        if (!nextNewIds.contains(id)) nextNewIds.add(id);
+      final newlyAdded = chapters.sublist(existing.knownChapterCount).where(
+        (c) =>
+            c.publishedAt == null ||
+            ChapterClassifier.isWithinDays(
+              c.publishedAt,
+              days: ReadingProgress.staleNewBadgeDays,
+            ),
+      );
+      var addedAnyFresh = false;
+      for (final ch in newlyAdded) {
+        if (!nextNewIds.contains(ch.id)) {
+          nextNewIds.add(ch.id);
+          addedAnyFresh = true;
+        }
       }
-      hasNew = true;
+      if (addedAnyFresh) {
+        hasNew = true;
+      }
     }
 
     await _storage.saveProgress(
@@ -376,6 +414,7 @@ class BookshelfProvider extends ChangeNotifier {
         latestChapterDate: resolvedDate,
         hasNewChapters: hasNew,
         newChapterIds: nextNewIds,
+        updatedAt: dateChanged ? DateTime.now() : existing.updatedAt,
       ),
     );
     _reload();
@@ -413,25 +452,13 @@ class BookshelfProvider extends ChangeNotifier {
         try {
           final chapters = await source.getChapterList(entry.manga.url);
           if (chapters.isNotEmpty) {
-            final hasNew = entry.knownChapterCount > 0 &&
-                chapters.length > entry.knownChapterCount;
-            if (hasNew) {
-              updatedCount++;
-            }
-
-            final nextNewIds = List<String>.from(entry.newChapterIds);
-            if (hasNew) {
-              for (final ch in chapters.sublist(entry.knownChapterCount)) {
-                if (!nextNewIds.contains(ch.id)) {
-                  nextNewIds.add(ch.id);
-                }
-              }
-            }
-
             final primaryLatest =
                 ChapterClassifier.pickLatestPrimaryChapter(chapters);
             var chapterDate = ChapterClassifier.extractLatestDate(chapters);
-            if (chapterDate == null && entry.effectiveLastUpdatedDate == null) {
+            final countIncreased = entry.knownChapterCount > 0 &&
+                chapters.length > entry.knownChapterCount;
+            if (chapterDate == null &&
+                (entry.effectiveLastUpdatedDate == null || countIncreased)) {
               // Backfill missing update date from detail page for sources that only
               // expose release dates on the detail page.
               try {
@@ -439,14 +466,52 @@ class BookshelfProvider extends ChangeNotifier {
                 chapterDate = detail.normalizedUpdatedDate;
               } catch (_) {}
             }
+
+            // Trust the live release date fetched from the source so any
+            // previously polluted cached date is corrected on refresh; only
+            // fall back to the cached date when the source returned no date.
+            final knownDate = chapterDate ?? entry.effectiveLastUpdatedDate;
+            final isStaleDate = knownDate != null &&
+                !ChapterClassifier.isWithinDays(
+                  knownDate,
+                  days: ReadingProgress.staleNewBadgeDays,
+                );
+
+            final freshAddedChapters = (!isStaleDate && countIncreased)
+                ? chapters.sublist(entry.knownChapterCount).where(
+                    (ch) =>
+                        ch.publishedAt == null ||
+                        ChapterClassifier.isWithinDays(
+                          ch.publishedAt,
+                          days: ReadingProgress.staleNewBadgeDays,
+                        ),
+                  ).toList()
+                : const <Chapter>[];
+
+            final hasNew = freshAddedChapters.isNotEmpty;
+            if (hasNew) {
+              updatedCount++;
+            }
+
+            final nextNewIds = isStaleDate
+                ? <String>[]
+                : List<String>.from(entry.newChapterIds);
+            if (hasNew) {
+              for (final ch in freshAddedChapters) {
+                if (!nextNewIds.contains(ch.id)) {
+                  nextNewIds.add(ch.id);
+                }
+              }
+            }
+
             final todayStr = ChapterClassifier.normalizeDate(
               DateTime.now().toIso8601String(),
             );
-            final resolvedDate = ChapterClassifier.maxDate([
-              chapterDate,
-              hasNew ? todayStr : null,
-              entry.effectiveLastUpdatedDate,
-            ]);
+            // Only fall back to today's date when a genuinely new chapter
+            // arrived from a source that exposes no release date at all;
+            // never overwrite an actual website release date with today's date.
+            final resolvedDate = knownDate ?? (hasNew ? todayStr : null);
+            final dateChanged = resolvedDate != entry.effectiveLastUpdatedDate;
 
             await _storage.saveProgress(
               entry.copyWith(
@@ -456,9 +521,12 @@ class BookshelfProvider extends ChangeNotifier {
                 knownChapterCount: chapters.length,
                 latestChapterTitle: primaryLatest?.title ?? chapters.last.title,
                 latestChapterDate: resolvedDate,
-                hasNewChapters: entry.hasNewChapters || hasNew,
+                hasNewChapters: isStaleDate
+                    ? false
+                    : (entry.hasNewChapters || hasNew),
                 newChapterIds: nextNewIds,
-                updatedAt: hasNew ? DateTime.now() : entry.updatedAt,
+                updatedAt:
+                    (hasNew || dateChanged) ? DateTime.now() : entry.updatedAt,
               ),
             );
           }

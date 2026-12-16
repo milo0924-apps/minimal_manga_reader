@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/platform/external_url_launcher.dart';
+import '../../core/platform/web_platform_info.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
 import '../widgets/update_dialog.dart';
+import '../widgets/web_onboarding_dialog.dart';
 import '../widgets/web_share_qr_card.dart';
 import 'bookshelf_screen.dart';
 import 'history_screen.dart';
@@ -35,11 +37,21 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.checkUpdatesOnLaunch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (kIsWeb) {
+        _maybeShowWebOnboarding();
+      } else if (widget.checkUpdatesOnLaunch) {
         _checkUpdatesAtStartup();
-      });
-    }
+      }
+    });
+  }
+
+  Future<void> _maybeShowWebOnboarding() async {
+    if (!mounted || !kIsWeb) return;
+    if (WebPlatformInfo.isStandalonePwa) return;
+    final settings = context.read<SettingsProvider>().settings;
+    if (settings.hasSeenWebOnboarding) return;
+    await showWebOnboardingDialog(context);
   }
 
   Future<void> _checkUpdatesAtStartup() async {

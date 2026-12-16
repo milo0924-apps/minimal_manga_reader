@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/constants/app_constants.dart';
 import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/pill_chip.dart';
 import 'manga_detail_screen.dart';
@@ -123,18 +123,16 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     final showSourceFilterBar = contentMode == AppContentMode.novel ||
         contentMode == AppContentMode.darkManga ||
         allFavorites.isNotEmpty;
-    final updatedCount = allFavorites.where((e) => e.hasNewChapters).length;
+    final updatedCount = allFavorites
+        .where((e) => e.hasActiveNewChapters || e.isRecentlyUpdated)
+        .length;
 
     final appBarTitle = switch (contentMode) {
       AppContentMode.novel => '輕小說書架',
       AppContentMode.darkManga => '暗黑漫書架',
       AppContentMode.manga => '我的書架',
     };
-    final webUrl = switch (contentMode) {
-      AppContentMode.novel => AppConstants.defaultNovelWebBrowserUrl,
-      AppContentMode.darkManga => AppConstants.defaultDarkMangaWebBrowserUrl,
-      AppContentMode.manga => AppConstants.defaultWebBrowserUrl,
-    };
+    final webUrl = settings.webHomeUrlFor(contentMode);
 
     Future<void> selectMode(AppContentMode mode) async {
       if (contentMode == mode) return;
@@ -227,6 +225,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                   builder: (_) => WebBrowserScreen(
                     initialUrl: webUrl,
                     isNovelMode: isNovelMode,
+                    contentMode: contentMode,
                   ),
                 ),
               );
@@ -248,45 +247,57 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // 1-Tap 3-Mode Switcher (漫畫 / 輕小說 / 暗黑漫)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _ModeSwitchPill(
-                    key: const ValueKey('bookshelf_mode_manga'),
-                    icon: Icons.menu_book_rounded,
-                    label: '漫畫',
-                    selected: contentMode == AppContentMode.manga,
-                    onTap: () => selectMode(AppContentMode.manga),
+      body: DesktopContentFrame(
+        maxWidth: 1320,
+        child: Column(
+          children: [
+            // 1-Tap 3-Mode Switcher (漫畫 / 輕小說 / 暗黑漫)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.of(context).size.width >= 900
+                        ? 460
+                        : double.infinity,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ModeSwitchPill(
+                          key: const ValueKey('bookshelf_mode_manga'),
+                          icon: Icons.menu_book_rounded,
+                          label: '漫畫',
+                          selected: contentMode == AppContentMode.manga,
+                          onTap: () => selectMode(AppContentMode.manga),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ModeSwitchPill(
+                          key: const ValueKey('bookshelf_mode_novel'),
+                          icon: Icons.auto_stories_rounded,
+                          label: '輕小說',
+                          selected: contentMode == AppContentMode.novel,
+                          onTap: () => selectMode(AppContentMode.novel),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ModeSwitchPill(
+                          key: const ValueKey('bookshelf_mode_darkManga'),
+                          icon: Icons.dark_mode_rounded,
+                          label: '暗黑漫',
+                          selected: contentMode == AppContentMode.darkManga,
+                          onTap: () => selectMode(AppContentMode.darkManga),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ModeSwitchPill(
-                    key: const ValueKey('bookshelf_mode_novel'),
-                    icon: Icons.auto_stories_rounded,
-                    label: '輕小說',
-                    selected: contentMode == AppContentMode.novel,
-                    onTap: () => selectMode(AppContentMode.novel),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ModeSwitchPill(
-                    key: const ValueKey('bookshelf_mode_darkManga'),
-                    icon: Icons.dark_mode_rounded,
-                    label: '暗黑漫',
-                    selected: contentMode == AppContentMode.darkManga,
-                    onTap: () => selectMode(AppContentMode.darkManga),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
           if (showSourceFilterBar)
             SizedBox(
               key: const ValueKey('bookshelf_source_filter_bar'),
@@ -357,6 +368,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -413,61 +425,69 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
     }
 
     final registry = settingsProvider.sourceRegistry;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isLargeScreen = screenWidth >= 600; // Z Fold 6 unfolded / tablet
 
     if (viewMode == MangaViewMode.detailedList) {
-      return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: favorites.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          final entry = favorites[index];
-          final source = registry.resolve(entry.manga.sourceId);
-          return _BookshelfDetailTile(
-            entry: entry,
-            headers: source.imageHeaders,
-            sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
-          );
-        },
+      return DesktopContentFrame(
+        maxWidth: 960,
+        child: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: favorites.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final entry = favorites[index];
+            final source = registry.resolve(entry.manga.sourceId);
+            return _BookshelfDetailTile(
+              entry: entry,
+              headers: source.imageHeaders,
+              sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
+            );
+          },
+        ),
       );
     }
 
     final isCompact = viewMode == MangaViewMode.compactGrid;
     final isLargeGrid = viewMode == MangaViewMode.largeGrid;
-    final crossAxisCount = switch (viewMode) {
-      MangaViewMode.compactGrid => screenWidth >= 1200
-          ? 8
-          : (screenWidth >= 900 ? 7 : (isLargeScreen ? 6 : 4)),
-      MangaViewMode.mediumGrid => screenWidth >= 1200
-          ? 6
-          : (screenWidth >= 900 ? 5 : (isLargeScreen ? 4 : 3)),
-      MangaViewMode.largeGrid => screenWidth >= 1200
-          ? 4
-          : (isLargeScreen ? 3 : 2),
-      MangaViewMode.detailedList => 1,
-    };
 
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-      physics: const AlwaysScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
-        crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
-        childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
-      ),
-      itemCount: favorites.length,
-      itemBuilder: (context, index) {
-        final entry = favorites[index];
-        final source = registry.resolve(entry.manga.sourceId);
-        return _BookshelfGridCard(
-          entry: entry,
-          headers: source.imageHeaders,
-          sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
-          compact: isCompact,
-          large: isLargeGrid,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final isLargeScreen = w >= 600;
+        final crossAxisCount = switch (viewMode) {
+          MangaViewMode.compactGrid => w >= 1100
+              ? 8
+              : (w >= 860 ? 7 : (isLargeScreen ? 6 : 4)),
+          MangaViewMode.mediumGrid => w >= 1100
+              ? 6
+              : (w >= 860 ? 5 : (isLargeScreen ? 4 : 3)),
+          MangaViewMode.largeGrid => w >= 1000
+              ? 4
+              : (isLargeScreen ? 3 : 2),
+          MangaViewMode.detailedList => 1,
+        };
+
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
+            crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
+            childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
+          ),
+          itemCount: favorites.length,
+          itemBuilder: (context, index) {
+            final entry = favorites[index];
+            final source = registry.resolve(entry.manga.sourceId);
+            return _BookshelfGridCard(
+              entry: entry,
+              headers: source.imageHeaders,
+              sourceBadge: registry.shortLabelFor(entry.manga.sourceId),
+              compact: isCompact,
+              large: isLargeGrid,
+            );
+          },
         );
       },
     );
@@ -536,24 +556,32 @@ class _BookshelfGridCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (entry.hasNewChapters)
+                if (entry.hasActiveNewChapters)
                   Positioned(
                     top: 5,
                     right: 5,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
+                      key: const ValueKey('bookshelf_new_badge'),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 6 : 8,
+                        vertical: compact ? 2.5 : 3.5,
                       ),
                       decoration: BoxDecoration(
                         color: colorScheme.error,
-                        borderRadius: BorderRadius.circular(5),
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black38,
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
                       ),
-                      child: const Text(
+                      child: Text(
                         'NEW',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 9,
+                          fontSize: compact ? 10.5 : 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -564,19 +592,27 @@ class _BookshelfGridCard extends StatelessWidget {
                     top: 5,
                     right: 5,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
+                      key: const ValueKey('bookshelf_recent_badge'),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 7 : 9,
+                        vertical: compact ? 2.5 : 3.5,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.orange.shade700,
-                        borderRadius: BorderRadius.circular(5),
+                        color: Colors.deepOrange.shade600,
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black38,
+                            blurRadius: 4,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
                       ),
-                      child: const Text(
+                      child: Text(
                         '新',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 9,
+                          fontSize: compact ? 11.5 : 13,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -714,24 +750,32 @@ class _BookshelfDetailTile extends StatelessWidget {
                     headers: headers,
                     borderRadius: 8,
                   ),
-                  if (entry.hasNewChapters)
+                  if (entry.hasActiveNewChapters)
                     Positioned(
                       top: 4,
                       right: 4,
                       child: Container(
+                        key: const ValueKey('bookshelf_detail_new_badge'),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
+                          horizontal: 7,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
                           color: colorScheme.error,
-                          borderRadius: BorderRadius.circular(5),
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black38,
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                         ),
                         child: const Text(
                           'NEW',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 9,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -742,19 +786,27 @@ class _BookshelfDetailTile extends StatelessWidget {
                       top: 4,
                       right: 4,
                       child: Container(
+                        key: const ValueKey('bookshelf_detail_recent_badge'),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
+                          horizontal: 8,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.orange.shade700,
-                          borderRadius: BorderRadius.circular(5),
+                          color: Colors.deepOrange.shade600,
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black38,
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
                         ),
                         child: const Text(
                           '新',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 9,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),

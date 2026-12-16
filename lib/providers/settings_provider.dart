@@ -11,14 +11,17 @@ class SettingsProvider extends ChangeNotifier {
     required SourceRegistry sourceRegistry,
   })  : _storage = storage,
         _sourceRegistry = sourceRegistry {
-    _settings = _storage.loadSettings();
+    // Always boot safely into Manga Bookshelf (never resume directly into Dark Manga).
+    _settings = _storage.loadSettings().copyWith(
+          contentMode: AppContentMode.manga,
+        );
     for (final source in _sourceRegistry.allSources) {
       _sourceRegistry.updateBaseUrlFor(
         source.id,
         _settings.baseUrlFor(source.id),
       );
     }
-    _sourceRegistry.setContentMode(_settings.contentMode);
+    _sourceRegistry.setContentMode(AppContentMode.manga);
     _sourceRegistry.setActiveSource(_settings.activeSourceId);
     _sourceRegistry.setActiveSource(_settings.activeNovelSourceId);
     _sourceRegistry.setActiveSource(_settings.activeDarkMangaSourceId);
@@ -116,6 +119,11 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(readingMode: mode));
   }
 
+  Future<void> setAutoSwitchReadingMode(bool value) async {
+    if (_settings.autoSwitchReadingMode == value) return;
+    await _update(_settings.copyWith(autoSwitchReadingMode: value));
+  }
+
   Future<void> setRightToLeft(bool value) async {
     if (_settings.rightToLeft == value) return;
     await _update(_settings.copyWith(rightToLeft: value));
@@ -177,9 +185,38 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(acceptedDarkMangaWarning: value));
   }
 
+  Future<void> setHasSeenWebOnboarding(bool value) async {
+    if (_settings.hasSeenWebOnboarding == value) return;
+    await _update(_settings.copyWith(hasSeenWebOnboarding: value));
+  }
+
+  Future<void> setWebHomeUrlFor(AppContentMode mode, String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final normalized =
+        (trimmed.startsWith('http://') || trimmed.startsWith('https://'))
+            ? trimmed
+            : 'https://$trimmed';
+    final next = Map<String, String>.from(_settings.webHomeUrls);
+    next[mode.name] = normalized;
+    await _update(_settings.copyWith(webHomeUrls: next));
+  }
+
+  Future<void> resetWebHomeUrlFor(AppContentMode mode) async {
+    if (!_settings.webHomeUrls.containsKey(mode.name)) return;
+    final next = Map<String, String>.from(_settings.webHomeUrls);
+    next.remove(mode.name);
+    await _update(_settings.copyWith(webHomeUrls: next));
+  }
+
   Future<void> setDarkMangaShowThumbnails(bool value) async {
     if (_settings.darkMangaShowThumbnails == value) return;
     await _update(_settings.copyWith(darkMangaShowThumbnails: value));
+  }
+
+  Future<void> setDarkThumbnailSize(DarkThumbnailSize size) async {
+    if (_settings.darkThumbnailSize == size) return;
+    await _update(_settings.copyWith(darkThumbnailSize: size));
   }
 
   Future<void> setBookshelfSortOrder(BookshelfSortOrder order) async {
@@ -281,17 +318,20 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> restoreSettings(ReaderSettings restored) async {
+    // Keep the current active contentMode (avoid cloud sync / restore suddenly
+    // switching the visible screen into Dark Manga on startup).
+    final safeRestored = restored.copyWith(contentMode: _settings.contentMode);
     for (final source in _sourceRegistry.allSources) {
       _sourceRegistry.updateBaseUrlFor(
         source.id,
-        restored.baseUrlFor(source.id),
+        safeRestored.baseUrlFor(source.id),
       );
     }
-    _sourceRegistry.setContentMode(restored.contentMode);
-    _sourceRegistry.setActiveSource(restored.activeSourceId);
-    _sourceRegistry.setActiveSource(restored.activeNovelSourceId);
-    _sourceRegistry.setActiveSource(restored.activeDarkMangaSourceId);
-    _settings = restored;
+    _sourceRegistry.setContentMode(safeRestored.contentMode);
+    _sourceRegistry.setActiveSource(safeRestored.activeSourceId);
+    _sourceRegistry.setActiveSource(safeRestored.activeNovelSourceId);
+    _sourceRegistry.setActiveSource(safeRestored.activeDarkMangaSourceId);
+    _settings = safeRestored;
     _ensureActiveSourceVisible();
     await _update(_settings);
   }

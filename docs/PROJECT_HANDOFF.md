@@ -59,30 +59,31 @@
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
 - **書架、歷史與搜尋檢視／排序**：三頁皆支援**小圖示／中圖示／大圖示／詳細資料**四種檢視（Z Fold 6 寬度 ≥ 600dp 自動增加欄數）；書架支援最近閱讀、最新更新、加入書架時間、書名排序與來源／有更新篩選列；搜尋頁採客製化 `PillChip`（徹底修正 Flutter Web 中文分類截斷問題）、向下滑動自動向上收合分類列，並於電腦／網頁版提供左右 `<` `>` 捲動箭頭按鈕與滑鼠拖曳捲動。
-- **暗黑漫 18 禁初次確認與單話縮圖預覽**：首次點進「暗黑漫」會彈出 18 禁成人內容提醒（`ReaderSettings.acceptedDarkMangaWarning` 確認一次後即不再重複跳出）；單話暗黑漫詳情頁預設直接顯示頁面縮圖網格（`ReaderSettings.darkMangaShowThumbnails`，可於詳情頁或設定隨時切換回話數列表），點任一縮圖直跳該頁閱讀。
+- **暗黑漫 18 禁初次確認與單話縮圖預覽**：首次點進「暗黑漫」會彈出 18 禁成人內容提醒（`ReaderSettings.acceptedDarkMangaWarning` 確認一次後即不再重複跳出）；設定頁已隱藏縮圖開關、單話暗黑漫詳情頁預設一律直接顯示頁面縮圖網格，並支援**小圖示／中圖示／大圖示**尺寸切換（`ReaderSettings.darkThumbnailSize`），點任一縮圖直跳該頁閱讀（詳情頁亦保留暫時切回話數按鈕）。
 - **全模式雙指縮放**：條漫模式（`InteractiveViewer` ＋雙擊放大＋右下角還原比例按鈕）與日漫單頁／雙頁模式皆完整支援雙指放大縮小。
 - **設定頁依重要性由上至下重排 ＋ 使用說明與教學頁（[user_guide_screen.dart](../lib/ui/screens/user_guide_screen.dart)）**：常用功能置頂（Google 雲端同步 → 使用說明與教學 → 閱讀體驗與顯示設定 → 外觀與輕小說排版 → 版本更新 → 意見回饋與免責聲明），低頻維護項目（空間清理、手動 JSON 備份、GitHub 進階設定、資料來源與網域設定）集中收合置底；內建圖文步驟教學 iOS Safari「加入主畫面」當成獨立 App 與網頁模式提取圖片用法。
 - **章節列表多欄設定與「話／卷／番外」分類**：[manga_detail_screen.dart](../lib/ui/screens/manga_detail_screen.dart) ＋ [chapter_classifier.dart](../lib/core/chapters/chapter_classifier.dart) 自動將各來源章節（含拷貝漫畫多組 `default`/`tankobon`、漫畫櫃、漫畫人、輕小說等）分為「話／卷／番外／全部」獨立頁籤，預設優先顯示「話」以清晰辨識最新連載進度；同時支援 1 欄詳細列表或每行顯示 2～5 個章節與批次下載。
-- **最後更新日期與 `NEW／新` 章節提示**：所有來源皆擷取正規化最後更新日期（`Manga.lastUpdatedAt`／`ReadingProgress.latestChapterDate`），於書架、搜尋、詳情頁顯示；下拉檢查更新會記錄具體新章節 ID（`ReadingProgress.newChapterIds`），書架卡片與詳情頁最新更新的該一話均會標示 `NEW`（或近 7 日更新標示 `新`），閱讀該話後自動清除。
+- **最後更新日期與 `NEW／新` 章節提示**：所有來源（含漫畫人、漫畫櫃、瓜子漫畫、拷貝漫畫等）皆擷取正規化最後更新日期（`Manga.lastUpdatedAt`／`ReadingProgress.latestChapterDate`），於書架、搜尋、詳情頁顯示；書架下拉更新（`checkForUpdates`）與詳情頁同步（`syncDetailMetadata`）皆**以網站真實章節／詳情更新日期為準**（不再將點擊檢查更新當天日期覆蓋到書架封面，且重整書架或點進詳情頁都會自動修復先前被寫歪的封面日期，並於雲端同步覆寫舊錯誤值）；書架上的 `新`／`NEW` 提示標籤已放大並加陰影以提升辨識度；下拉檢查更新會記錄具體新章節 ID（`ReadingProgress.newChapterIds`），並內建日期新鮮度防呆（`ReadingProgress.hasStaleUpdateDate`／`sanitizeStaleNewFlags()`）：若作品已知最後更新日期超過 30 天（如已完結舊作因補入歷史單行本導致話數變動），將自動清除殘留的 `NEW`／`新` 提示，避免多年舊作誤標「新」。
 - **離線章節下載快取**：[download_service.dart](../lib/services/download_service.dart) ＋ [download_provider.dart](../lib/providers/download_provider.dart)，圖片帶防盜鏈標頭存於 App 文件目錄，閱讀器離線優先讀取。
-- **Z Fold 6 專屬閱讀器體驗（[reader_screen.dart](../lib/ui/screens/reader_screen.dart)）**：
-  - 條漫畫面比例：滿版 / **4:3 比例** / 9:16 比例 / 自訂寬度滑桿（45%～100%）。
+- **Z Fold 6 專屬與自動閱讀模式體驗（[reader_screen.dart](../lib/ui/screens/reader_screen.dart) ＋ [reading_mode_detector.dart](../lib/core/reader/reading_mode_detector.dart)）**：
+  - **依漫畫類型自動切換條漫／日漫**（預設開啟，設定頁可自由開關 `ReaderSettings.autoSwitchReadingMode`）：自動依來源（LINE Webtoon／瓜子等韓漫條漫源 vs KLZ9／暗黑漫等日漫源）、標籤與作品類型切換條漫或日漫模式，不覆蓋全域預設值且可於閱讀中隨時手動切換。
+  - 條漫畫面比例：滿版（超寬螢幕 `width >= 1100dp` 自動限寬 920dp 居中閱讀，手機／Z Fold 6 維持 100%）/ **4:3 比例** / 9:16 比例 / 自訂寬度滑桿（45%～100%）。
   - 條漫自動捲動（慢／中／快三段速度，輕觸螢幕自動暫停）；條漫模式改為僅單點畫面中央（寬高各 30%～70%）才喚出控制列，避免捲動或握持邊緣誤觸。
   - 日漫雙頁跨頁模式（支援 RTL 右至左順序，適合 Z Fold 6 展開大螢幕）。
-  - 底部沉浸式工具列將**光暗度置於頁數條上方**，且兩條拉桿皆可透過光暗度列上的獨立按鈕各自切換顯示／隱藏（設定持久化於 `ReaderSettings.showBrightnessBar`／`showPageBar`），並保留夜間軟體亮度遮罩、圖片快取與預載入下 3 頁。
+  - 底部沉浸式工具列將**光暗度置於頁數條上方**，且兩條拉桿皆可透過光暗度列上的獨立按鈕各自切換顯示／隱藏（設定持久化於 `ReaderSettings.showBrightnessBar`／`showPageBar`）；拉到**最後一話的最後一頁**時（條漫捲動到底或日漫翻頁／拖曳至尾頁）會自動彈出「已到達最後一話的最後一頁」浮動提示（附「返回詳情」按鈕）；並保留夜間軟體亮度遮罩、圖片快取與預載入下 3 頁。
 - **獨立閱讀歷史**：[history_screen.dart](../lib/ui/screens/history_screen.dart) 獨立紀錄所有已讀漫畫（含未收藏），清除歷史不影響書架收藏。
 - **三模式獨立切換（漫畫 ／ 輕小說 ／ 暗黑漫）與專屬閱讀器**：
-  - 書架頁頂部提供三鍵一鍵切換列（`漫畫`／`輕小說`／`暗黑漫`），切換後**書架、閱讀歷史、搜尋來源與網頁模式**同步切換且資料完全隔離（透過 `Manga.contentMode` 儲存，向下相容既有 `isNovel` Hive 舊資料）。
+  - 書架頁頂部提供三鍵一鍵切換列（`漫畫`／`輕小說`／`暗黑漫`），切換後**書架、閱讀歷史、搜尋來源與網頁模式**同步切換且資料完全隔離（透過 `Manga.contentMode` 儲存，向下相容既有 `isNovel` Hive 舊資料）；**每次啟動 App 一律預設進入「漫畫書架」**（且雲端同步還原設定亦不會自動跳轉至暗黑漫），避免在他人面前誤開暗黑漫頁面。
   - 搜尋頁頂部來源列支援**長按左右拖曳排序**，亦提供右側「調整來源順序」按鈕開啟直向拖曳抽屜，各模式排序獨立保存於 `ReaderSettings.sourceOrderByMode`；測試資料來源（`mock`／`mock_novel`）預設隱藏。
   - 專屬輕小說閱讀器（[novel_reader_screen.dart](../lib/ui/screens/novel_reader_screen.dart)）支援字體大小（14–28）、行距（1.4–2.2）、四種閱讀底色主題（深色／護眼米黃／淺色／護眼綠）、Z Fold 6 居中排版（最大寬度 720dp）、本卷分節目錄＋全書卷次目錄抽屜、插圖渲染與軟體亮度遮罩。
 - **設定頁排版最佳化（[settings_screen.dart](../lib/ui/screens/settings_screen.dart)）**：
   - **「跨裝置雲端同步（Google 帳號）」置於最上方**（`v1.4.0` 新增）：整合 Firebase Authentication（Google 登入）與 Cloud Firestore（`asia-east1`，每帳號獨立隔離 `users/{uid}/sync/snapshot`），支援 Z Fold 6 Android App 與 iPad／iPhone Safari 網頁版自動雙向合併書架收藏、閱讀進度、刪除同步墓碑與介面設定（自動保留本機 `githubToken` 不上傳）。
-  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.3 (Build 14)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
+  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.5 (Build 16)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
   - **「資料來源與網域設定」移至最底部並預設收合最小化**（`ExpansionTile`），內含 Base URL 設定與「顯示測試資料來源（Mock）」開發開關（預設關閉）。
-- **可見互動式內建瀏覽器（WebView 閱讀模式）**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart)，支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤（預設含包子漫畫、嗶哩輕小說與 ESJ Zone），以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
+- **可見互動式內建瀏覽器（WebView 閱讀模式）＋ 自訂主頁設定**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart) 使用官方 `webview_flutter`，支援依模式自訂預設主頁（`ReaderSettings.webHomeUrls`，可將目前頁面、任一書籤或任意網址設為主頁，不再固定包子漫畫主頁，底部並附「回到自訂主頁」按鈕）；支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤，以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
 - **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入，匯出時會自動排除敏感的 `githubToken`）。
 - **現時版本顯示 ＋ GitHub App 內直接下載並安裝更新（`v1.5.3` 升級）**：
-  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.3 (Build 14)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
+  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.5 (Build 16)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
   - **Android App 內一鍵 OTA 下載與安裝**：透過 `Dio` 串流下載新版 APK 至快取 `updates/` 並顯示即時百分比進度條（驗證 `PK` 檔頭完整度），搭配 `AndroidManifest.xml` 的 `REQUEST_INSTALL_PACKAGES`、`FileProvider`（`res/xml/file_paths.xml`）與 `MainActivity.kt` 的 `installApk` MethodChannel 直接喚起系統安裝器原地覆蓋升級（首次會自動引導開啟「允許安裝未知應用程式」，返回即點「立即安裝」免重抓）；同時保留「改用瀏覽器」備援與 Flutter Web 零 `dart:io` 條件匯入隔離。
   - [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml) 已新增自動發佈 GitHub Release 步驟（依 `pubspec.yaml` 版號建立／更新 `vX.Y.Z` Release 並附上編譯完成的 APK）。
 
@@ -124,7 +125,8 @@ flutter test
 - **Vercel Serverless Proxy**：[api/proxy.js](../api/proxy.js) 支援 GET／POST 轉發、`Referer`/`User-Agent`/`Cookie` 還原、SSRF 內網防護與 Vercel Edge 圖片快取（24 小時）。
 - **一鍵部署設定與電腦／手機跨裝置體驗**：[vercel.json](../vercel.json) ＋ [scripts/vercel_build.sh](../scripts/vercel_build.sh) ＋ [web/index.html](../web/index.html)（支援 iPhone「加入主畫面」全螢幕 PWA）。正式站：`https://minimalmangareader.vercel.app`。
   - **網頁版分享 QR Code（`v1.5.1`）**：[web_share_qr_card.dart](../lib/ui/widgets/web_share_qr_card.dart) 使用 `qr_flutter` 離線繪製高對比可掃描 QR Code 與「放大掃描」彈窗，內建於設定頁、使用說明頁與電腦版左側導航欄。
-  - **電腦版響應式介面（`width >= 900dp`）**：[home_screen.dart](../lib/ui/screens/home_screen.dart) 自動切換為左側 `NavigationRail` 側邊欄（寬螢幕自動展開文字與「手機掃碼開啟」按鈕）；書架／搜尋／歷史於寬螢幕自動擴充至 6～8 欄網格、設定與教學頁自動居中限寬（820dp）；閱讀器（[reader_screen.dart](../lib/ui/screens/reader_screen.dart)）完整支援方向鍵、`WASD`、`Space`、`PageUp`/`PageDown`、`+`/`-`/`0` 縮放與 `Esc` 鍵盤快捷鍵。
+  - **電腦版與超寬螢幕響應式介面（`width >= 900dp`，`v1.5.5` 全面重設）**：[home_screen.dart](../lib/ui/screens/home_screen.dart) ＋ [desktop_content_frame.dart](../lib/ui/widgets/desktop_content_frame.dart) 左側提供 `NavigationRail` 側邊欄，書架／搜尋／歷史（`maxWidth: 1320`、詳細列表 `960`）、漫畫詳情頁（`maxWidth: 1140`、封面放大為 `156x218`、操作按鈕限寬 `440`、章節網格固定高度 `mainAxisExtent: 46` 徹底消除超寬螢幕巨型黑塊）、設定與教學頁（`820dp`）及閱讀器上下工具列（`980dp`）全數居中收斂；閱讀器完整支援方向鍵、`WASD`、`Space`、`PageUp`/`PageDown`、`+`/`-`/`0` 縮放與 `Esc` 鍵盤快捷鍵。
+  - **首次開啟網頁版智慧引導（`v1.5.5`）**：[web_platform_info.dart](../lib/core/platform/web_platform_info.dart) ＋ [web_onboarding_dialog.dart](../lib/ui/widgets/web_onboarding_dialog.dart) 於首次造訪網頁版（非已安裝 PWA）自動偵測裝置：Apple iOS/iPadOS 提示建議使用 Safari 並提供「查看加入主畫面教學」直達 [user_guide_screen.dart](../lib/ui/screens/user_guide_screen.dart)（非 Safari 另附一鍵複製網址）；Android 手機建議安裝原生 APK 並提供「一鍵下載安裝 APK」按鈕（自動抓取最新 GitHub Release `arm64-v8a` APK）；支援 `beforeinstallprompt` 之瀏覽器亦提供一鍵加入主畫面按鈕（`ReaderSettings.hasSeenWebOnboarding` 僅顯示一次）。
 - **Google 帳號跨裝置雲端同步（Firebase Auth + Cloud Firestore）**：[firebase_options.dart](../lib/firebase_options.dart) ＋ [cloud_sync_service.dart](../lib/services/cloud_sync_service.dart) ＋ [sync_provider.dart](../lib/providers/sync_provider.dart)。純 Dart `DefaultFirebaseOptions`（無需 `google-services.json` Gradle 外掛），Web 採 `signInWithPopup`＋iOS PWA `signInWithRedirect` 備援，Android 採 `signInWithProvider(GoogleAuthProvider())` Chrome Custom Tabs OAuth；離線測試預設注入 `NoOpCloudSyncService()` 確保 100% 離線可重現。
 
 ---

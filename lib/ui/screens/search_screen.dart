@@ -7,6 +7,7 @@ import '../../models/manga.dart';
 import '../../models/reader_settings.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/pill_chip.dart';
 import 'manga_detail_screen.dart';
@@ -377,11 +378,7 @@ class _SearchScreenState extends State<SearchScreen> {
           AppContentMode.manga => '搜尋漫畫（繁簡共用）...',
         },
     };
-    final webUrl = switch (contentMode) {
-      AppContentMode.novel => AppConstants.defaultNovelWebBrowserUrl,
-      AppContentMode.darkManga => AppConstants.defaultDarkMangaWebBrowserUrl,
-      AppContentMode.manga => AppConstants.defaultWebBrowserUrl,
-    };
+    final webUrl = settings.settings.webHomeUrlFor(contentMode);
 
     if (_lastObservedMode != null && _lastObservedMode != settings.contentMode) {
       _lastObservedMode = settings.contentMode;
@@ -397,40 +394,53 @@ class _SearchScreenState extends State<SearchScreen> {
       }
     }
 
+    final isDesktop = MediaQuery.of(context).size.width >= 900;
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 12,
-        title: TextField(
-          controller: _controller,
-          focusNode: _searchFocusNode,
-          textInputAction: TextInputAction.search,
-          onSubmitted: _submit,
-          decoration: InputDecoration(
-            hintText: searchHint,
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: _controller.text.isNotEmpty
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: '清除',
-                        icon: const Icon(Icons.clear_rounded, size: 18),
-                        onPressed: () {
-                          _controller.clear();
-                          setState(() {});
-                          context.read<SearchProvider>().search('');
-                        },
-                      ),
-                      IconButton(
-                        tooltip: '開始搜尋',
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-                        onPressed: () => _submit(_controller.text),
-                      ),
-                    ],
-                  )
-                : null,
+        title: Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: isDesktop ? 560 : double.infinity,
+            ),
+            child: TextField(
+              controller: _controller,
+              focusNode: _searchFocusNode,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _submit,
+              decoration: InputDecoration(
+                hintText: searchHint,
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _controller.text.isNotEmpty
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: '清除',
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _controller.clear();
+                              setState(() {});
+                              context.read<SearchProvider>().search('');
+                            },
+                          ),
+                          IconButton(
+                            tooltip: '開始搜尋',
+                            icon: const Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 20,
+                            ),
+                            onPressed: () => _submit(_controller.text),
+                          ),
+                        ],
+                      )
+                    : null,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
           ),
-          onChanged: (_) => setState(() {}),
         ),
         actions: [
           PopupMenuButton<MangaViewMode>(
@@ -460,6 +470,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   builder: (_) => WebBrowserScreen(
                     initialUrl: webUrl,
                     isNovelMode: isNovelMode,
+                    contentMode: contentMode,
                   ),
                 ),
               );
@@ -467,9 +478,11 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      body: DesktopContentFrame(
+        maxWidth: 1320,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           // 1. Draggable Source Switcher Bar (with left/right scroll buttons for Desktop/Web)
           SizedBox(
             height: 44,
@@ -777,6 +790,7 @@ class _SearchScreenState extends State<SearchScreen> {
             child: _buildBody(context, search, settings, viewMode),
           ),
         ],
+        ),
       ),
     );
   }
@@ -822,76 +836,85 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     if (viewMode == MangaViewMode.detailedList) {
-      return ListView.separated(
-        controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-        itemCount: search.results.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          if (index == search.results.length) {
-            return _buildPaginationFooter(context, search);
-          }
-          final manga = search.results[index];
-          final headers =
-              settings.sourceRegistry.resolve(manga.sourceId).imageHeaders;
-          return _SearchResultTile(
-            manga: manga,
-            headers: headers,
-          );
-        },
+      return DesktopContentFrame(
+        maxWidth: 960,
+        child: ListView.separated(
+          controller: _scrollController,
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+          itemCount: search.results.length + 1,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            if (index == search.results.length) {
+              return _buildPaginationFooter(context, search);
+            }
+            final manga = search.results[index];
+            final headers =
+                settings.sourceRegistry.resolve(manga.sourceId).imageHeaders;
+            return _SearchResultTile(
+              manga: manga,
+              headers: headers,
+            );
+          },
+        ),
       );
     }
 
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isLargeScreen = screenWidth >= 600;
     final isCompact = viewMode == MangaViewMode.compactGrid;
     final isLargeGrid = viewMode == MangaViewMode.largeGrid;
-    final crossAxisCount = switch (viewMode) {
-      MangaViewMode.compactGrid => screenWidth >= 1200
-          ? 8
-          : (screenWidth >= 900 ? 7 : (isLargeScreen ? 6 : 4)),
-      MangaViewMode.mediumGrid => screenWidth >= 1200
-          ? 6
-          : (screenWidth >= 900 ? 5 : (isLargeScreen ? 4 : 3)),
-      MangaViewMode.largeGrid => screenWidth >= 1200
-          ? 4
-          : (isLargeScreen ? 3 : 2),
-      MangaViewMode.detailedList => 1,
-    };
 
-    return CustomScrollView(
-      controller: _scrollController,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
-              crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
-              childAspectRatio: isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final isLargeScreen = w >= 600;
+        final crossAxisCount = switch (viewMode) {
+          MangaViewMode.compactGrid => w >= 1100
+              ? 8
+              : (w >= 860 ? 7 : (isLargeScreen ? 6 : 4)),
+          MangaViewMode.mediumGrid => w >= 1100
+              ? 6
+              : (w >= 860 ? 5 : (isLargeScreen ? 4 : 3)),
+          MangaViewMode.largeGrid => w >= 1000
+              ? 4
+              : (isLargeScreen ? 3 : 2),
+          MangaViewMode.detailedList => 1,
+        };
+
+        return CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  mainAxisSpacing: isCompact ? 10 : (isLargeGrid ? 16 : 14),
+                  crossAxisSpacing: isCompact ? 8 : (isLargeGrid ? 14 : 12),
+                  childAspectRatio:
+                      isCompact ? 0.58 : (isLargeGrid ? 0.60 : 0.56),
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final manga = search.results[index];
+                    final headers = settings.sourceRegistry
+                        .resolve(manga.sourceId)
+                        .imageHeaders;
+                    return _SearchGridCard(
+                      manga: manga,
+                      headers: headers,
+                      compact: isCompact,
+                      large: isLargeGrid,
+                    );
+                  },
+                  childCount: search.results.length,
+                ),
+              ),
             ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final manga = search.results[index];
-                final headers = settings.sourceRegistry
-                    .resolve(manga.sourceId)
-                    .imageHeaders;
-                return _SearchGridCard(
-                  manga: manga,
-                  headers: headers,
-                  compact: isCompact,
-                  large: isLargeGrid,
-                );
-              },
-              childCount: search.results.length,
+            SliverToBoxAdapter(
+              child: _buildPaginationFooter(context, search),
             ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _buildPaginationFooter(context, search),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 

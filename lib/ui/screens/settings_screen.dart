@@ -567,6 +567,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 8),
         SwitchListTile(
+          key: const ValueKey('settings_auto_reading_mode_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('依漫畫類型自動切換條漫／日漫'),
+          subtitle: const Text('韓漫／彩漫／條漫自動切條漫，日漫／暗黑漫自動切日漫'),
+          value: settings.autoSwitchReadingMode,
+          onChanged: settingsProvider.setAutoSwitchReadingMode,
+        ),
+        SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('日漫模式由右向左翻頁 (RTL)'),
           subtitle: const Text('關閉時改為由左向右翻頁'),
@@ -580,13 +588,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: settings.doublePageSpread,
           onChanged: settingsProvider.setDoublePageSpread,
         ),
-        SwitchListTile(
-          key: const ValueKey('settings_dark_thumbnails_switch'),
+        ListTile(
+          key: const ValueKey('settings_web_home_tile'),
           contentPadding: EdgeInsets.zero,
-          title: const Text('暗黑漫單話直接顯示縮圖預覽'),
-          subtitle: const Text('僅有一話的作品改顯示頁面縮圖網格，點擊即可直跳該頁'),
-          value: settings.darkMangaShowThumbnails,
-          onChanged: settingsProvider.setDarkMangaShowThumbnails,
+          title: const Text('網頁模式預設主頁'),
+          subtitle: Text(
+            settings.webHomeUrlFor(settingsProvider.contentMode),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: OutlinedButton(
+            onPressed: () => _showEditWebHomeDialog(
+              context,
+              settingsProvider,
+            ),
+            child: const Text('修改'),
+          ),
         ),
         const SizedBox(height: 8),
         const Text(
@@ -1367,6 +1384,90 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showEditWebHomeDialog(
+    BuildContext context,
+    SettingsProvider settingsProvider,
+  ) async {
+    final mode = settingsProvider.contentMode;
+    final currentHome = settingsProvider.settings.webHomeUrlFor(mode);
+    final defaultHome = ReaderSettings.defaultWebHomeUrlFor(mode);
+    final controller = TextEditingController(text: currentHome);
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('設定網頁模式預設主頁'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '每次開啟「網頁模式」時將優先載入此網址（不再固定為包子漫畫主頁）：',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: '主頁網址',
+                  hintText: defaultHome,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('reset'),
+            child: const Text('重設預設'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('儲存'),
+          ),
+        ],
+      ),
+    );
+
+    final raw = controller.text.trim();
+    controller.dispose();
+    if (!context.mounted || action == null) return;
+
+    if (action == 'reset') {
+      await settingsProvider.resetWebHomeUrlFor(mode);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已重設為預設主頁：$defaultHome')),
+      );
+      return;
+    }
+
+    if (action == 'save' && raw.isNotEmpty) {
+      final normalized = (raw.startsWith('http://') || raw.startsWith('https://'))
+          ? raw
+          : 'https://$raw';
+      final uri = Uri.tryParse(normalized);
+      if (uri == null || !uri.hasAuthority) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('請輸入有效的網址')),
+        );
+        return;
+      }
+      await settingsProvider.setWebHomeUrlFor(mode, normalized);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已更新網頁模式主頁：$normalized')),
+      );
+    }
   }
 
   Future<void> _showImportBackupDialog(BuildContext context) async {
