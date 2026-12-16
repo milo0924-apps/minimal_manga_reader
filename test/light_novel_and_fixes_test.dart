@@ -504,5 +504,26 @@ void main() {
       );
       expect(bookshelf.getProgress(target)!.newChapterIds, isEmpty);
     });
+
+    test('BilinovelSource detects Cloudflare challenge and produces clear Web hint', () {
+      expect(
+        BilinovelSource.isCloudflareChallengeHtml(
+          '<!DOCTYPE html><html><head><title>Just a moment...</title></head></html>',
+        ),
+        isTrue,
+      );
+      expect(
+        BilinovelSource.isCloudflareChallengeHtml('<html><body>正常書目</body></html>'),
+        isFalse,
+      );
+
+      final webMsg = BilinovelSource.buildBlockedMessage(statusCode: 403, isWeb: true);
+      expect(webMsg, contains('Cloudflare'));
+      expect(webMsg, contains('無限輕小說'));
+      expect(webMsg, contains('Android App'));
+
+      final nativeMsg = BilinovelSource.buildBlockedMessage(statusCode: 403, isWeb: false);
+      expect(nativeMsg, contains('HTTP 403'));
+    });
   });
 }

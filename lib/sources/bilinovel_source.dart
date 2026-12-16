@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
@@ -564,7 +565,16 @@ class BilinovelSource extends MangaSource {
           ),
         );
         if (response.statusCode == 200) {
-          return response.data ?? '';
+          final body = response.data ?? '';
+          if (isCloudflareChallengeHtml(body)) {
+            lastError = StateError(buildBlockedMessage(statusCode: 403));
+            break;
+          }
+          return body;
+        }
+        if (response.statusCode == 403) {
+          lastError = StateError(buildBlockedMessage(statusCode: 403));
+          break;
         }
         lastError = StateError('嗶哩輕小說伺服器回應異常（HTTP ${response.statusCode}）');
         if (response.statusCode != 429 &&
@@ -583,6 +593,24 @@ class BilinovelSource extends MangaSource {
     if (lastError is Error) throw lastError;
     if (lastError is Exception) throw lastError;
     throw StateError('無法連線至嗶哩輕小說');
+  }
+
+  static bool isCloudflareChallengeHtml(String html) {
+    return html.contains('_cf_chl_opt') ||
+        html.contains('/cdn-cgi/challenge-platform/') ||
+        html.contains('<title>Just a moment...</title>');
+  }
+
+  static String buildBlockedMessage({
+    int statusCode = 403,
+    bool isWeb = kIsWeb,
+  }) {
+    if (isWeb) {
+      return '嗶哩輕小說的 Cloudflare 防護封鎖了網頁版雲端代理（HTTP $statusCode），'
+          '因此網頁版無法直接讀取。建議在網頁版改用「無限輕小說」、「輕小說百科」或「拷貝輕小說」，'
+          '或使用 Android App 版閱讀嗶哩輕小說。';
+    }
+    return '嗶哩輕小說暫時回傳 Cloudflare 驗證頁（HTTP $statusCode），請稍後再試或改用其他輕小說來源。';
   }
 
   static String? _extractMeta(String html, String property) {

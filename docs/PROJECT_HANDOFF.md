@@ -60,6 +60,8 @@
       - **GiriGiri 愛動漫（`girigiri`，動畫區預設來源）** — [girigiri_source.dart](../lib/sources/girigiri_source.dart)：對應 `https://ani.girigirilove.com`，串接官方公開 JSON API（`https://m3u8.girigirilove.com/api.php`），支援**週一新番 ～ 週日新番**（`App2/weekList`）與 15 種題材分類篩選，自動優先選擇**繁體中文字幕線路（`cht`）**並直接取得免 Referer、支援 CORS 的 `.m3u8` 串流零跳轉播放。
       - **風車動漫（`dm530`）** — [dm530_source.dart](../lib/sources/dm530_source.dart)：解析 `/watch/{id}.html` 內的 `.m3u8` / `.mp4` 串流網址（無 Referer、支援 CORS）。
       - **Muse木棉花-HK（`musehk`）** — [musehk_source.dart](../lib/sources/musehk_source.dart)：擷取 `@MuseHK` 播放清單與集數 `videoId`，直接轉為純淨 YouTube 內嵌播放器（鎖定導覽不跳回 YouTube 網頁）。
+      - **Ani-One 中文官方動畫（`anione`）** — [anione_source.dart](../lib/sources/anione_source.dart)：擷取 `https://www.youtube.com/@AniOneAnime/playlists` 播放清單與集數 `videoId`，共用純淨 YouTube 內嵌直播播放器。
+      - **Anime1.ai 動畫（`anime1ai`）** — [anime1_ai_source.dart](../lib/sources/anime1_ai_source.dart)：對應 `https://anime1.ai`，透過公開 REST API（`/api/v1/series`、`/api/v1/update-calendar`、`/api/v1/series/{id}/episodes/{epId}/playback`）提供最新更新／人氣排行、今日更新、地區／狀態與 15 種題材分類篩選、繁簡搜尋，並直接解析免 Referer `.mp4` / `.m3u8` 串流零跳轉內建播放。
 
 ### B. 搜尋、書架、歷史、下載與閱讀器功能
 - **繁簡共用搜尋**：[chinese_converter.dart](../lib/core/text/chinese_converter.dart)（1,313 組繁簡對應）搭配 [search_provider.dart](../lib/providers/search_provider.dart) 平行查詢（`Future.wait`＋15 秒逾時保護），輸入繁體可直接搜到簡體書名並自動去重，支援無限捲動分頁。
@@ -84,12 +86,12 @@
   - **專屬輕小說閱讀器（[novel_reader_screen.dart](../lib/ui/screens/novel_reader_screen.dart) ＋ [novel_paginator.dart](../lib/core/novel/novel_paginator.dart)）**：預設採**翻頁模式（擷頁／橫向分頁 `NovelReadingMode.paged`）**，可於工具列或設定頁一鍵切換為**條頁拉動（`NovelReadingMode.scroll`）**；已移除會吞掉點擊事件的 `SelectableText`，單點畫面中央、底部狀態列或右上角浮動設定鍵皆可穩定喚出設定選單；內建**一鍵簡繁體轉換（全站預設繁體優先 `ReaderSettings.preferTraditionalChinese = true`）**，並於詳情頁／書架／搜尋／目錄全面改採多行顯示＋集數／卷次徽章（`第1卷`、`第3話`、`序章`），解決超長輕小說書名與卷次截斷問題；同時支援字體大小（14–28）、行距（1.4–2.2）、四種閱讀底色主題、Z Fold 6 居中排版與軟體亮度遮罩。
 - **設定頁排版最佳化（[settings_screen.dart](../lib/ui/screens/settings_screen.dart)）**：
   - **「跨裝置雲端同步（Google 帳號）」置於最上方**（`v1.4.0` 新增）：整合 Firebase Authentication（Google 登入）與 Cloud Firestore（`asia-east1`，每帳號獨立隔離 `users/{uid}/sync/snapshot`），支援 Z Fold 6 Android App 與 iPad／iPhone Safari 網頁版自動雙向合併書架收藏、閱讀進度、刪除同步墓碑與介面設定（自動保留本機 `githubToken` 不上傳）。
-  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.9 (Build 20)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
+  - **「版本資訊與 GitHub 更新」緊接其下**方便隨時檢查更新（目前 `v1.5.10 (Build 21)`，倉庫與 Token 進階設定收合於其下），並內建聯絡方式（`Discord：108_milo`）與免責／版權聲明卡片。
   - **「資料來源與網域設定」移至最底部並預設收合最小化**（`ExpansionTile`），內含 Base URL 設定與「顯示測試資料來源（Mock）」開發開關（預設關閉）。
 - **可見互動式內建瀏覽器（WebView 閱讀模式）＋ 自訂主頁設定**：[web_browser_screen.dart](../lib/ui/screens/web_browser_screen.dart) ＋ [web_image_extractor.dart](../lib/core/web/web_image_extractor.dart) 使用官方 `webview_flutter`，支援依模式自訂預設主頁（`ReaderSettings.webHomeUrls`，可將目前頁面、任一書籤或任意網址設為主頁，不再固定包子漫畫主頁，底部並附「回到自訂主頁」按鈕）；支援網址列、上下頁、重整、手動切換懸浮廣告 CSS 過濾、Hive 網頁書籤，以及右下角「提取本頁圖片閱讀」／「提取本頁文字閱讀」一鍵轉入原生閱讀器。
 - **書架與設定 JSON 一鍵備份／還原**：位於 [settings_screen.dart](../lib/ui/screens/settings_screen.dart) 底部（透過剪貼簿匯出／匯入，匯出時會自動排除敏感的 `githubToken`）。
 - **現時版本顯示 ＋ GitHub App 內直接下載並安裝更新（`v1.5.3` 升級）**：
-  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.9 (Build 20)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
+  - [github_update_service.dart](../lib/services/github_update_service.dart) ＋ [update_provider.dart](../lib/providers/update_provider.dart) ＋ [apk_installer.dart](../lib/core/platform/apk_installer.dart) ＋ [update_dialog.dart](../lib/ui/widgets/update_dialog.dart)：設定頁顯示現時版本（與 `pubspec.yaml` 同步，目前 `v1.5.10 (Build 21)`）與 GitHub 最新版本資訊，預設倉庫 `milo0924-apps/minimal_manga_reader`（含 `githubRepoSchemaVersion: 2` 舊設定自動遷移），優先讀取 `/releases/latest`（自動挑選 `arm64-v8a` APK 與更新日誌），若尚未發佈 Release 則自動備援檢查 `main` 分支的 `pubspec.yaml` 版號與最新提交。
   - **Android App 內一鍵 OTA 下載與安裝**：透過 `Dio` 串流下載新版 APK 至快取 `updates/` 並顯示即時百分比進度條（驗證 `PK` 檔頭完整度），搭配 `AndroidManifest.xml` 的 `REQUEST_INSTALL_PACKAGES`、`FileProvider`（`res/xml/file_paths.xml`）與 `MainActivity.kt` 的 `installApk` MethodChannel 直接喚起系統安裝器原地覆蓋升級（首次會自動引導開啟「允許安裝未知應用程式」，返回即點「立即安裝」免重抓）；同時保留「改用瀏覽器」備援與 Flutter Web 零 `dart:io` 條件匯入隔離。
   - [.github/workflows/build-android-apk.yml](../.github/workflows/build-android-apk.yml) 已新增自動發佈 GitHub Release 步驟（依 `pubspec.yaml` 版號建立／更新 `vX.Y.Z` Release 並附上編譯完成的 APK）。
 

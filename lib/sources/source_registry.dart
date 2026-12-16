@@ -1,5 +1,7 @@
 import '../core/constants/app_constants.dart';
 import '../models/reader_settings.dart';
+import 'anime1_ai_source.dart';
+import 'anione_source.dart';
 import 'bilinovel_source.dart';
 import 'copynovel_source.dart';
 import 'dm530_source.dart';
@@ -104,6 +106,12 @@ class SourceRegistry {
       ),
       'musehk': MuseHkSource(
         baseUrl: mergedUrls['musehk'] ?? AppConstants.defaultMuseHkBaseUrl,
+      ),
+      'anione': AniOneSource(
+        baseUrl: mergedUrls['anione'] ?? AppConstants.defaultAniOneBaseUrl,
+      ),
+      'anime1ai': Anime1AiSource(
+        baseUrl: mergedUrls['anime1ai'] ?? AppConstants.defaultAnime1AiBaseUrl,
       ),
     };
 
@@ -254,6 +262,10 @@ class SourceRegistry {
         return '風車動漫';
       case 'musehk':
         return '木棉花HK';
+      case 'anione':
+        return 'Ani-One';
+      case 'anime1ai':
+        return 'Anime1.ai';
       default:
         return _sources[sourceId]?.name ?? sourceId;
     }

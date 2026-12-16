@@ -18,7 +18,15 @@ class MuseHkSource extends MangaSource {
   MuseHkSource({
     String baseUrl = AppConstants.defaultMuseHkBaseUrl,
     Dio? dio,
+    String sourceId = 'musehk',
+    String displayName = 'Muse木棉花-HK (YouTube)',
+    String channelHandle = '@MuseHK',
+    String authorLabel = 'Muse木棉花-HK',
   })  : _baseUrl = _normalizeBaseUrl(baseUrl),
+        _sourceId = sourceId,
+        _displayName = displayName,
+        _channelHandle = channelHandle,
+        _authorLabel = authorLabel,
         _dio = dio ??
             WebProxy.createDio(
               BaseOptions(
@@ -35,13 +43,17 @@ class MuseHkSource extends MangaSource {
             );
 
   String _baseUrl;
+  final String _sourceId;
+  final String _displayName;
+  final String _channelHandle;
+  final String _authorLabel;
   final Dio _dio;
 
   @override
-  String get id => 'musehk';
+  String get id => _sourceId;
 
   @override
-  String get name => 'Muse木棉花-HK (YouTube)';
+  String get name => _displayName;
 
   @override
   AppContentMode get contentMode => AppContentMode.anime;
@@ -90,7 +102,7 @@ class MuseHkSource extends MangaSource {
     int page = 1,
   }) async {
     if (page > 1) return const [];
-    final html = await _getHtml('$_baseUrl/@MuseHK/playlists');
+    final html = await _getHtml('$_baseUrl/$_channelHandle/playlists');
     return _extractPlaylists(html);
   }
 
@@ -120,7 +132,7 @@ class MuseHkSource extends MangaSource {
           RegExp(r'<title>(.*?)(?:\s*-\s*YouTube)?</title>', dotAll: true)
               .firstMatch(html)
               ?.group(1) ??
-          'Muse木棉花-HK 播放清單',
+          '$_authorLabel 播放清單',
     );
     final cover = _cleanMeta(
       RegExp(r'property="og:image"\s+content="([^"]+)"').firstMatch(html)?.group(1) ??
@@ -139,7 +151,7 @@ class MuseHkSource extends MangaSource {
       title: title,
       url: resolved,
       coverUrl: cover,
-      author: 'Muse木棉花-HK',
+      author: _authorLabel,
       description: desc,
       status: 'YouTube 播放清單',
       contentMode: AppContentMode.anime,
@@ -287,7 +299,7 @@ class MuseHkSource extends MangaSource {
                   title: title,
                   url: '$_baseUrl/playlist?list=$plId',
                   coverUrl: thumb,
-                  author: 'Muse木棉花-HK',
+                  author: _authorLabel,
                   latestChapterTitle: badge.isEmpty ? null : badge,
                   status: '播放清單',
                   contentMode: AppContentMode.anime,
@@ -311,7 +323,7 @@ class MuseHkSource extends MangaSource {
                   title: title,
                   url: '$_baseUrl/playlist?list=$plId',
                   coverUrl: thumb,
-                  author: 'Muse木棉花-HK',
+                  author: _authorLabel,
                   latestChapterTitle: count.isEmpty ? null : count,
                   status: '播放清單',
                   contentMode: AppContentMode.anime,

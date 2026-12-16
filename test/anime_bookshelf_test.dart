@@ -13,6 +13,8 @@ import 'package:minimal_manga_reader/models/source_browse.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
+import 'package:minimal_manga_reader/sources/anime1_ai_source.dart';
+import 'package:minimal_manga_reader/sources/anione_source.dart';
 import 'package:minimal_manga_reader/sources/dm530_source.dart';
 import 'package:minimal_manga_reader/sources/girigiri_source.dart';
 import 'package:minimal_manga_reader/sources/musehk_source.dart';
@@ -53,12 +55,14 @@ void main() {
       expect(registry.activeMangaSourceId, 'manhuaren');
 
       final animeIds = registry.animeSources.map((s) => s.id).toList();
-      expect(animeIds, ['girigiri', 'dm530', 'musehk']);
+      expect(animeIds, ['girigiri', 'dm530', 'musehk', 'anione', 'anime1ai']);
       expect(registry.getById('anigamer'), isNull);
       expect(registry.getById('mikan'), isNull);
       expect(registry.shortLabelFor('girigiri'), 'GiriGiri');
       expect(registry.shortLabelFor('dm530'), '風車動漫');
       expect(registry.shortLabelFor('musehk'), '木棉花HK');
+      expect(registry.shortLabelFor('anione'), 'Ani-One');
+      expect(registry.shortLabelFor('anime1ai'), 'Anime1.ai');
 
       registry.setContentMode(AppContentMode.anime);
       expect(registry.activeSource.contentMode, AppContentMode.anime);
@@ -223,6 +227,141 @@ void main() {
       expect(video.noReferrer, isTrue);
     });
 
+    test(
+        'Anime1AiSource parses catalog, calendar, detail, episodes, and direct MP4/HLS playback streams',
+        () async {
+      const seriesId = 'b7c978c8-906d-5a17-9ad2-671b1db02b51';
+      const ep1Id = 'e3a73d84-dd99-5f7f-8d36-7b5c1be5a583';
+      const ep2Id = '591e189d-26e7-5de2-9d48-c5a5aa464156';
+
+      final anime1Dio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter({
+          'https://api.39dmpxx2.top/api/v1/series?page=1&limit=24': jsonEncode({
+            'total': 1,
+            'items': [
+              {
+                'series_id': seriesId,
+                'title': '海贼王',
+                'region': 'jp',
+                'status': 'ongoing',
+                'releaseYear': 1999,
+                'updatedOn': '2026-12-16',
+                'posterUrl': 'https://cdn.example.com/op.jpg',
+                'synopsis': '熱血冒險動畫',
+                'genres': [
+                  {'slug': 'action', 'label': '动作'},
+                  {'slug': 'adventure', 'label': '冒险'},
+                ],
+              }
+            ],
+          }),
+          'https://api.39dmpxx2.top/api/v1/update-calendar?page=1&limit=48':
+              jsonEncode({
+            'days': [
+              {
+                'date': '2026-12-16',
+                'isToday': true,
+                'label': '今天 12月16日',
+                'items': [
+                  {
+                    'series_id': seriesId,
+                    'title': '海贼王',
+                    'region': 'jp',
+                    'status': 'ongoing',
+                    'posterUrl': 'https://cdn.example.com/op.jpg',
+                    'episodeTitle': '第1122集',
+                    'releasedAt': '2026-12-16T08:00:00+00:00',
+                  }
+                ],
+              }
+            ],
+          }),
+          'https://api.39dmpxx2.top/api/v1/series?q=%E6%B5%B7%E8%B4%BC%E7%8E%8B&page=1&limit=24':
+              jsonEncode({
+            'total': 1,
+            'items': [
+              {
+                'series_id': seriesId,
+                'title': '海贼王',
+                'region': 'jp',
+                'status': 'ongoing',
+                'updatedOn': '2026-12-16',
+                'posterUrl': 'https://cdn.example.com/op.jpg',
+              }
+            ],
+          }),
+          'https://api.39dmpxx2.top/api/v1/series/$seriesId': jsonEncode({
+            'series_id': seriesId,
+            'title': '海贼王',
+            'region': 'jp',
+            'status': 'ongoing',
+            'releaseYear': 1999,
+            'updatedOn': '2026-12-16',
+            'posterUrl': 'https://cdn.example.com/op.jpg',
+            'synopsis': '熱血冒險動畫',
+            'genres': [
+              {'slug': 'action', 'label': '动作'},
+            ],
+            'episodes': [
+              {'title': '第1集', 'number': 1, 'episode_id': ep1Id},
+              {'title': '第2集', 'number': 2, 'episode_id': ep2Id},
+            ],
+          }),
+          'https://api.39dmpxx2.top/api/v1/series/$seriesId/episodes/$ep1Id/playback':
+              jsonEncode({
+            'series_id': seriesId,
+            'episode_id': ep1Id,
+            'url': 'https://cdn.example.com/video/ep1.mp4',
+            'contentType': 'video/mp4',
+          }),
+          'https://api.39dmpxx2.top/api/v1/series/$seriesId/episodes/$ep2Id/playback':
+              jsonEncode({
+            'series_id': seriesId,
+            'episode_id': ep2Id,
+            'url': 'https://cdn.example.com/video/ep2.m3u8',
+            'contentType': 'application/vnd.apple.mpegurl',
+          }),
+        });
+
+      final source = Anime1AiSource(dio: anime1Dio);
+
+      final catalog = await source.browseManga();
+      expect(catalog.length, 1);
+      expect(catalog.first.id, seriesId);
+      expect(catalog.first.sourceId, 'anime1ai');
+      expect(catalog.first.contentMode, AppContentMode.anime);
+      expect(catalog.first.author, '日本 · 1999');
+      expect(catalog.first.lastUpdatedAt, '2026-12-16');
+
+      final todayList = await source.browseManga(
+        filter: const SourceBrowseFilter(genreKey: 'today'),
+      );
+      expect(todayList.length, 1);
+      expect(todayList.first.latestChapterTitle, '第1122集');
+
+      final searchList = await source.searchManga('海賊王');
+      expect(searchList.length, 1);
+      expect(searchList.first.title, '海贼王');
+
+      final detail = await source.getMangaDetail(catalog.first.url);
+      expect(detail.title, '海贼王');
+      expect(detail.latestChapterTitle, '第2集');
+
+      final episodes = await source.getChapterList(catalog.first.url);
+      expect(episodes.length, 2);
+      expect(episodes[0].url, 'https://anime1.ai/video/$seriesId/$ep1Id');
+      expect(episodes[1].publishedAt, '2026-12-16');
+
+      final mp4Video = await source.getAnimeVideoSource(episodes[0].url);
+      expect(mp4Video.type, AnimeVideoType.mp4);
+      expect(mp4Video.streamUrl, 'https://cdn.example.com/video/ep1.mp4');
+      expect(mp4Video.noReferrer, isTrue);
+
+      final hlsVideo = await source.getAnimeVideoSource(episodes[1].url);
+      expect(hlsVideo.type, AnimeVideoType.hls);
+      expect(hlsVideo.streamUrl, 'https://cdn.example.com/video/ep2.m3u8');
+    });
+
     test('BookshelfProvider isolates anime favorites from manga, novel, and darkManga',
         () async {
       final storage = MemoryLocalStorageService();
@@ -381,6 +520,28 @@ void main() {
         museVideo.streamUrl,
         startsWith('https://www.youtube.com/embed/v2tITQIxapI?'),
       );
+
+      final aniOneDio = Dio()
+        ..httpClientAdapter = _FakeHttpAdapter({
+          'https://www.youtube.com/@AniOneAnime/playlists':
+              '<script>var ytInitialData = $ytData;</script>',
+          'https://www.youtube.com/playlist?list=PLtest123':
+              '<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"ZkJ51nI7NdU","title":{"runs":[{"text":"第01話"}]}}}]};</script>',
+        });
+      final aniOne = AniOneSource(dio: aniOneDio);
+      final aniOneList = await aniOne.browseManga();
+      expect(aniOneList.length, 1);
+      expect(aniOneList.first.sourceId, 'anione');
+      expect(aniOneList.first.author, 'Ani-One 中文官方動畫');
+      final aniOneEps = await aniOne.getChapterList(aniOneList.first.url);
+      expect(aniOneEps.length, 1);
+      final aniOneVideo = await aniOne.getAnimeVideoSource(aniOneEps.first.url);
+      expect(aniOneVideo.type, AnimeVideoType.youtubeEmbed);
+      expect(aniOneVideo.videoId, 'ZkJ51nI7NdU');
+      expect(
+        aniOneVideo.streamUrl,
+        startsWith('https://www.youtube.com/embed/ZkJ51nI7NdU?'),
+      );
     });
 
     testWidgets(
@@ -527,6 +688,8 @@ void main() {
       expect(find.byKey(const ValueKey('bookshelf_source_chip_girigiri')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_dm530')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_musehk')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_anione')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_anime1ai')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_anigamer')), findsNothing);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_mikan')), findsNothing);
     });
