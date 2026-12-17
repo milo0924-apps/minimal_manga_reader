@@ -8,13 +8,32 @@ class WebProxy {
   WebProxy._();
 
   static const String proxyEndpoint = '/api/proxy';
+  static const String cloudflareProxyEndpoint =
+      'https://mmr-proxy.tobytoman24.workers.dev';
 
   /// Hosts that natively support browser CORS and do not need proxying on Web.
   static bool _shouldBypassProxy(Uri uri) {
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return true;
     if (host == 'api.github.com') return true;
+    if (host == 'mmr-proxy.tobytoman24.workers.dev') return true;
     return false;
+  }
+
+  /// Hosts blocked or dropped on Vercel's AWS egress IPs that connect cleanly
+  /// through the Cloudflare Worker edge proxy (`mmr-proxy`).
+  static bool shouldUseCloudflareProxy(Uri uri) {
+    final host = uri.host.toLowerCase();
+    return host == 'manhuagui.com' ||
+        host.endsWith('.manhuagui.com') ||
+        host == 'mhgui.com' ||
+        host.endsWith('.mhgui.com') ||
+        host == 'hamreus.com' ||
+        host.endsWith('.hamreus.com') ||
+        host == 'bilinovel.com' ||
+        host.endsWith('.bilinovel.com') ||
+        host == 'linovelib.com' ||
+        host.endsWith('.linovelib.com');
   }
 
   /// Creates a [Dio] instance that automatically routes external requests through
@@ -45,7 +64,9 @@ class WebProxy {
   }) {
     final trimmed = targetUrl.trim();
     if (trimmed.isEmpty) return trimmed;
-    if (trimmed.startsWith(proxyEndpoint) || trimmed.startsWith('data:')) {
+    if (trimmed.startsWith(proxyEndpoint) ||
+        trimmed.startsWith(cloudflareProxyEndpoint) ||
+        trimmed.startsWith('data:')) {
       return trimmed;
     }
 
@@ -91,6 +112,11 @@ class WebProxy {
       if (val != null) params['h_$key'] = val;
     }
 
+    if (shouldUseCloudflareProxy(uri)) {
+      return Uri.parse(cloudflareProxyEndpoint)
+          .replace(queryParameters: params)
+          .toString();
+    }
     return Uri(path: proxyEndpoint, queryParameters: params).toString();
   }
 }
