@@ -23,9 +23,11 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     this.checkUpdatesOnLaunch = true,
+    this.hasTabHistoryNotifier,
   });
 
   final bool checkUpdatesOnLaunch;
+  final ValueNotifier<bool>? hasTabHistoryNotifier;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -33,6 +35,27 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
+  final List<int> _tabHistory = <int>[];
+
+  void _selectTab(int index) {
+    if (index == _currentIndex) return;
+    setState(() {
+      _tabHistory.add(_currentIndex);
+      if (_tabHistory.length > 16) {
+        _tabHistory.removeAt(0);
+      }
+      _currentIndex = index;
+    });
+    widget.hasTabHistoryNotifier?.value = _tabHistory.isNotEmpty;
+  }
+
+  void _popTabHistory() {
+    if (_tabHistory.isEmpty) return;
+    setState(() {
+      _currentIndex = _tabHistory.removeLast();
+    });
+    widget.hasTabHistoryNotifier?.value = _tabHistory.isNotEmpty;
+  }
 
   @override
   void initState() {
@@ -148,16 +171,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (isDesktopLayout) {
       final colorScheme = Theme.of(context).colorScheme;
-      return Scaffold(
-        body: Row(
-          children: [
-            NavigationRail(
-              key: const ValueKey('desktop_navigation_rail'),
-              extended: isWideDesktop,
-              selectedIndex: _currentIndex,
-              onDestinationSelected: (index) {
-                setState(() => _currentIndex = index);
-              },
+      return PopScope(
+        canPop: _tabHistory.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _popTabHistory();
+        },
+        child: Scaffold(
+          body: Row(
+            children: [
+              NavigationRail(
+                key: const ValueKey('desktop_navigation_rail'),
+                extended: isWideDesktop,
+                selectedIndex: _currentIndex,
+                onDestinationSelected: _selectTab,
               leading: Padding(
                 padding: EdgeInsets.fromLTRB(
                   isWideDesktop ? 16 : 8,
@@ -244,16 +270,20 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(child: bodyStack),
           ],
         ),
+        ),
       );
     }
 
-    return Scaffold(
-      body: bodyStack,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          setState(() => _currentIndex = index);
-        },
+    return PopScope(
+      canPop: _tabHistory.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _popTabHistory();
+      },
+      child: Scaffold(
+        body: bodyStack,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _currentIndex,
+          onDestinationSelected: _selectTab,
         destinations: [
           NavigationDestination(
             icon: Icon(bookshelfIcon),
@@ -282,6 +312,7 @@ class _HomeScreenState extends State<HomeScreen> {
             label: '設定',
           ),
         ],
+      ),
       ),
     );
   }

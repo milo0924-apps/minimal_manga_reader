@@ -45,8 +45,13 @@ class MangaReaderApp extends StatefulWidget {
 
 class _MangaReaderAppState extends State<MangaReaderApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  final GlobalBackNavigatorObserver _backObserver =
-      GlobalBackNavigatorObserver();
+  final ValueNotifier<bool> _homeHasTabHistory = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _homeHasTabHistory.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,21 +110,22 @@ class _MangaReaderAppState extends State<MangaReaderApp> {
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
-          return MaterialApp(
+          return GlobalBackInputScope(
             navigatorKey: _navigatorKey,
-            navigatorObservers: [_backObserver],
-            title: AppConstants.appName,
-            debugShowCheckedModeBanner: false,
-            scrollBehavior: const _AppScrollBehavior(),
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
-            themeMode: settings.themeMode,
-            builder: (context, child) => GlobalBackInputScope(
+            canHandleRootBack: () => _homeHasTabHistory.value,
+            child: MaterialApp(
               navigatorKey: _navigatorKey,
-              observer: _backObserver,
-              child: child ?? const SizedBox.shrink(),
+              title: AppConstants.appName,
+              debugShowCheckedModeBanner: false,
+              scrollBehavior: const _AppScrollBehavior(),
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: settings.themeMode,
+              home: HomeScreen(
+                checkUpdatesOnLaunch: widget.checkUpdatesOnLaunch,
+                hasTabHistoryNotifier: _homeHasTabHistory,
+              ),
             ),
-            home: HomeScreen(checkUpdatesOnLaunch: widget.checkUpdatesOnLaunch),
           );
         },
       ),

@@ -3,81 +3,55 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/platform/web_back_bridge.dart';
-
-/// Tracks pushed routes on the root [Navigator] and keeps Web browser History
-/// synchronized so Mouse Back (`XButton1`), Browser Back (`←`), and Keyboard
-/// Back shortcuts pop in-app routes instead of navigating away from the app.
-class GlobalBackNavigatorObserver extends NavigatorObserver {
-  int _pushedDepth = 0;
-  bool _handlingBrowserPop = false;
-
-  int get pushedDepth => _pushedDepth;
-
-  void handleBrowserPop(GlobalKey<NavigatorState> navigatorKey) {
-    if (_pushedDepth <= 0) return;
-    final nav = navigatorKey.currentState;
-    if (nav == null || !nav.canPop()) {
-      _pushedDepth = 0;
-      return;
-    }
-    _handlingBrowserPop = true;
-    _pushedDepth = (_pushedDepth - 1).clamp(0, 9999);
-    nav.maybePop().whenComplete(() {
-      _handlingBrowserPop = false;
-    });
-  }
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    super.didPush(route, previousRoute);
-    if (previousRoute == null) return; // Ignore initial root route.
-    _pushedDepth++;
-    if (kIsWeb) {
-      WebBackBridge.pushRouteState(_pushedDepth);
-    }
-  }
-
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    super.didPop(route, previousRoute);
-    if (previousRoute == null) return;
-    if (_handlingBrowserPop) return;
-    if (_pushedDepth > 0) {
-      _pushedDepth--;
-      if (kIsWeb) {
-        WebBackBridge.popRouteStateSilently();
-      }
-    }
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    super.didRemove(route, previousRoute);
-    if (previousRoute != null && _pushedDepth > 0) {
-      _pushedDepth--;
-    }
-  }
-}
-
-/// Global input wrapper mounted in `MaterialApp.builder` that turns keyboard
-/// and mouse "Back" buttons on ANY page into in-app `Navigator.maybePop()`:
-/// - Mouse side Back button (`kBackMouseButton` / `XButton1`) on Native & Web
+/// Global back-navigation coordinator that MUST wrap [MaterialApp] so its
+/// [WidgetsBindingObserver.didPopRoute] runs *before* [WidgetsApp]'s default
+/// handler.
+///
+/// Design notes (especially for Flutter Web):
+/// - [MaterialApp] (without `Router`) uses Flutter Web's built-in
+///   `SingleEntryBrowserHistory`, which maintains `[origin] -> [flutter]` in
+///   `window.history` and translates Browser Back (`←`) and Mouse Side Back
+///   (`XButton1`) into `SystemChannels.navigation` `'popRoute'`.
+/// - We intentionally NEVER call `window.history.pushState` manually, because
+///   pushing foreign history states causes `SingleEntryBrowserHistory` to emit
+///   `pushRoute('/')` and jump straight to the Home screen.
+/// - Instead, we let `SingleEntryBrowserHistory` drive `didPopRoute()` on Web
+///   and deduplicate cross-source events (e.g. a browser firing both `keydown`
+///   and `popstate` for `Alt+←` or `BrowserBack`) so every Back click always
+///   pops **at most one** route.
+///
+/// Supported Back triggers:
+/// - Browser Back (`←`) & Android system Back (via `didPopRoute`)
+/// - Mouse side Back button (`kBackMouseButton` / `XButton1`): native via
+///   `Listener.onPointerDown`, Web via browser `popstate` -> `didPopRoute`
 /// - Dedicated keyboard Back keys (`BrowserBack`, `GoBack`)
 /// - Desktop browser Back shortcuts (`Alt + ←`, `Meta + ←`)
 /// - `Backspace` when no text field (`EditableText`) is currently focused
-/// - `Escape` fallback when the active page did not consume it
+/// - `Escape` fallback when the active page/dialog did not consume it
 class GlobalBackInputScope extends StatefulWidget {
   const GlobalBackInputScope({
     super.key,
     required this.navigatorKey,
-    required this.observer,
     required this.child,
+    this.canHandleRootBack,
+    this.crossSourceDedupWindow = const Duration(milliseconds: 250),
+    this.clock = DateTime.now,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
-  final GlobalBackNavigatorObserver observer;
   final Widget child;
+
+  /// Optional callback returning `true` when the root route (e.g. `HomeScreen`
+  /// with tab history) can consume a Back action via its own [PopScope].
+  final bool Function()? canHandleRootBack;
+
+  /// Window within which a duplicate back event from a different input source
+  /// (e.g. `keydown` + browser `popstate` for the same `Alt+←` press) is
+  /// absorbed to prevent double-popping.
+  final Duration crossSourceDedupWindow;
+
+  /// Injectable clock for deterministic unit/widget testing.
+  final DateTime Function() clock;
 
   /// Pure helper for deterministic unit testing of keyboard Back bindings.
   static bool isKeyboardBackShortcut({
@@ -110,26 +84,28 @@ class GlobalBackInputScope extends StatefulWidget {
   State<GlobalBackInputScope> createState() => _GlobalBackInputScopeState();
 }
 
-class _GlobalBackInputScopeState extends State<GlobalBackInputScope> {
+enum _BackTriggerSource {
+  systemPopRoute,
+  directInput,
+}
+
+class _GlobalBackInputScopeState extends State<GlobalBackInputScope>
+    with WidgetsBindingObserver {
   bool _isPopping = false;
+  DateTime? _lastSystemPopAt;
+  DateTime? _lastDirectInputPopAt;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
-    if (kIsWeb) {
-      WebBackBridge.attach(
-        () => widget.observer.handleBrowserPop(widget.navigatorKey),
-      );
-    }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
-    if (kIsWeb) {
-      WebBackBridge.detach();
-    }
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -140,11 +116,62 @@ class _GlobalBackInputScopeState extends State<GlobalBackInputScope> {
     return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  bool _triggerBack() {
+  bool _isDuplicateFromOtherSource(_BackTriggerSource incoming, DateTime now) {
+    final otherTimestamp = incoming == _BackTriggerSource.systemPopRoute
+        ? _lastDirectInputPopAt
+        : _lastSystemPopAt;
+    if (otherTimestamp == null) return false;
+    return now.difference(otherTimestamp) < widget.crossSourceDedupWindow;
+  }
+
+  /// Intercepts system / browser `popRoute` before [WidgetsApp] so we can:
+  /// 1. Pop exactly ONE route cleanly via `navigator.maybePop()`, and
+  /// 2. Absorb duplicate browser `popstate` events fired right after a
+  ///    keyboard Back shortcut (`Alt+←`, `BrowserBack`).
+  @override
+  Future<bool> didPopRoute() async {
+    final now = widget.clock();
+    if (_isDuplicateFromOtherSource(_BackTriggerSource.systemPopRoute, now)) {
+      return true;
+    }
+    if (_isPopping) {
+      return true;
+    }
     final nav = widget.navigatorKey.currentState;
-    if (nav == null || !nav.canPop()) return false;
-    if (_isPopping) return true;
+    if (nav == null) return false;
+
+    final canPopRoute = nav.canPop();
+    final canPopRoot = widget.canHandleRootBack?.call() ?? false;
+    if (!canPopRoute && !canPopRoot) {
+      return false;
+    }
+
     _isPopping = true;
+    _lastSystemPopAt = now;
+    try {
+      return await nav.maybePop();
+    } finally {
+      _isPopping = false;
+    }
+  }
+
+  bool _triggerDirectBack() {
+    final now = widget.clock();
+    if (_isDuplicateFromOtherSource(_BackTriggerSource.directInput, now)) {
+      return true;
+    }
+    final nav = widget.navigatorKey.currentState;
+    if (nav == null) return false;
+
+    final canPopRoute = nav.canPop();
+    final canPopRoot = widget.canHandleRootBack?.call() ?? false;
+    if (!canPopRoute && !canPopRoot) {
+      return false;
+    }
+    if (_isPopping) return true;
+
+    _isPopping = true;
+    _lastDirectInputPopAt = now;
     nav.maybePop().whenComplete(() {
       _isPopping = false;
     });
@@ -162,15 +189,17 @@ class _GlobalBackInputScopeState extends State<GlobalBackInputScope> {
       isEditingText: _isEditingText(),
     );
     if (!shouldBack) return false;
-    return _triggerBack();
+    return _triggerDirectBack();
   }
 
   void _handlePointerDown(PointerDownEvent event) {
     if ((event.buttons & kBackMouseButton) == 0) return;
-    // On Web, desktop browsers natively translate Mouse Back (XButton1) into
-    // `popstate`, which WebBackBridge handles while keeping History in sync.
-    if (kIsWeb && widget.observer.pushedDepth > 0) return;
-    _triggerBack();
+    // On Web, desktop browsers natively translate Mouse Side Back (XButton1)
+    // into browser Back (`popstate`), which Flutter Web's
+    // `SingleEntryBrowserHistory` forwards to `didPopRoute()`. Handling
+    // `onPointerDown` here as well could double-pop if the button is held.
+    if (kIsWeb) return;
+    _triggerDirectBack();
   }
 
   @override
@@ -182,7 +211,7 @@ class _GlobalBackInputScopeState extends State<GlobalBackInputScope> {
         bindings: <ShortcutActivator, VoidCallback>{
           const SingleActivator(LogicalKeyboardKey.escape): () {
             if (!_isEditingText()) {
-              _triggerBack();
+              _triggerDirectBack();
             }
           },
         },
