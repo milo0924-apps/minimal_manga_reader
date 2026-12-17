@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -1353,9 +1354,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
               final leftPage = settings.rightToLeft ? secondPage : firstPage;
               final rightPage = settings.rightToLeft ? firstPage : secondPage;
 
-              return NoWheelZoomInteractiveViewer(
-                minScale: 1.0,
-                maxScale: 3.5,
+              return _ZoomableSpreadPage(
+                key: ValueKey('${_currentChapter.id}_spread_$slot'),
+                onZoomChanged: (zoomed) {
+                  if (mounted && zoomed != _isCurrentPageZoomed) {
+                    setState(() => _isCurrentPageZoomed = zoomed);
+                  }
+                },
                 onMouseWheelScroll: (scroll) {
                   _stepSlot(scroll.scrollDelta.dy < 0 ? -1 : 1, true);
                 },
@@ -1376,51 +1381,44 @@ class _ReaderScreenState extends State<ReaderScreen> {
               );
             },
           ),
-          if (!_isCurrentPageZoomed)
-            Positioned.fill(
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 32,
-                    child: _MangaEdgeTurnZone(
-                      key: const ValueKey('manga_turn_left_zone'),
-                      isLeft: true,
-                      showDesktopHint: isWideDesktop && !_showOverlay,
-                      label: settings.rightToLeft ? '下一頁' : '上一頁',
-                      onTap: () {
-                        if (_showOverlay) {
-                          _toggleOverlay();
-                          return;
-                        }
-                        final delta = settings.rightToLeft ? 1 : -1;
-                        _stepSlot(delta, doublePage);
-                      },
-                    ),
-                  ),
-                  const Expanded(
-                    flex: 36,
-                    child: SizedBox.expand(),
-                  ),
-                  Expanded(
-                    flex: 32,
-                    child: _MangaEdgeTurnZone(
-                      key: const ValueKey('manga_turn_right_zone'),
-                      isLeft: false,
-                      showDesktopHint: isWideDesktop && !_showOverlay,
-                      label: settings.rightToLeft ? '上一頁' : '下一頁',
-                      onTap: () {
-                        if (_showOverlay) {
-                          _toggleOverlay();
-                          return;
-                        }
-                        final delta = settings.rightToLeft ? -1 : 1;
-                        _stepSlot(delta, doublePage);
-                      },
-                    ),
-                  ),
-                ],
+          // Show compact floating arrow buttons on wide desktop only; never overlay
+          // full-height edge zones over PageView so touch swiping works across 100% of the screen.
+          if (!_isCurrentPageZoomed && isWideDesktop && !_showOverlay) ...[
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _MangaEdgeTurnZone(
+                  key: const ValueKey('manga_turn_left_zone'),
+                  isLeft: true,
+                  showDesktopHint: true,
+                  label: settings.rightToLeft ? '下一頁' : '上一頁',
+                  onTap: () {
+                    final delta = settings.rightToLeft ? 1 : -1;
+                    _stepSlot(delta, doublePage);
+                  },
+                ),
               ),
             ),
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: _MangaEdgeTurnZone(
+                  key: const ValueKey('manga_turn_right_zone'),
+                  isLeft: false,
+                  showDesktopHint: true,
+                  label: settings.rightToLeft ? '上一頁' : '下一頁',
+                  onTap: () {
+                    final delta = settings.rightToLeft ? -1 : 1;
+                    _stepSlot(delta, doublePage);
+                  },
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1925,47 +1923,122 @@ class _MangaEdgeTurnZoneState extends State<_MangaEdgeTurnZone> {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: widget.onTap,
-        child: SizedBox.expand(
-          child: widget.showDesktopHint
-              ? Align(
-                  alignment:
-                      widget.isLeft ? Alignment.centerLeft : Alignment.centerRight,
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 140),
-                    opacity: _hovered ? 0.9 : 0.0,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 14),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.62),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            widget.isLeft
-                                ? Icons.chevron_left_rounded
-                                : Icons.chevron_right_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                          Text(
-                            widget.label,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+        child: widget.showDesktopHint
+            ? AnimatedOpacity(
+                duration: const Duration(milliseconds: 140),
+                opacity: _hovered ? 0.92 : 0.25,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 14,
                   ),
-                )
-              : null,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        widget.isLeft
+                            ? Icons.chevron_left_rounded
+                            : Icons.chevron_right_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      Text(
+                        widget.label,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+/// Full-viewport zoomable wrapper for Double-Page Spread mode.
+/// Keeps 1-finger 1.0x swipes passing straight to [PageView] across the entire
+/// screen (including black margins) while enabling pinch-to-zoom, double-tap zoom,
+/// and desktop mouse-wheel page turning without accidental zoom.
+class _ZoomableSpreadPage extends StatefulWidget {
+  const _ZoomableSpreadPage({
+    super.key,
+    required this.child,
+    this.onZoomChanged,
+    this.onMouseWheelScroll,
+  });
+
+  final Widget child;
+  final ValueChanged<bool>? onZoomChanged;
+  final ValueChanged<PointerScrollEvent>? onMouseWheelScroll;
+
+  @override
+  State<_ZoomableSpreadPage> createState() => _ZoomableSpreadPageState();
+}
+
+class _ZoomableSpreadPageState extends State<_ZoomableSpreadPage> {
+  final TransformationController _controller = TransformationController();
+  TapDownDetails? _doubleTapDetails;
+  bool _isZoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onTransformChanged);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onTransformChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onTransformChanged() {
+    final zoomed = _controller.value.getMaxScaleOnAxis() > 1.02;
+    if (zoomed != _isZoomed) {
+      setState(() => _isZoomed = zoomed);
+      widget.onZoomChanged?.call(_isZoomed);
+    }
+  }
+
+  void _handleDoubleTap() {
+    if (_isZoomed) {
+      _controller.value = Matrix4.identity();
+      return;
+    }
+    final pos = _doubleTapDetails?.localPosition ?? Offset.zero;
+    const targetScale = 2.2;
+    _controller.value = Matrix4.identity()
+      ..translate(-pos.dx * (targetScale - 1), -pos.dy * (targetScale - 1))
+      ..scale(targetScale);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: Colors.transparent,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTapDown: (d) => _doubleTapDetails = d,
+          onDoubleTap: _handleDoubleTap,
+          child: NoWheelZoomInteractiveViewer(
+            transformationController: _controller,
+            minScale: 1.0,
+            maxScale: 3.5,
+            panEnabled: _isZoomed,
+            onMouseWheelScroll: widget.onMouseWheelScroll,
+            child: SizedBox.expand(child: widget.child),
+          ),
         ),
       ),
     );

@@ -215,7 +215,56 @@ class MangaCopySource extends MangaSource {
         'offset': offset,
       },
     );
-    return _parseComicList(payload);
+    final items = _parseComicList(payload);
+    // `/api/v3/search/comic` omits `datetime_updated` and `last_chapter`.
+    // Enrich results in bounded parallel batches so keyword search results
+    // retain their latest update date and chapter title just like catalog browse.
+    return _enrichSearchDates(items);
+  }
+
+  Future<List<Manga>> _enrichSearchDates(List<Manga> items) async {
+    if (items.isEmpty) return items;
+    final enriched = List<Manga>.from(items);
+    const batchSize = 6;
+    for (var start = 0; start < enriched.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, enriched.length);
+      final futures = <Future<void>>[];
+      for (var i = start; i < end; i++) {
+        final item = enriched[i];
+        if (item.lastUpdatedAt != null && item.latestChapterTitle != null) {
+          continue;
+        }
+        final idx = i;
+        futures.add(() async {
+          try {
+            final payload = await _getJsonApi(
+              '$apiBaseUrl/api/v3/comic2/${item.id}',
+              queryParameters: const {'platform': '1'},
+            ).timeout(const Duration(seconds: 5));
+            final results = _extractResultsMap(payload);
+            final comic = results['comic'] as Map<dynamic, dynamic>?;
+            if (comic == null) return;
+            final date = ChapterClassifier.normalizeDate(
+              comic['datetime_updated']?.toString(),
+            );
+            final lastCh = comic['last_chapter'];
+            final latestTitle =
+                lastCh is Map ? lastCh['name']?.toString() : null;
+            final tags = _extractNames(comic['theme']);
+            enriched[idx] = item.copyWith(
+              lastUpdatedAt: date ?? item.lastUpdatedAt,
+              latestChapterTitle: latestTitle ?? item.latestChapterTitle,
+              status: _parseStatus(comic['status']),
+              tags: tags.isNotEmpty ? tags : item.tags,
+            );
+          } catch (_) {
+            // Keep original search item if single detail lookup fails or times out.
+          }
+        }());
+      }
+      await Future.wait(futures);
+    }
+    return enriched;
   }
 
   List<Manga> _parseComicList(Map<String, dynamic> payload) {

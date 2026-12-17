@@ -140,9 +140,26 @@ class SearchProvider extends ChangeNotifier {
       if (epoch != _requestEpoch) return;
 
       final unique = <Manga>[];
+      final indexByKey = <String, int>{};
       for (final item in fetched) {
-        if (_seenKeys.add(_itemKey(item))) {
+        final key = _itemKey(item);
+        if (_seenKeys.add(key)) {
+          indexByKey[key] = unique.length;
           unique.add(item);
+        } else {
+          final existingIdx = indexByKey[key];
+          if (existingIdx != null) {
+            final existing = unique[existingIdx];
+            if ((existing.lastUpdatedAt == null && item.lastUpdatedAt != null) ||
+                (existing.latestChapterTitle == null &&
+                    item.latestChapterTitle != null)) {
+              unique[existingIdx] = existing.copyWith(
+                lastUpdatedAt: existing.lastUpdatedAt ?? item.lastUpdatedAt,
+                latestChapterTitle:
+                    existing.latestChapterTitle ?? item.latestChapterTitle,
+              );
+            }
+          }
         }
       }
       _results = unique;

@@ -663,6 +663,9 @@ class ManhuarenSource extends MangaSource {
             r'''class=["']book-list-info-bottom-right-font[^"']*["'][^>]*>([^<]+)<''',
           ).firstMatch(block)?.group(1)?.trim() ??
           '';
+      final htmlDate = ChapterClassifier.normalizeDate(
+        RegExp(r'''(\d{4}-\d{1,2}-\d{1,2})''').firstMatch(block)?.group(1),
+      );
 
       results.add(
         Manga(
@@ -674,6 +677,7 @@ class ManhuarenSource extends MangaSource {
           description: _stripHtml(descRaw),
           status: statusRaw.contains('完') ? '已完結' : '連載中',
           tags: tags,
+          lastUpdatedAt: htmlDate,
         ),
       );
     }

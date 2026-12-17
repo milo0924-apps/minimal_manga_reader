@@ -21,6 +21,7 @@ import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/sources/wnacg_source.dart';
 import 'package:minimal_manga_reader/ui/screens/manga_detail_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/search_screen.dart';
+import 'package:minimal_manga_reader/ui/widgets/reader_zoomable_page.dart';
 import 'package:provider/provider.dart';
 
 class _SingleChapterDarkSource extends MangaSource {
@@ -463,6 +464,66 @@ void main() {
       );
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.text('手機掃碼開啟'), findsOneWidget);
+    });
+
+    testWidgets('Manga mode PageView swipes from top/bottom edges as well as center',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      await storage.init();
+      await storage.saveSettings(
+        const ReaderSettings(
+          readingMode: ReadingMode.manga,
+          rightToLeft: false,
+        ),
+      );
+      final registry = SourceRegistry();
+      final settings = SettingsProvider(storage: storage, sourceRegistry: registry);
+      final bookshelf = BookshelfProvider(storage: storage, sourceRegistry: registry);
+      final downloads = DownloadProvider(
+        downloadService: MemoryDownloadService(),
+        sourceRegistry: registry,
+      );
+
+      final pageController = PageController();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: settings),
+            ChangeNotifierProvider.value(value: bookshelf),
+            ChangeNotifierProvider.value(value: downloads),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PageView.builder(
+                controller: pageController,
+                itemCount: 3,
+                itemBuilder: (_, idx) => ReaderZoomablePage(
+                  imageUrl: 'https://example.com/page_${idx + 1}.jpg',
+                  headers: const {},
+                  pageNumber: idx + 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Drag near very top edge (y = 24)
+      await tester.dragFrom(const Offset(600, 24), const Offset(-450, 0));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(pageController.page?.round(), 1);
+
+      // Drag near very bottom edge (y = 576)
+      await tester.dragFrom(const Offset(600, 576), const Offset(-450, 0));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(pageController.page?.round(), 2);
+
+      pageController.dispose();
     });
   });
 }

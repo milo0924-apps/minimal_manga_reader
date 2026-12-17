@@ -49,7 +49,8 @@ class _NoWheelZoomInteractiveViewerState
   final Set<int> _activeTouchPointers = <int>{};
   bool _isCtrlPressed = false;
 
-  bool get _allowScale => _activeTouchPointers.isNotEmpty || _isCtrlPressed;
+  bool get _allowScale =>
+      _activeTouchPointers.length >= 2 || widget.panEnabled || _isCtrlPressed;
 
   @override
   void initState() {
@@ -75,17 +76,19 @@ class _NoWheelZoomInteractiveViewerState
   void _onPointerDown(PointerDownEvent event) {
     if (event.kind == PointerDeviceKind.touch ||
         event.kind == PointerDeviceKind.stylus) {
-      final wasEmpty = _activeTouchPointers.isEmpty;
+      final wasMulti = _activeTouchPointers.length >= 2;
       _activeTouchPointers.add(event.pointer);
-      if (wasEmpty && mounted) {
+      if (!wasMulti && _activeTouchPointers.length >= 2 && mounted) {
         setState(() {});
       }
     }
   }
 
   void _onPointerRelease(PointerEvent event) {
+    final wasMulti = _activeTouchPointers.length >= 2;
     if (_activeTouchPointers.remove(event.pointer) &&
-        _activeTouchPointers.isEmpty &&
+        wasMulti &&
+        _activeTouchPointers.length < 2 &&
         mounted) {
       setState(() {});
     }

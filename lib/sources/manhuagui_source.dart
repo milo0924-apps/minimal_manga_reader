@@ -611,11 +611,15 @@ class ManhuaguiSource extends MangaSource {
           .replaceAll(RegExp(r'\[详情\]$'), '')
           .trim();
 
-      final searchDate = ChapterClassifier.normalizeDate(
-        RegExp(r'''更新(?:于|於)[：:]?\s*([^<\s]+)''')
+      final searchDate = ChapterClassifier.maxDate([
+        RegExp(r'''更新(?:于|於)[：:]?\s*(?:<[^>]+>\s*)*([^<\s]+)''')
             .firstMatch(block)
             ?.group(1),
-      );
+        RegExp(r'''class=["']updateon["'][^>]*>([^<]+)<''')
+            .firstMatch(block)
+            ?.group(1),
+        RegExp(r'''(\d{4}-\d{1,2}-\d{1,2})''').firstMatch(block)?.group(1),
+      ]);
 
       results.add(
         Manga(
