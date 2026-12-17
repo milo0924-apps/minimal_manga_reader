@@ -58,6 +58,10 @@ class AnimePlayerHtmlBuilder {
       background: #000;
       outline: none;
     }
+    #wrap.idle-hide,
+    #wrap.idle-hide video {
+      cursor: none !important;
+    }
     #status {
       position: absolute;
       top: 14px;
@@ -91,7 +95,92 @@ class AnimePlayerHtmlBuilder {
       var streamType = $encodedType;
       var targetRate = $rateStr;
       var video = document.getElementById('player');
+      var wrap = document.getElementById('wrap');
       var statusEl = document.getElementById('status');
+      var hideTimer = null;
+      var isPointerDown = false;
+      var lastMouseX = -1;
+      var lastMouseY = -1;
+      var IDLE_HIDE_MS = 2500;
+
+      function clearHideTimer() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function hideControls() {
+        clearHideTimer();
+        if (video.paused || video.ended || isPointerDown) return;
+        video.controls = false;
+        if (document.activeElement === video) {
+          try { video.blur(); } catch (e) {}
+        }
+        if (wrap) wrap.classList.add('idle-hide');
+      }
+
+      function showControlsAndScheduleHide(delayMs) {
+        clearHideTimer();
+        if (!video.controls) video.controls = true;
+        if (wrap) wrap.classList.remove('idle-hide');
+        if (!video.paused && !video.ended && !isPointerDown) {
+          hideTimer = setTimeout(hideControls, delayMs || IDLE_HIDE_MS);
+        }
+      }
+
+      document.addEventListener('mousemove', function(ev) {
+        if (ev.clientX === lastMouseX && ev.clientY === lastMouseY) return;
+        lastMouseX = ev.clientX;
+        lastMouseY = ev.clientY;
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('mouseleave', function() {
+        if (!video.paused && !video.ended && !isPointerDown) {
+          showControlsAndScheduleHide(600);
+        }
+      }, { passive: true });
+      document.addEventListener('pointerdown', function() {
+        isPointerDown = true;
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('pointerup', function() {
+        isPointerDown = false;
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('pointercancel', function() {
+        isPointerDown = false;
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('touchstart', function() {
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('click', function() {
+        showControlsAndScheduleHide();
+      }, { passive: true });
+      document.addEventListener('keydown', function(ev) {
+        showControlsAndScheduleHide();
+        if (ev.key === 'BrowserBack' ||
+            ev.key === 'GoBack' ||
+            ((ev.altKey || ev.metaKey) && ev.key === 'ArrowLeft') ||
+            (ev.key === 'Backspace' && !ev.altKey && !ev.ctrlKey && !ev.metaKey)) {
+          ev.preventDefault();
+          notifyHost('back');
+          return;
+        }
+        if (ev.key === ' ' || ev.key === 'k' || ev.key === 'K') {
+          if (document.activeElement !== video) {
+            ev.preventDefault();
+            if (video.paused) { tryPlay(); } else { video.pause(); }
+          }
+        } else if (ev.key === 'ArrowLeft') {
+          video.currentTime = Math.max(0, (video.currentTime || 0) - 5);
+        } else if (ev.key === 'ArrowRight') {
+          video.currentTime = Math.min(video.duration || 0, (video.currentTime || 0) + 5);
+        } else if (ev.key === 'm' || ev.key === 'M') {
+          video.muted = !video.muted;
+        }
+      });
 
       function setStatus(msg, hide) {
         if (!statusEl) return;
@@ -137,7 +226,16 @@ class AnimePlayerHtmlBuilder {
       video.addEventListener('playing', function() {
         applyRate(targetRate);
         setStatus('', true);
+        showControlsAndScheduleHide();
         notifyHost('playing');
+      });
+      video.addEventListener('play', function() {
+        showControlsAndScheduleHide();
+      });
+      video.addEventListener('pause', function() {
+        clearHideTimer();
+        video.controls = true;
+        if (wrap) wrap.classList.remove('idle-hide');
       });
       video.addEventListener('canplay', function() {
         applyRate(targetRate);
@@ -147,16 +245,22 @@ class AnimePlayerHtmlBuilder {
         setStatus('緩衝中…', false);
       });
       video.addEventListener('ended', function() {
+        clearHideTimer();
+        video.controls = true;
+        if (wrap) wrap.classList.remove('idle-hide');
         notifyHost('ended');
       });
-      document.addEventListener('fullscreenchange', function() {
+      function onFsChange() {
         var inFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        showControlsAndScheduleHide();
         if (inFs && screen.orientation && typeof screen.orientation.lock === 'function') {
           screen.orientation.lock('landscape').catch(function() {});
         } else if (!inFs && screen.orientation && typeof screen.orientation.unlock === 'function') {
           try { screen.orientation.unlock(); } catch (e) {}
         }
-      });
+      }
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
       video.addEventListener('error', function() {
         setStatus('影片載入失敗，請點擊重載或切換集數', false);
         notifyHost('error', 'video_error');

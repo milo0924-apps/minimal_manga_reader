@@ -112,6 +112,8 @@ class _AnimeVideoViewState extends State<AnimeVideoView> {
           widget.onEnded?.call();
         } else if (eventName == 'error') {
           widget.onPlaybackError?.call(decoded['detail']?.toString() ?? '');
+        } else if (eventName == 'back' && mounted) {
+          Navigator.of(context).maybePop();
         }
       } catch (_) {}
     }).toJS;

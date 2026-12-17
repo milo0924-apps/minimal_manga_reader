@@ -494,7 +494,7 @@ void main() {
       expect(ep2Video.type, AnimeVideoType.mp4);
       expect(ep2Video.streamUrl, 'https://cdn.example.com/ep2.mp4');
 
-      // HTML5/HLS inline player document contains no-referrer meta and stream URL.
+      // HTML5/HLS inline player document contains no-referrer meta, stream URL, and idle auto-hide.
       final playerHtml = AnimePlayerHtmlBuilder.buildHtml(
         ep1Video,
         initialPlaybackRate: 1.25,
@@ -502,6 +502,8 @@ void main() {
       expect(playerHtml, contains('<meta name="referrer" content="never">'));
       expect(playerHtml, contains('vip.ffzy-plays.com/20260927/58791/index.m3u8'));
       expect(playerHtml, contains('hls.min.js'));
+      expect(playerHtml, contains('idle-hide'));
+      expect(playerHtml, contains('video.controls = false'));
 
       final ytData = jsonEncode({
         'contents': {

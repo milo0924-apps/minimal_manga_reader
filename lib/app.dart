@@ -17,8 +17,9 @@ import 'services/github_update_service.dart';
 import 'services/local_storage_service.dart';
 import 'sources/source_registry.dart';
 import 'ui/screens/home_screen.dart';
+import 'ui/widgets/global_back_input_scope.dart';
 
-class MangaReaderApp extends StatelessWidget {
+class MangaReaderApp extends StatefulWidget {
   const MangaReaderApp({
     super.key,
     required this.storage,
@@ -39,26 +40,36 @@ class MangaReaderApp extends StatelessWidget {
   final bool checkUpdatesOnLaunch;
 
   @override
+  State<MangaReaderApp> createState() => _MangaReaderAppState();
+}
+
+class _MangaReaderAppState extends State<MangaReaderApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalBackNavigatorObserver _backObserver =
+      GlobalBackNavigatorObserver();
+
+  @override
   Widget build(BuildContext context) {
-    final effectiveDownloadService = downloadService ?? MemoryDownloadService();
+    final effectiveDownloadService =
+        widget.downloadService ?? MemoryDownloadService();
     final effectiveCloudSyncService =
-        cloudSyncService ?? const NoOpCloudSyncService();
+        widget.cloudSyncService ?? const NoOpCloudSyncService();
 
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(
           create: (_) => SettingsProvider(
-            storage: storage,
-            sourceRegistry: sourceRegistry,
+            storage: widget.storage,
+            sourceRegistry: widget.sourceRegistry,
           ),
         ),
         ChangeNotifierProvider(
           create: (_) {
             final provider = BookshelfProvider(
-              storage: storage,
-              sourceRegistry: sourceRegistry,
+              storage: widget.storage,
+              sourceRegistry: widget.sourceRegistry,
             );
-            if (seedDemoOnLaunch) {
+            if (widget.seedDemoOnLaunch) {
               provider.seedDemoBookshelfIfEmpty();
             }
             return provider;
@@ -66,27 +77,27 @@ class MangaReaderApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => SearchProvider(
-            storage: storage,
-            sourceRegistry: sourceRegistry,
+            storage: widget.storage,
+            sourceRegistry: widget.sourceRegistry,
           ),
         ),
         ChangeNotifierProvider(
           create: (_) => DownloadProvider(
             downloadService: effectiveDownloadService,
-            sourceRegistry: sourceRegistry,
+            sourceRegistry: widget.sourceRegistry,
           ),
         ),
         ChangeNotifierProvider(
-          create: (_) => WebBookmarkProvider(storage: storage),
+          create: (_) => WebBookmarkProvider(storage: widget.storage),
         ),
         ChangeNotifierProvider(
-          create: (_) => UpdateProvider(service: updateService),
+          create: (_) => UpdateProvider(service: widget.updateService),
         ),
         ChangeNotifierProvider(
           lazy: false,
           create: (ctx) => SyncProvider(
             syncService: effectiveCloudSyncService,
-            storage: storage,
+            storage: widget.storage,
             bookshelfProvider: ctx.read<BookshelfProvider>(),
             settingsProvider: ctx.read<SettingsProvider>(),
           ),
@@ -95,13 +106,20 @@ class MangaReaderApp extends StatelessWidget {
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {
           return MaterialApp(
+            navigatorKey: _navigatorKey,
+            navigatorObservers: [_backObserver],
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
             scrollBehavior: const _AppScrollBehavior(),
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: settings.themeMode,
-            home: HomeScreen(checkUpdatesOnLaunch: checkUpdatesOnLaunch),
+            builder: (context, child) => GlobalBackInputScope(
+              navigatorKey: _navigatorKey,
+              observer: _backObserver,
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: HomeScreen(checkUpdatesOnLaunch: widget.checkUpdatesOnLaunch),
           );
         },
       ),
