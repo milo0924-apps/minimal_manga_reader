@@ -81,6 +81,41 @@ class MangaDetailScreen extends StatefulWidget {
     return (artists: artists, groups: groups);
   }
 
+  /// Splits a manga/novel author string (e.g. `"ONE / 村田雄介"` or `"A, B"`)
+  /// into individual searchable author names, skipping generic placeholders.
+  static List<String> extractSearchableAuthors(String rawAuthor) {
+    const placeholders = {
+      '未知作者',
+      '未知畫師',
+      '未知',
+      '佚名',
+      '日文生肉',
+      '禁漫天堂',
+      '紳士漫畫',
+      '原創',
+      'unknown',
+    };
+    final result = <String>[];
+    final seen = <String>{};
+    for (final part in rawAuthor.split(RegExp(r'[,、/／;；|·•]+'))) {
+      var cleaned = part.trim();
+      cleaned = cleaned.replaceFirst(
+        RegExp(r'^(?:作者|原作|作畫|漫畫|畫師|社團)\s*[:：]\s*'),
+        '',
+      );
+      cleaned = cleaned.trim();
+      if (cleaned.isEmpty) continue;
+      final lower = cleaned.toLowerCase();
+      if (placeholders.contains(cleaned) || placeholders.contains(lower)) {
+        continue;
+      }
+      if (seen.add(lower)) {
+        result.add(cleaned);
+      }
+    }
+    return result;
+  }
+
   /// Resolves responsive grid column count for Dark Manga thumbnail preview.
   static int resolveDarkThumbnailColumns(
     double screenWidth,
@@ -273,6 +308,15 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       context,
       query: keyword,
       genreKey: genreKey,
+      sourceId: _manga.sourceId,
+      contentMode: _manga.contentMode,
+    );
+  }
+
+  Future<void> _searchByAuthor(String authorName) async {
+    await SearchScreen.openScopedSearch(
+      context,
+      query: authorName,
       sourceId: _manga.sourceId,
       contentMode: _manga.contentMode,
     );
@@ -547,13 +591,39 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                                       ),
                                   ],
                                 )
-                              else
-                                Text(
-                                  '作者：$displayAuthor',
-                                  style: TextStyle(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                              else ...[
+                                Builder(
+                                  builder: (context) {
+                                    final authors = MangaDetailScreen
+                                        .extractSearchableAuthors(displayAuthor);
+                                    if (authors.isEmpty) {
+                                      return Text(
+                                        '作者：$displayAuthor',
+                                        style: TextStyle(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      );
+                                    }
+                                    return Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final authorName in authors)
+                                          _CreditSearchButton(
+                                            key: ValueKey(
+                                              'author_search_$authorName',
+                                            ),
+                                            icon: Icons.person_search_rounded,
+                                            prefix: '作者',
+                                            name: authorName,
+                                            onTap: () =>
+                                                _searchByAuthor(authorName),
+                                          ),
+                                      ],
+                                    );
+                                  },
                                 ),
+                              ],
                               const SizedBox(height: 4),
                               Text(
                                 '狀態：$displayStatus',

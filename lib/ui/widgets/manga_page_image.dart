@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -7,9 +8,12 @@ import 'package:flutter/material.dart';
 import '../../core/crypto/jmcomic_descrambler.dart';
 import '../../core/network/web_proxy.dart';
 
-/// Displays a manga page or thumbnail image, automatically performing GPU
-/// strip-descrambling via `Canvas.drawImageRect` for JMComic (18comic) images.
-class MangaPageImage extends StatelessWidget {
+/// Displays a manga page or thumbnail image, automatically performing:
+/// 1. Automatic exponential-backoff reload when a page image fails to load
+///    (evicting failed cache entries so a fresh network request is issued), plus
+///    a one-tap manual reload button if all automatic retries fail.
+/// 2. GPU strip-descrambling via `Canvas.drawImageRect` for JMComic (18comic) images.
+class MangaPageImage extends StatefulWidget {
   const MangaPageImage({
     super.key,
     required this.imageUrl,
@@ -19,6 +23,12 @@ class MangaPageImage extends StatelessWidget {
     this.height,
     this.placeholder,
     this.errorWidget,
+    this.maxAutoRetries = 3,
+    this.retryDelays = const [
+      Duration(milliseconds: 1200),
+      Duration(milliseconds: 2500),
+      Duration(milliseconds: 4500),
+    ],
   });
 
   final String imageUrl;
@@ -30,54 +40,213 @@ class MangaPageImage extends StatelessWidget {
   final Widget Function(BuildContext context, String url, Object error)?
       errorWidget;
 
+  /// Maximum number of automatic reload attempts after an image load error.
+  final int maxAutoRetries;
+
+  /// Backoff delays before each automatic retry.
+  final List<Duration> retryDelays;
+
+  @override
+  State<MangaPageImage> createState() => _MangaPageImageState();
+}
+
+class _MangaPageImageState extends State<MangaPageImage> {
+  int _retryGeneration = 0;
+  int _autoRetryCount = 0;
+  bool _isSchedulingRetry = false;
+  Timer? _retryTimer;
+
+  @override
+  void didUpdateWidget(covariant MangaPageImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _retryTimer?.cancel();
+      _retryGeneration = 0;
+      _autoRetryCount = 0;
+      _isSchedulingRetry = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  Duration _delayForAttempt(int attemptIndex) {
+    if (widget.retryDelays.isEmpty) return const Duration(seconds: 2);
+    final idx = attemptIndex.clamp(0, widget.retryDelays.length - 1);
+    return widget.retryDelays[idx];
+  }
+
+  void _scheduleAutoRetry(String effectiveUrl) {
+    if (_isSchedulingRetry || _autoRetryCount >= widget.maxAutoRetries) return;
+    _isSchedulingRetry = true;
+    final delay = _delayForAttempt(_autoRetryCount);
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () async {
+      if (!mounted) return;
+      await _evictAndBump(effectiveUrl, incrementAuto: true);
+    });
+  }
+
+  Future<void> _manualRetry(String effectiveUrl) async {
+    _retryTimer?.cancel();
+    _isSchedulingRetry = false;
+    _autoRetryCount = 0;
+    await _evictAndBump(effectiveUrl, incrementAuto: false);
+  }
+
+  Future<void> _evictAndBump(
+    String effectiveUrl, {
+    required bool incrementAuto,
+  }) async {
+    try {
+      await CachedNetworkImage.evictFromCache(effectiveUrl);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _isSchedulingRetry = false;
+      if (incrementAuto) _autoRetryCount++;
+      _retryGeneration++;
+    });
+  }
+
+  Widget _buildRetryingPlaceholder(BuildContext context, String effectiveUrl) {
+    final nextAttempt = (_autoRetryCount + 1).clamp(1, widget.maxAutoRetries);
+    return SizedBox(
+      height: widget.height ?? 260,
+      width: widget.width,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white70,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '圖片載入失敗，自動重新載入中 ($nextAttempt/${widget.maxAutoRetries})...',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFinalError(
+    BuildContext context,
+    String effectiveUrl,
+    Object error,
+  ) {
+    final inner = widget.errorWidget != null
+        ? widget.errorWidget!(context, effectiveUrl, error)
+        : const SizedBox(
+            height: 200,
+            child: Center(
+              child: Icon(Icons.broken_image_outlined, size: 32),
+            ),
+          );
+
+    return GestureDetector(
+      key: const ValueKey('manga_page_manual_retry'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _manualRetry(effectiveUrl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          inner,
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => _manualRetry(effectiveUrl),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('重新載入圖片'),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white70,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final slices = JmComicDescrambler.sliceCountFromUrl(imageUrl);
-    final effectiveUrl = WebProxy.proxyImageUrl(imageUrl, headers);
-    final effectiveHeaders = (kIsWeb || headers.isEmpty) ? null : headers;
+    final slices = JmComicDescrambler.sliceCountFromUrl(widget.imageUrl);
+    final effectiveUrl = WebProxy.proxyImageUrl(widget.imageUrl, widget.headers);
+    final effectiveHeaders =
+        (kIsWeb || widget.headers.isEmpty) ? null : widget.headers;
+    final cacheKey = '${effectiveUrl}_g$_retryGeneration';
 
     if (slices <= 1) {
       return CachedNetworkImage(
+        key: ValueKey(cacheKey),
         imageUrl: effectiveUrl,
+        cacheKey: _retryGeneration == 0 ? null : cacheKey,
         httpHeaders: effectiveHeaders,
-        fit: fit,
-        width: width,
-        height: height,
-        placeholder: placeholder,
-        errorWidget: errorWidget,
+        fit: widget.fit,
+        width: widget.width,
+        height: widget.height,
+        placeholder: widget.placeholder,
+        errorWidget: (ctx, url, err) {
+          if (_autoRetryCount < widget.maxAutoRetries) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _scheduleAutoRetry(effectiveUrl);
+            });
+            return _buildRetryingPlaceholder(ctx, effectiveUrl);
+          }
+          return _buildFinalError(ctx, effectiveUrl, err);
+        },
       );
     }
 
     return _DescrambledNetworkImage(
+      key: ValueKey(cacheKey),
       imageUrl: effectiveUrl,
+      cacheKey: _retryGeneration == 0 ? null : cacheKey,
       headers: effectiveHeaders,
       slices: slices,
-      fit: fit,
-      width: width,
-      height: height,
-      placeholder: placeholder != null
-          ? placeholder!(context, effectiveUrl)
+      fit: widget.fit,
+      width: widget.width,
+      height: widget.height,
+      placeholder: widget.placeholder != null
+          ? widget.placeholder!(context, effectiveUrl)
           : const SizedBox(
               height: 360,
               child: Center(
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-      errorBuilder: (ctx, err) => errorWidget != null
-          ? errorWidget!(ctx, effectiveUrl, err)
-          : const SizedBox(
-              height: 200,
-              child: Center(
-                child: Icon(Icons.broken_image_outlined, size: 32),
-              ),
-            ),
+      errorBuilder: (ctx, err) {
+        if (_autoRetryCount < widget.maxAutoRetries) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _scheduleAutoRetry(effectiveUrl);
+          });
+          return _buildRetryingPlaceholder(ctx, effectiveUrl);
+        }
+        return _buildFinalError(ctx, effectiveUrl, err);
+      },
     );
   }
 }
 
 class _DescrambledNetworkImage extends StatefulWidget {
   const _DescrambledNetworkImage({
+    super.key,
     required this.imageUrl,
+    this.cacheKey,
     required this.headers,
     required this.slices,
     required this.fit,
@@ -88,6 +257,7 @@ class _DescrambledNetworkImage extends StatefulWidget {
   });
 
   final String imageUrl;
+  final String? cacheKey;
   final Map<String, String>? headers;
   final int slices;
   final BoxFit fit;
@@ -116,7 +286,8 @@ class _DescrambledNetworkImageState extends State<_DescrambledNetworkImage> {
   @override
   void didUpdateWidget(covariant _DescrambledNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageUrl != widget.imageUrl) {
+    if (oldWidget.imageUrl != widget.imageUrl ||
+        oldWidget.cacheKey != widget.cacheKey) {
       _detach();
       _image = null;
       _error = null;
@@ -127,6 +298,7 @@ class _DescrambledNetworkImageState extends State<_DescrambledNetworkImage> {
   void _resolve() {
     final provider = CachedNetworkImageProvider(
       widget.imageUrl,
+      cacheKey: widget.cacheKey,
       headers: widget.headers,
     );
     final stream = provider.resolve(const ImageConfiguration());

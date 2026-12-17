@@ -21,6 +21,7 @@ import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/sources/wnacg_source.dart';
 import 'package:minimal_manga_reader/ui/screens/manga_detail_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/search_screen.dart';
+import 'package:minimal_manga_reader/ui/widgets/manga_page_image.dart';
 import 'package:minimal_manga_reader/ui/widgets/reader_zoomable_page.dart';
 import 'package:provider/provider.dart';
 
@@ -524,6 +525,89 @@ void main() {
       expect(pageController.page?.round(), 2);
 
       pageController.dispose();
+    });
+
+    test('MangaDetailScreen.extractSearchableAuthors splits multi-authors and ignores placeholders', () {
+      expect(
+        MangaDetailScreen.extractSearchableAuthors('ONE / 村田雄介'),
+        ['ONE', '村田雄介'],
+      );
+      expect(
+        MangaDetailScreen.extractSearchableAuthors('原作：山田鐘人, 作畫：阿部司'),
+        ['山田鐘人', '阿部司'],
+      );
+      expect(
+        MangaDetailScreen.extractSearchableAuthors('未知作者'),
+        isEmpty,
+      );
+    });
+
+    testWidgets('MangaDetailScreen renders normal manga authors as 1-tap search buttons',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      await storage.init();
+      final registry = SourceRegistry(initialSourceId: 'mock');
+      final settings = SettingsProvider(storage: storage, sourceRegistry: registry);
+      final bookshelf = BookshelfProvider(storage: storage, sourceRegistry: registry);
+      final search = SearchProvider(storage: storage, sourceRegistry: registry);
+      final downloads = DownloadProvider(
+        downloadService: MemoryDownloadService(),
+        sourceRegistry: registry,
+      );
+
+      const sampleManga = Manga(
+        id: 'mock-author-test',
+        sourceId: 'mock',
+        title: '一拳超人測試',
+        coverUrl: '',
+        url: 'https://mock.local/opm',
+        author: 'ONE / 村田雄介',
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: settings),
+            ChangeNotifierProvider.value(value: bookshelf),
+            ChangeNotifierProvider.value(value: search),
+            ChangeNotifierProvider.value(value: downloads),
+          ],
+          child: const MaterialApp(
+            home: MangaDetailScreen(manga: sampleManga),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const ValueKey('author_search_ONE')), findsOneWidget);
+      expect(find.byKey(const ValueKey('author_search_村田雄介')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('author_search_ONE')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(SearchScreen), findsOneWidget);
+    });
+
+    testWidgets('MangaPageImage exposes auto-retry configuration cleanly',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MangaPageImage(
+              imageUrl: 'https://example.com/broken.jpg',
+              headers: {},
+              maxAutoRetries: 2,
+              retryDelays: [
+                Duration(milliseconds: 50),
+                Duration(milliseconds: 50),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(MangaPageImage), findsOneWidget);
     });
   });
 }
