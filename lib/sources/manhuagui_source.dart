@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
@@ -32,8 +33,8 @@ class ManhuaguiSource extends MangaSource {
     _dio = dio ??
         WebProxy.createDio(
           BaseOptions(
-            connectTimeout: const Duration(seconds: 12),
-            receiveTimeout: const Duration(seconds: 15),
+            connectTimeout: Duration(seconds: kIsWeb ? 10 : 12),
+            receiveTimeout: Duration(seconds: kIsWeb ? 11 : 15),
             sendTimeout: const Duration(seconds: 12),
             followRedirects: true,
             validateStatus: (status) => status != null && status < 600,
@@ -46,11 +47,14 @@ class ManhuaguiSource extends MangaSource {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
   static const Duration _minRequestInterval = Duration(milliseconds: 350);
+  static const Duration _htmlCacheTtl = Duration(seconds: 6);
 
   late final Dio _dio;
   final bool _isInjectedDio;
   String _baseUrl;
   DateTime? _lastRequestAt;
+  final Map<String, Future<String>> _inFlightHtml = {};
+  final Map<String, ({String html, DateTime fetchedAt})> _htmlCache = {};
 
   @override
   String get id => 'manhuagui';
@@ -668,7 +672,40 @@ class ManhuaguiSource extends MangaSource {
   static bool _isRetryableStatus(int? status) =>
       status == 429 || status == 502 || status == 503 || status == 504;
 
-  Future<String> _getHtml(String url, {String? referer}) async {
+  static String buildUnavailableMessage({bool isWeb = kIsWeb}) {
+    if (isWeb) {
+      return '漫畫櫃主站暫時封鎖或無回應網頁版雲端代理（連線逾時），'
+          '建議在網頁版改用「漫畫人」、「拷貝漫畫」或「瓜子漫畫」，'
+          '或使用 Android App 版閱讀漫畫櫃。';
+    }
+    return '漫畫櫃連線逾時或暫時限流，請稍後重試';
+  }
+
+  Future<String> _getHtml(String url, {String? referer}) {
+    final now = DateTime.now();
+    if (!_isInjectedDio) {
+      final cached = _htmlCache[url];
+      if (cached != null && now.difference(cached.fetchedAt) < _htmlCacheTtl) {
+        return Future<String>.value(cached.html);
+      }
+    }
+
+    final existing = _inFlightHtml[url];
+    if (existing != null) return existing;
+
+    final future = _fetchHtmlUncached(url, referer: referer).then((html) {
+      if (!_isInjectedDio) {
+        _htmlCache[url] = (html: html, fetchedAt: DateTime.now());
+      }
+      return html;
+    }).whenComplete(() {
+      _inFlightHtml.remove(url);
+    });
+    _inFlightHtml[url] = future;
+    return future;
+  }
+
+  Future<String> _fetchHtmlUncached(String url, {String? referer}) async {
     final candidates = <String>[
       url,
       if (!_isInjectedDio && alternateMirrorUrl(url) != null)
@@ -676,6 +713,7 @@ class ManhuaguiSource extends MangaSource {
     ];
 
     Object? lastError;
+    var sawProxyTimeoutOrGateway = false;
     for (var hostIdx = 0; hostIdx < candidates.length; hostIdx++) {
       final targetUrl = candidates[hostIdx];
       final targetUri = Uri.tryParse(targetUrl);
@@ -683,7 +721,8 @@ class ManhuaguiSource extends MangaSource {
           ? referer
           : (targetUri != null ? '${targetUri.scheme}://${targetUri.host}/' : referer);
 
-      final maxAttempts = _isInjectedDio ? 1 : 2;
+      // On Web, try each mirror once so blocked origins fail fast (~10–18s) instead of spinning 60s+.
+      final maxAttempts = (_isInjectedDio || kIsWeb) ? 1 : 2;
       for (var attempt = 0; attempt < maxAttempts; attempt++) {
         await _throttleIfNeeded();
         try {
@@ -697,11 +736,20 @@ class ManhuaguiSource extends MangaSource {
           if (response.statusCode == 200) {
             return response.data ?? '';
           }
+          if (response.statusCode == 502 || response.statusCode == 504) {
+            sawProxyTimeoutOrGateway = true;
+          }
           lastError = StateError('漫畫櫃伺服器回應異常（HTTP ${response.statusCode}）');
           if (!_isRetryableStatus(response.statusCode)) {
             break;
           }
         } catch (e) {
+          if (e is DioException &&
+              (e.type == DioExceptionType.connectionTimeout ||
+                  e.type == DioExceptionType.receiveTimeout ||
+                  e.type == DioExceptionType.connectionError)) {
+            sawProxyTimeoutOrGateway = true;
+          }
           lastError = e;
         }
 
@@ -713,9 +761,12 @@ class ManhuaguiSource extends MangaSource {
       }
     }
 
+    if (kIsWeb && sawProxyTimeoutOrGateway) {
+      throw StateError(buildUnavailableMessage(isWeb: true));
+    }
     if (lastError is Error) throw lastError;
     if (lastError is Exception) throw lastError;
-    throw StateError('漫畫櫃連線逾時或暫時限流，請稍後重試');
+    throw StateError(buildUnavailableMessage(isWeb: kIsWeb));
   }
 
   static String _stripHtml(String input) {

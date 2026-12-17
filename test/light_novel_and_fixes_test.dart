@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +40,32 @@ void main() {
         ManhuaguiSource.alternateMirrorUrl('https://custom.example.com/list/'),
         isNull,
       );
+    });
+
+    test('deduplicates concurrent detail + chapter HTML fetches and builds Web timeout hint', () async {
+      var requestCount = 0;
+      final dio = Dio()
+        ..httpClientAdapter = _CountingManhuaguiAdapter((url) async {
+          requestCount++;
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          return '''
+<html><body>
+  <div class="book-title"><h1>測試漫畫</h1></div>
+  <div class="chapter-list"><ul><li><a href="/comic/123/456.html" title="第1話"><span>第1話</span></a></li></ul></div>
+</body></html>''';
+        });
+      final source = ManhuaguiSource(dio: dio);
+      final results = await Future.wait<dynamic>([
+        source.getMangaDetail('https://www.manhuagui.com/comic/123/'),
+        source.getChapterList('https://www.manhuagui.com/comic/123/'),
+      ]);
+      expect(requestCount, 1);
+      expect((results[0] as Manga).title, '測試漫畫');
+      expect((results[1] as List<Chapter>).length, 1);
+
+      final webMsg = ManhuaguiSource.buildUnavailableMessage(isWeb: true);
+      expect(webMsg, contains('漫畫櫃'));
+      expect(webMsg, contains('Android App'));
     });
   });
 
@@ -538,4 +566,23 @@ void main() {
       expect(nativeMsg, contains('HTTP 403'));
     });
   });
+}
+
+class _CountingManhuaguiAdapter implements HttpClientAdapter {
+  _CountingManhuaguiAdapter(this._handler);
+
+  final Future<String> Function(String url) _handler;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final html = await _handler(options.uri.toString());
+    return ResponseBody.fromString(html, 200);
+  }
 }

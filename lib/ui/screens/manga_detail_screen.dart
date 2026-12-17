@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -172,7 +174,7 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       final results = await Future.wait<dynamic>([
         source.getMangaDetail(_manga.url),
         source.getChapterList(_manga.url),
-      ]);
+      ]).timeout(const Duration(seconds: 22));
 
       if (!mounted) return;
       final fetchedManga = results[0] as Manga;
@@ -221,6 +223,14 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
           _showDarkThumbnails) {
         _loadSingleChapterThumbnails(fetchedChapters.first);
       }
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _error = kIsWeb
+            ? '載入逾時：此來源在網頁版雲端代理回應過慢或遭到封鎖，請點擊重試、改用其他來源，或使用 Android App 版。'
+            : '載入${_manga.isNovel ? '輕小說' : (_manga.isAnime ? '動畫' : '漫畫')}詳情逾時，請檢查網路連線後重試。';
+        _isLoading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -245,6 +255,14 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       setState(() {
         _singleChapterPages = pages;
         _isLoadingThumbnails = false;
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _error = kIsWeb
+            ? '載入逾時：此來源在網頁版雲端代理回應過慢或遭到封鎖，請點擊重試、改用其他來源，或使用 Android App 版。'
+            : '載入${_manga.isNovel ? '輕小說' : (_manga.isAnime ? '動畫' : '漫畫')}詳情逾時，請檢查網路連線後重試。';
+        _isLoading = false;
       });
     } catch (e) {
       if (!mounted) return;

@@ -121,6 +121,11 @@ async function handler(req, res) {
     }
   }
 
+  const controller = new AbortController();
+  const timeoutMs = 9000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  fetchOpts.signal = controller.signal;
+
   try {
     const upstream = await fetch(target.toString(), fetchOpts);
     const contentType =
@@ -142,10 +147,13 @@ async function handler(req, res) {
 
     return res.send(buf);
   } catch (err) {
-    return res.status(502).json({
-      error: 'Upstream request failed',
+    const isTimeout = err && err.name === 'AbortError';
+    return res.status(isTimeout ? 504 : 502).json({
+      error: isTimeout ? 'Upstream request timed out' : 'Upstream request failed',
       detail: String(err && err.message ? err.message : err),
     });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
