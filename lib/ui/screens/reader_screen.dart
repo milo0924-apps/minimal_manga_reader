@@ -21,6 +21,7 @@ import '../../providers/settings_provider.dart';
 import '../widgets/local_file_image.dart';
 import '../widgets/manga_page_image.dart';
 import '../widgets/no_wheel_zoom_interactive_viewer.dart';
+import '../widgets/reader_page_preview_card.dart';
 import '../widgets/reader_zoomable_page.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -96,8 +97,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   bool _showOverlay = false;
   bool _isCurrentPageZoomed = false;
-  bool _isDraggingSlider = false;
-  double _sliderDraftValue = 0;
+  final ValueNotifier<int?> _sliderPreviewPageNotifier =
+      ValueNotifier<int?>(null);
   bool _hasShownLastPagePrompt = false;
   DateTime? _lastPagePromptAt;
   ReadingMode? _sessionReadingMode;
@@ -165,6 +166,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _webtoonScrollController.dispose();
     _webtoonTransformController.removeListener(_onWebtoonTransformChanged);
     _webtoonTransformController.dispose();
+    _sliderPreviewPageNotifier.dispose();
     _pageController?.dispose();
     _applySystemUiVisibility(visible: true);
     super.dispose();
@@ -210,7 +212,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (!_showOverlay && _autoScrollActive) {
       _stopAutoScroll();
     }
-    setState(() => _showOverlay = !_showOverlay);
+    setState(() {
+      _showOverlay = !_showOverlay;
+      if (!_showOverlay) {
+        _sliderPreviewPageNotifier.value = null;
+      }
+    });
     _applySystemUiVisibility(visible: _showOverlay);
   }
 
@@ -371,11 +378,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
       _prefetchedUrls.clear();
 
+      _sliderPreviewPageNotifier.value = null;
       setState(() {
         _pages = fetchedPages;
         _isOfflineChapter = loadedFromOffline;
         _currentPageIndex = safePage;
-        _sliderDraftValue = safePage.toDouble();
         _isLoading = false;
       });
 
@@ -447,9 +454,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (newIndex == _currentPageIndex) return;
     setState(() {
       _currentPageIndex = newIndex;
-      if (!_isDraggingSlider) {
-        _sliderDraftValue = newIndex.toDouble();
-      }
       _isCurrentPageZoomed = false;
     });
     _saveProgress();
@@ -474,9 +478,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (estimatedIndex != _currentPageIndex) {
       setState(() {
         _currentPageIndex = estimatedIndex;
-        if (!_isDraggingSlider) {
-          _sliderDraftValue = estimatedIndex.toDouble();
-        }
       });
       _saveProgress();
       _prefetchUpcomingPages(estimatedIndex);
@@ -498,13 +499,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     setState(() {
       _currentPageIndex = target;
-      _sliderDraftValue = target.toDouble();
     });
 
     if (_effectiveReadingMode(settings) == ReadingMode.manga) {
-      _pageController?.jumpToPage(
-        _pageIndexToSlot(target, settings.doublePageSpread),
-      );
+      if (_pageController != null && _pageController!.hasClients) {
+        _pageController!.jumpToPage(
+          _pageIndexToSlot(target, settings.doublePageSpread),
+        );
+      }
     } else {
       _jumpWebtoonToPage(target);
     }
@@ -1091,6 +1093,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
             ),
           ),
+
+          // 4.5 Floating Page Thumbnail Preview while dragging the page slider
+          if (_showOverlay && _pages.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 168,
+              child: IgnorePointer(
+                child: SafeArea(
+                  top: false,
+                  child: ValueListenableBuilder<int?>(
+                    valueListenable: _sliderPreviewPageNotifier,
+                    builder: (context, previewIdx, _) {
+                      if (previewIdx == null) return const SizedBox.shrink();
+                      return Center(
+                        child: ReaderPagePreviewCard(
+                          pages: _pages,
+                          pageIndex: previewIdx,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
 
           // 5. Bottom Immersive Toolbar
           Positioned(
@@ -1679,13 +1706,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     SettingsProvider settingsProvider,
   ) {
     final maxPageIndex = (_pages.length - 1).clamp(0, 999999);
-    final sliderValue = _isDraggingSlider
-        ? _sliderDraftValue.clamp(0, maxPageIndex.toDouble()).toDouble()
-        : _currentPageIndex.clamp(0, maxPageIndex).toDouble();
     final brightnessPercent = (settings.brightness * 100).round();
     final pageCountSummary = _pages.isEmpty
         ? '頁數條'
-        : '頁數 ${sliderValue.round() + 1}/${_pages.length}';
+        : '頁數 ${_currentPageIndex.clamp(0, maxPageIndex) + 1}/${_pages.length}';
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1789,55 +1813,72 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
                   ),
 
-                // 2. Page Progress Slider (placed BELOW brightness, toggleable)
+                // 2. Page Progress Slider (placed BELOW brightness, toggleable;
+                // dragging shows thumbnail preview with zero reader rebuilds and jumps on release)
                 if (settings.showPageBar)
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 44,
-                        child: Text(
-                          _pages.isEmpty ? '0' : '${sliderValue.round() + 1}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
+                  ValueListenableBuilder<int?>(
+                    valueListenable: _sliderPreviewPageNotifier,
+                    builder: (context, previewIdx, _) {
+                      final activeIndex =
+                          (previewIdx ?? _currentPageIndex).clamp(0, maxPageIndex);
+                      return Row(
+                        children: [
+                          SizedBox(
+                            width: 44,
+                            child: Text(
+                              _pages.isEmpty ? '0' : '${activeIndex + 1}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: sliderValue,
-                          min: 0,
-                          max: maxPageIndex > 0 ? maxPageIndex.toDouble() : 1,
-                          divisions: maxPageIndex > 0 ? maxPageIndex : null,
-                          onChanged: _pages.length <= 1
-                              ? null
-                              : (val) {
-                                  setState(() {
-                                    _isDraggingSlider = true;
-                                    _sliderDraftValue = val;
-                                  });
-                                },
-                          onChangeEnd: _pages.length <= 1
-                              ? null
-                              : (val) {
-                                  setState(() => _isDraggingSlider = false);
-                                  _jumpToPage(val.round());
-                                },
-                        ),
-                      ),
-                      SizedBox(
-                        width: 44,
-                        child: Text(
-                          '${_pages.length}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                          Expanded(
+                            child: Slider(
+                              key: const ValueKey('reader_page_slider'),
+                              value: activeIndex.toDouble(),
+                              min: 0,
+                              max: maxPageIndex > 0
+                                  ? maxPageIndex.toDouble()
+                                  : 1,
+                              divisions:
+                                  maxPageIndex > 0 ? maxPageIndex : null,
+                              onChangeStart: _pages.length <= 1
+                                  ? null
+                                  : (val) {
+                                      _sliderPreviewPageNotifier.value =
+                                          val.round();
+                                    },
+                              onChanged: _pages.length <= 1
+                                  ? null
+                                  : (val) {
+                                      _sliderPreviewPageNotifier.value =
+                                          val.round();
+                                    },
+                              onChangeEnd: _pages.length <= 1
+                                  ? null
+                                  : (val) {
+                                      final target = val.round();
+                                      _sliderPreviewPageNotifier.value = null;
+                                      _jumpToPage(target);
+                                    },
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
+                          SizedBox(
+                            width: 44,
+                            child: Text(
+                              '${_pages.length}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
 
                 // 3. Chapter & Webtoon Quick Controls

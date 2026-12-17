@@ -12,6 +12,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/manga_cover_image.dart';
+import '../widgets/reader_page_preview_card.dart';
 
 /// Minimalist Light Novel reader supporting:
 /// - Horizontal paged turning (`NovelReadingMode.paged`, default) and vertical
@@ -62,6 +63,8 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
   String? _error;
   bool _showControls = false;
   _NovelHudPanel? _activeHudPanel;
+  final ValueNotifier<int?> _sliderPreviewPageNotifier =
+      ValueNotifier<int?>(null);
 
   // Pagination cache to keep page swiping smooth at 60 FPS.
   String _cachedPaginationKey = '';
@@ -90,6 +93,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _scrollController.dispose();
     _pageController.dispose();
+    _sliderPreviewPageNotifier.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -102,6 +106,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
     int targetSection = 0,
     bool jumpToEnd = false,
   }) async {
+    _sliderPreviewPageNotifier.value = null;
     setState(() {
       _chapterIndex = chapterIdx;
       _isLoading = true;
@@ -237,8 +242,56 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
       _showControls = !_showControls;
       if (!_showControls) {
         _activeHudPanel = null;
+        _sliderPreviewPageNotifier.value = null;
       }
     });
+  }
+
+  ({String sectionTitle, String snippet}) _describePreviewPage({
+    required int targetIndex,
+    required bool showVolumePages,
+    required bool preferTrad,
+  }) {
+    final sections = _content?.sections ?? const <NovelSection>[];
+    if (sections.isEmpty) {
+      return (sectionTitle: '', snippet: '');
+    }
+    if (!showVolumePages || _cachedSectionPageCounts.isEmpty) {
+      final sec = sections[_sectionIndex.clamp(0, sections.length - 1)];
+      final title = _tx(sec.title, preferTrad);
+      if (_cachedPages.isNotEmpty) {
+        final slice = _cachedPages[targetIndex.clamp(0, _cachedPages.length - 1)];
+        final preview = slice.isImagePage
+            ? '[插圖頁]'
+            : slice.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+        return (sectionTitle: title, snippet: preview);
+      }
+      return (sectionTitle: title, snippet: '');
+    }
+
+    var remaining = targetIndex.clamp(0, _volumeTotalPages - 1);
+    for (var i = 0; i < _cachedSectionPageCounts.length; i++) {
+      final count = _cachedSectionPageCounts[i];
+      if (remaining < count || i == _cachedSectionPageCounts.length - 1) {
+        final sec = sections[i.clamp(0, sections.length - 1)];
+        final title = _tx(sec.title, preferTrad);
+        if (i == _sectionIndex && _cachedPages.isNotEmpty) {
+          final slice = _cachedPages[remaining.clamp(0, _cachedPages.length - 1)];
+          final preview = slice.isImagePage
+              ? '[插圖頁]'
+              : slice.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+          return (sectionTitle: title, snippet: preview);
+        }
+        final rawText = sec.isImage
+            ? '[插圖頁]'
+            : _tx(sec.text, preferTrad).replaceAll(RegExp(r'\s+'), ' ').trim();
+        final snippet =
+            rawText.length > 90 ? '${rawText.substring(0, 90)}…' : rawText;
+        return (sectionTitle: title, snippet: snippet);
+      }
+      remaining -= count;
+    }
+    return (sectionTitle: '', snippet: '');
   }
 
   void _toggleHudPanel(_NovelHudPanel panel) {
@@ -942,6 +995,43 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                 ),
               ),
 
+            // Floating page preview card while scrubbing the Novel page slider
+            if (_showControls &&
+                novelMode == NovelReadingMode.paged &&
+                displayTotalPages > 1)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 132,
+                child: IgnorePointer(
+                  child: SafeArea(
+                    top: false,
+                    child: ValueListenableBuilder<int?>(
+                      valueListenable: _sliderPreviewPageNotifier,
+                      builder: (context, previewIdx, _) {
+                        if (previewIdx == null) return const SizedBox.shrink();
+                        final safePreview =
+                            previewIdx.clamp(0, displayTotalPages - 1);
+                        final desc = _describePreviewPage(
+                          targetIndex: safePreview,
+                          showVolumePages: showVolumePages,
+                          preferTrad: preferTrad,
+                        );
+                        return Center(
+                          child: NovelPagePreviewCard(
+                            pageNumber: safePreview + 1,
+                            totalPages: displayTotalPages,
+                            isVolumeMode: showVolumePages,
+                            sectionTitle: desc.sectionTitle,
+                            snippet: desc.snippet,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+
             // Bottom HUD bar (compact: optional Page Slider + Reading Mode & 章節 button;
             // chapter slider and 上一卷/下一卷 buttons are intentionally hidden)
             if (_showControls)
@@ -959,47 +1049,66 @@ class _NovelReaderScreenState extends State<NovelReaderScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Page slider in Paged mode (single section or whole volume)
+                          // Page slider in Paged mode (single section or whole volume;
+                          // shows floating preview while dragging and jumps on release)
                           if (novelMode == NovelReadingMode.paged &&
                               displayTotalPages > 1) ...[
-                            Row(
-                              children: [
-                                Text(
-                                  showVolumePages ? '整卷頁數' : '頁數',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Slider(
-                                    key: const ValueKey(
-                                      'novel_reader_page_slider',
+                            ValueListenableBuilder<int?>(
+                              valueListenable: _sliderPreviewPageNotifier,
+                              builder: (context, previewIdx, _) {
+                                final activeIdx = (previewIdx ?? displayPageIdx)
+                                    .clamp(0, displayTotalPages - 1);
+                                return Row(
+                                  children: [
+                                    Text(
+                                      showVolumePages ? '整卷頁數' : '頁數',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
                                     ),
-                                    value: displayPageIdx.toDouble(),
-                                    min: 0,
-                                    max: (displayTotalPages - 1).toDouble(),
-                                    divisions: displayTotalPages - 1,
-                                    onChanged: (v) {
-                                      if (showVolumePages) {
-                                        _jumpToVolumeGlobalPage(
-                                          v.round(),
-                                          totalPages,
-                                        );
-                                      } else {
-                                        _goToPage(v.round(), totalPages);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                Text(
-                                  '${displayPageIdx + 1}/$displayTotalPages',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
+                                    Expanded(
+                                      child: Slider(
+                                        key: const ValueKey(
+                                          'novel_reader_page_slider',
+                                        ),
+                                        value: activeIdx.toDouble(),
+                                        min: 0,
+                                        max: (displayTotalPages - 1).toDouble(),
+                                        divisions: displayTotalPages - 1,
+                                        onChangeStart: (v) {
+                                          _sliderPreviewPageNotifier.value =
+                                              v.round();
+                                        },
+                                        onChanged: (v) {
+                                          _sliderPreviewPageNotifier.value =
+                                              v.round();
+                                        },
+                                        onChangeEnd: (v) {
+                                          final target = v.round();
+                                          _sliderPreviewPageNotifier.value =
+                                              null;
+                                          if (showVolumePages) {
+                                            _jumpToVolumeGlobalPage(
+                                              target,
+                                              totalPages,
+                                            );
+                                          } else {
+                                            _goToPage(target, totalPages);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    Text(
+                                      '${activeIdx + 1}/$displayTotalPages',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 6),
                           ],
