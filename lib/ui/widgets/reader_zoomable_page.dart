@@ -20,6 +20,8 @@ class ReaderZoomablePage extends StatefulWidget {
     required this.headers,
     required this.pageNumber,
     this.localFilePath,
+    this.enableDoubleTapZoom = true,
+    this.doubleTapZoomScale = 2.0,
     this.onZoomChanged,
     this.onWheelStep,
   });
@@ -28,6 +30,8 @@ class ReaderZoomablePage extends StatefulWidget {
   final Map<String, String> headers;
   final int pageNumber;
   final String? localFilePath;
+  final bool enableDoubleTapZoom;
+  final double doubleTapZoomScale;
   final ValueChanged<bool>? onZoomChanged;
   final ValueChanged<int>? onWheelStep;
 
@@ -64,13 +68,14 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
   }
 
   void _handleDoubleTap() {
+    if (!widget.enableDoubleTapZoom) return;
     if (_isZoomed) {
       _controller.value = Matrix4.identity();
       return;
     }
 
     final position = _doubleTapDetails?.localPosition ?? Offset.zero;
-    const targetScale = 2.4;
+    final targetScale = widget.doubleTapZoomScale.clamp(1.25, 4.0);
     _controller.value = Matrix4.identity()
       ..translate(
         -position.dx * (targetScale - 1),
@@ -86,8 +91,10 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
         color: Colors.transparent,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onDoubleTapDown: (details) => _doubleTapDetails = details,
-          onDoubleTap: _handleDoubleTap,
+          onDoubleTapDown: widget.enableDoubleTapZoom
+              ? (details) => _doubleTapDetails = details
+              : null,
+          onDoubleTap: widget.enableDoubleTapZoom ? _handleDoubleTap : null,
           child: NoWheelZoomInteractiveViewer(
             transformationController: _controller,
             minScale: 1.0,

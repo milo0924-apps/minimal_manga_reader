@@ -48,7 +48,7 @@ class EsjZoneSource extends MangaSource {
   String get id => 'esjzone';
 
   @override
-  String get name => 'ESJ Zone (繁中輕小說)';
+  String get name => 'ESJ Zone';
 
   @override
   bool get isNovelSource => true;

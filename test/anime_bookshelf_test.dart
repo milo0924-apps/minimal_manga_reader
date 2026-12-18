@@ -15,10 +15,8 @@ import 'package:minimal_manga_reader/providers/search_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
 import 'package:minimal_manga_reader/sources/anime1_ai_source.dart';
-import 'package:minimal_manga_reader/sources/anione_source.dart';
 import 'package:minimal_manga_reader/sources/dm530_source.dart';
 import 'package:minimal_manga_reader/sources/girigiri_source.dart';
-import 'package:minimal_manga_reader/sources/musehk_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/ui/screens/anime_player_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/bookshelf_screen.dart';
@@ -48,21 +46,32 @@ class _FakeHttpAdapter implements HttpClientAdapter {
 void main() {
   group('Anime Bookshelf Mode, Direct Stream Extraction & Inline Player', () {
     test(
-        'SourceRegistry keeps only direct-playable anime sources (girigiri, dm530, musehk) and removes anigamer/mikan',
+        'SourceRegistry keeps only direct-playable anime sources (girigiri, dm530, anime1ai) and removes YouTube/anigamer/mikan',
         () {
       final registry = SourceRegistry();
       final mangaIds = registry.mangaSources.map((s) => s.id).toList();
       expect(mangaIds.take(3).toList(), ['manhuaren', 'manhuagui', 'mangacopy']);
       expect(registry.activeMangaSourceId, 'manhuaren');
 
+      // Shortened source display names without redundant English parentheticals
+      expect(registry.getById('manhuaren')!.name, '漫畫人');
+      expect(registry.getById('mangacopy')!.name, '拷貝漫畫');
+      expect(registry.getById('manhuagui')!.name, '漫畫櫃');
+      expect(registry.getById('mangadex')!.name, 'MangaDex');
+      expect(registry.getById('bilinovel')!.name, '嗶哩輕小說');
+      expect(registry.getById('wnacg')!.name, '紳士漫畫');
+      expect(registry.getById('jmcomic')!.name, '禁漫天堂');
+      expect(registry.getById('dm530')!.name, '風車動漫');
+      expect(registry.getById('anime1ai')!.name, 'Anime1.ai');
+
       final animeIds = registry.animeSources.map((s) => s.id).toList();
-      expect(animeIds, ['girigiri', 'dm530', 'musehk', 'anione', 'anime1ai']);
+      expect(animeIds, ['girigiri', 'dm530', 'anime1ai']);
       expect(registry.getById('anigamer'), isNull);
       expect(registry.getById('mikan'), isNull);
+      expect(registry.getById('musehk'), isNull);
+      expect(registry.getById('anione'), isNull);
       expect(registry.shortLabelFor('girigiri'), 'GiriGiri');
       expect(registry.shortLabelFor('dm530'), '風車動漫');
-      expect(registry.shortLabelFor('musehk'), '木棉花HK');
-      expect(registry.shortLabelFor('anione'), 'Ani-One');
       expect(registry.shortLabelFor('anime1ai'), 'Anime1.ai');
 
       registry.setContentMode(AppContentMode.anime);
@@ -71,27 +80,28 @@ void main() {
     });
 
     test(
-        'ReaderSettings preserves AppContentMode.anime and migrates removed anime source IDs to girigiri',
+        'ReaderSettings preserves AppContentMode.anime, double-tap zoom settings, and migrates removed anime source IDs to girigiri',
         () {
       const settings = ReaderSettings(
         contentMode: AppContentMode.anime,
-        activeAnimeSourceId: 'musehk',
+        activeAnimeSourceId: 'anime1ai',
+        enableDoubleTapZoom: false,
+        doubleTapZoomScale: 2.5,
       );
       final restored = ReaderSettings.fromJson(settings.toJson());
       expect(restored.contentMode, AppContentMode.anime);
       expect(restored.isAnimeMode, isTrue);
-      expect(restored.activeAnimeSourceId, 'musehk');
-      expect(restored.currentModeSourceId, 'musehk');
+      expect(restored.activeAnimeSourceId, 'anime1ai');
+      expect(restored.currentModeSourceId, 'anime1ai');
+      expect(restored.enableDoubleTapZoom, isFalse);
+      expect(restored.doubleTapZoomScale, 2.5);
 
-      final migratedAniGamer = ReaderSettings.fromJson({
-        'activeAnimeSourceId': 'anigamer',
-      });
-      expect(migratedAniGamer.activeAnimeSourceId, 'girigiri');
-
-      final migratedMikan = ReaderSettings.fromJson({
-        'activeAnimeSourceId': 'mikan',
-      });
-      expect(migratedMikan.activeAnimeSourceId, 'girigiri');
+      for (final removedId in const ['anigamer', 'mikan', 'musehk', 'anione']) {
+        final migrated = ReaderSettings.fromJson({
+          'activeAnimeSourceId': removedId,
+        });
+        expect(migrated.activeAnimeSourceId, 'girigiri');
+      }
     });
 
     test(
@@ -454,7 +464,7 @@ void main() {
     });
 
     test(
-        'Dm530Source & MuseHkSource parse episodes and extract direct playable video streams',
+        'Dm530Source parses episodes and extracts direct playable video streams',
         () async {
       final dmDio = Dio()
         ..httpClientAdapter = _FakeHttpAdapter({
@@ -504,90 +514,6 @@ void main() {
       expect(playerHtml, contains('hls.min.js'));
       expect(playerHtml, contains('idle-hide'));
       expect(playerHtml, contains('video.controls = false'));
-
-      final ytData = jsonEncode({
-        'contents': {
-          'lockupViewModel': {
-            'contentId': 'PLtest123',
-            'contentImage': {
-              'collectionThumbnailViewModel': {
-                'primaryThumbnail': {
-                  'thumbnailViewModel': {
-                    'image': {
-                      'sources': [
-                        {'url': 'https://i.ytimg.com/vi/abc/hqdefault.jpg'}
-                      ]
-                    },
-                    'overlays': [
-                      {
-                        'thumbnailOverlayBadgeViewModel': {
-                          'thumbnailBadges': [
-                            {
-                              'thumbnailBadgeViewModel': {'text': '12 部影片'}
-                            }
-                          ]
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            },
-            'metadata': {
-              'lockupMetadataViewModel': {
-                'title': {'content': '鋼鍊FA｜Muse木棉花'}
-              }
-            }
-          }
-        }
-      });
-      final museDio = Dio()
-        ..httpClientAdapter = _FakeHttpAdapter({
-          'https://www.youtube.com/@MuseHK/playlists':
-              '<script>var ytInitialData = $ytData;</script>',
-          'https://www.youtube.com/playlist?list=PLtest123':
-              '<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"v2tITQIxapI","title":{"runs":[{"text":"第01話"}]}}}]};</script>',
-        });
-      final muse = MuseHkSource(dio: museDio);
-      final museList = await muse.browseManga();
-      expect(museList.length, 1);
-      expect(museList.first.title, '鋼鍊FA｜Muse木棉花');
-      final museEps = await muse.getChapterList(museList.first.url);
-      expect(museEps.length, 1);
-      expect(
-        museEps.first.url,
-        'https://www.youtube.com/watch?v=v2tITQIxapI&list=PLtest123',
-      );
-
-      final museVideo = await muse.getAnimeVideoSource(museEps.first.url);
-      expect(museVideo.type, AnimeVideoType.youtubeEmbed);
-      expect(museVideo.videoId, 'v2tITQIxapI');
-      expect(
-        museVideo.streamUrl,
-        startsWith('https://www.youtube.com/embed/v2tITQIxapI?'),
-      );
-
-      final aniOneDio = Dio()
-        ..httpClientAdapter = _FakeHttpAdapter({
-          'https://www.youtube.com/@AniOneAnime/playlists':
-              '<script>var ytInitialData = $ytData;</script>',
-          'https://www.youtube.com/playlist?list=PLtest123':
-              '<script>var ytInitialData = {"contents":[{"playlistVideoRenderer":{"videoId":"ZkJ51nI7NdU","title":{"runs":[{"text":"第01話"}]}}}]};</script>',
-        });
-      final aniOne = AniOneSource(dio: aniOneDio);
-      final aniOneList = await aniOne.browseManga();
-      expect(aniOneList.length, 1);
-      expect(aniOneList.first.sourceId, 'anione');
-      expect(aniOneList.first.author, 'Ani-One 中文官方動畫');
-      final aniOneEps = await aniOne.getChapterList(aniOneList.first.url);
-      expect(aniOneEps.length, 1);
-      final aniOneVideo = await aniOne.getAnimeVideoSource(aniOneEps.first.url);
-      expect(aniOneVideo.type, AnimeVideoType.youtubeEmbed);
-      expect(aniOneVideo.videoId, 'ZkJ51nI7NdU');
-      expect(
-        aniOneVideo.streamUrl,
-        startsWith('https://www.youtube.com/embed/ZkJ51nI7NdU?'),
-      );
     });
 
     testWidgets(
@@ -733,9 +659,9 @@ void main() {
       expect(find.text('動畫書架目前是空的'), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_girigiri')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_dm530')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bookshelf_source_chip_musehk')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bookshelf_source_chip_anione')), findsOneWidget);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_anime1ai')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_musehk')), findsNothing);
+      expect(find.byKey(const ValueKey('bookshelf_source_chip_anione')), findsNothing);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_anigamer')), findsNothing);
       expect(find.byKey(const ValueKey('bookshelf_source_chip_mikan')), findsNothing);
     });

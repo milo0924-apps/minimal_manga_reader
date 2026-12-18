@@ -41,7 +41,7 @@ class JmComicSource extends MangaSource {
   String get id => 'jmcomic';
 
   @override
-  String get name => '禁漫天堂 (18comic)';
+  String get name => '禁漫天堂';
 
   @override
   AppContentMode get contentMode => AppContentMode.darkManga;

@@ -51,7 +51,7 @@ class ManhuarenSource extends MangaSource {
   String get id => 'manhuaren';
 
   @override
-  String get name => '漫畫人 (Manhuaren)';
+  String get name => '漫畫人';
 
   @override
   String get baseUrl => _baseUrl;

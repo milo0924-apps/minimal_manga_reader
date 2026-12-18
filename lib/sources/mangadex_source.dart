@@ -56,7 +56,7 @@ class MangaDexSource extends MangaSource {
   String get id => 'mangadex';
 
   @override
-  String get name => 'MangaDex (官方 API)';
+  String get name => 'MangaDex';
 
   @override
   String get baseUrl => _baseUrl;

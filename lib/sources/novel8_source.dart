@@ -50,7 +50,7 @@ class Novel8Source extends MangaSource {
   String get id => '8novel';
 
   @override
-  String get name => '無限輕小說 (8novel)';
+  String get name => '無限輕小說';
 
   @override
   bool get isNovelSource => true;

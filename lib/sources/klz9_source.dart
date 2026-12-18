@@ -41,7 +41,7 @@ class Klz9Source extends MangaSource {
   String get id => 'klz9';
 
   @override
-  String get name => 'KLZ9 生肉 (日文)';
+  String get name => 'KLZ9 生肉';
 
   @override
   String get baseUrl => _baseUrl;

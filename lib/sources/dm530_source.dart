@@ -40,7 +40,7 @@ class Dm530Source extends MangaSource {
   String get id => 'dm530';
 
   @override
-  String get name => '風車動漫 (dm530)';
+  String get name => '風車動漫';
 
   @override
   AppContentMode get contentMode => AppContentMode.anime;

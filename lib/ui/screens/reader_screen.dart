@@ -188,13 +188,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _webtoonTransformController.value = Matrix4.identity();
   }
 
-  void _handleWebtoonDoubleTap() {
+  void _handleWebtoonDoubleTap(double configuredScale) {
     if (_isWebtoonZoomed) {
       _resetWebtoonZoom();
       return;
     }
     final pos = _webtoonDoubleTapDetails?.localPosition ?? Offset.zero;
-    const targetScale = 2.2;
+    final targetScale = configuredScale.clamp(1.25, 4.0);
     _webtoonTransformController.value = Matrix4.identity()
       ..translate(-pos.dx * (targetScale - 1), -pos.dy * (targetScale - 1))
       ..scale(targetScale);
@@ -1197,8 +1197,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       children: [
         GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onDoubleTapDown: (d) => _webtoonDoubleTapDetails = d,
-          onDoubleTap: _handleWebtoonDoubleTap,
+          onDoubleTapDown: settings.enableDoubleTapZoom
+              ? (d) => _webtoonDoubleTapDetails = d
+              : null,
+          onDoubleTap: settings.enableDoubleTapZoom
+              ? () => _handleWebtoonDoubleTap(settings.doubleTapZoomScale)
+              : null,
           child: NoWheelZoomInteractiveViewer(
             key: const ValueKey('webtoon_interactive_viewer'),
             transformationController: _webtoonTransformController,
@@ -1362,6 +1366,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   headers: page.headers,
                   localFilePath: page.localFilePath,
                   pageNumber: slot + 1,
+                  enableDoubleTapZoom: settings.enableDoubleTapZoom,
+                  doubleTapZoomScale: settings.doubleTapZoomScale,
                   onZoomChanged: (zoomed) {
                     if (mounted && zoomed != _isCurrentPageZoomed) {
                       setState(() => _isCurrentPageZoomed = zoomed);
@@ -1383,6 +1389,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
               return _ZoomableSpreadPage(
                 key: ValueKey('${_currentChapter.id}_spread_$slot'),
+                enableDoubleTapZoom: settings.enableDoubleTapZoom,
+                doubleTapZoomScale: settings.doubleTapZoomScale,
                 onZoomChanged: (zoomed) {
                   if (mounted && zoomed != _isCurrentPageZoomed) {
                     setState(() => _isCurrentPageZoomed = zoomed);
@@ -2013,11 +2021,15 @@ class _ZoomableSpreadPage extends StatefulWidget {
   const _ZoomableSpreadPage({
     super.key,
     required this.child,
+    this.enableDoubleTapZoom = true,
+    this.doubleTapZoomScale = 2.0,
     this.onZoomChanged,
     this.onMouseWheelScroll,
   });
 
   final Widget child;
+  final bool enableDoubleTapZoom;
+  final double doubleTapZoomScale;
   final ValueChanged<bool>? onZoomChanged;
   final ValueChanged<PointerScrollEvent>? onMouseWheelScroll;
 
@@ -2052,12 +2064,13 @@ class _ZoomableSpreadPageState extends State<_ZoomableSpreadPage> {
   }
 
   void _handleDoubleTap() {
+    if (!widget.enableDoubleTapZoom) return;
     if (_isZoomed) {
       _controller.value = Matrix4.identity();
       return;
     }
     final pos = _doubleTapDetails?.localPosition ?? Offset.zero;
-    const targetScale = 2.2;
+    final targetScale = widget.doubleTapZoomScale.clamp(1.25, 4.0);
     _controller.value = Matrix4.identity()
       ..translate(-pos.dx * (targetScale - 1), -pos.dy * (targetScale - 1))
       ..scale(targetScale);
@@ -2070,12 +2083,14 @@ class _ZoomableSpreadPageState extends State<_ZoomableSpreadPage> {
         color: Colors.transparent,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onDoubleTapDown: (d) => _doubleTapDetails = d,
-          onDoubleTap: _handleDoubleTap,
+          onDoubleTapDown: widget.enableDoubleTapZoom
+              ? (d) => _doubleTapDetails = d
+              : null,
+          onDoubleTap: widget.enableDoubleTapZoom ? _handleDoubleTap : null,
           child: NoWheelZoomInteractiveViewer(
             transformationController: _controller,
             minScale: 1.0,
-            maxScale: 3.5,
+            maxScale: 4.0,
             panEnabled: _isZoomed,
             onMouseWheelScroll: widget.onMouseWheelScroll,
             child: SizedBox.expand(child: widget.child),

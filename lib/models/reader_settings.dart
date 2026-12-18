@@ -113,6 +113,8 @@ class ReaderSettings {
     this.autoSwitchReadingMode = false,
     this.rightToLeft = true,
     this.doublePageSpread = false,
+    this.enableDoubleTapZoom = true,
+    this.doubleTapZoomScale = 2.0,
     this.brightness = 1.0,
     this.showBrightnessBar = true,
     this.showPageBar = true,
@@ -160,6 +162,12 @@ class ReaderSettings {
 
   /// Double-page spread mode for Manga (horizontal) mode — ideal on Z Fold 6 inner screen.
   final bool doublePageSpread;
+
+  /// Whether double-tapping the manga/webtoon viewport toggles quick zoom.
+  final bool enableDoubleTapZoom;
+
+  /// Target zoom scale when double-tap zoom is triggered (1.25x .. 4.0x).
+  final double doubleTapZoomScale;
 
   /// Software brightness multiplier inside Reader UI (0.25 = dimmest, 1.0 = full).
   final double brightness;
@@ -313,6 +321,8 @@ class ReaderSettings {
     bool? autoSwitchReadingMode,
     bool? rightToLeft,
     bool? doublePageSpread,
+    bool? enableDoubleTapZoom,
+    double? doubleTapZoomScale,
     double? brightness,
     bool? showBrightnessBar,
     bool? showPageBar,
@@ -354,6 +364,8 @@ class ReaderSettings {
           autoSwitchReadingMode ?? this.autoSwitchReadingMode,
       rightToLeft: rightToLeft ?? this.rightToLeft,
       doublePageSpread: doublePageSpread ?? this.doublePageSpread,
+      enableDoubleTapZoom: enableDoubleTapZoom ?? this.enableDoubleTapZoom,
+      doubleTapZoomScale: doubleTapZoomScale ?? this.doubleTapZoomScale,
       brightness: brightness ?? this.brightness,
       showBrightnessBar: showBrightnessBar ?? this.showBrightnessBar,
       showPageBar: showPageBar ?? this.showPageBar,
@@ -409,6 +421,8 @@ class ReaderSettings {
         'autoSwitchReadingMode': autoSwitchReadingMode,
         'rightToLeft': rightToLeft,
         'doublePageSpread': doublePageSpread,
+        'enableDoubleTapZoom': enableDoubleTapZoom,
+        'doubleTapZoomScale': doubleTapZoomScale,
         'brightness': brightness,
         'showBrightnessBar': showBrightnessBar,
         'showPageBar': showPageBar,
@@ -499,10 +513,12 @@ class ReaderSettings {
     final activeNovelId =
         json['activeNovelSourceId'] as String? ?? 'bilinovel';
     final rawAnimeId = json['activeAnimeSourceId'] as String? ?? 'girigiri';
-    final activeAnimeId =
-        (rawAnimeId == 'anigamer' || rawAnimeId == 'mikan')
-            ? 'girigiri'
-            : rawAnimeId;
+    final activeAnimeId = (rawAnimeId == 'anigamer' ||
+            rawAnimeId == 'mikan' ||
+            rawAnimeId == 'musehk' ||
+            rawAnimeId == 'anione')
+        ? 'girigiri'
+        : rawAnimeId;
     final activeDarkMangaId =
         json['activeDarkMangaSourceId'] as String? ?? 'nhentai';
 
@@ -560,6 +576,10 @@ class ReaderSettings {
       autoSwitchReadingMode: json['autoSwitchReadingMode'] as bool? ?? false,
       rightToLeft: json['rightToLeft'] as bool? ?? true,
       doublePageSpread: json['doublePageSpread'] as bool? ?? false,
+      enableDoubleTapZoom: json['enableDoubleTapZoom'] as bool? ?? true,
+      doubleTapZoomScale:
+          ((json['doubleTapZoomScale'] as num?)?.toDouble() ?? 2.0)
+              .clamp(1.25, 4.0),
       brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0)
           .clamp(0.25, 1.0),
       showBrightnessBar: json['showBrightnessBar'] as bool? ?? true,

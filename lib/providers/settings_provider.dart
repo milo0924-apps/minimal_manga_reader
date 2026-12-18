@@ -137,6 +137,17 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(doublePageSpread: value));
   }
 
+  Future<void> setEnableDoubleTapZoom(bool value) async {
+    if (_settings.enableDoubleTapZoom == value) return;
+    await _update(_settings.copyWith(enableDoubleTapZoom: value));
+  }
+
+  Future<void> setDoubleTapZoomScale(double scale) async {
+    final clamped = scale.clamp(1.25, 4.0);
+    if ((_settings.doubleTapZoomScale - clamped).abs() < 0.01) return;
+    await _update(_settings.copyWith(doubleTapZoomScale: clamped));
+  }
+
   Future<void> setBrightness(double value) async {
     final clamped = value.clamp(0.25, 1.0);
     if ((_settings.brightness - clamped).abs() < 0.005) return;

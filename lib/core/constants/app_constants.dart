@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.5.21';
-  static const int appBuildNumber = 32;
+  static const String appVersion = '1.5.22';
+  static const int appBuildNumber = 33;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
@@ -37,8 +37,6 @@ class AppConstants {
   static const String defaultJmComicBaseUrl = 'https://18comic.ink';
   static const String defaultGirigiriBaseUrl = 'https://ani.girigirilove.com';
   static const String defaultDm530BaseUrl = 'https://dm530.org';
-  static const String defaultMuseHkBaseUrl = 'https://www.youtube.com';
-  static const String defaultAniOneBaseUrl = 'https://www.youtube.com';
   static const String defaultAnime1AiBaseUrl = 'https://anime1.ai';
   static const String defaultSourceBaseUrl = defaultMangaCopyBaseUrl;
 
@@ -75,8 +73,6 @@ class AppConstants {
     'jmcomic': defaultJmComicBaseUrl,
     'girigiri': defaultGirigiriBaseUrl,
     'dm530': defaultDm530BaseUrl,
-    'musehk': defaultMuseHkBaseUrl,
-    'anione': defaultAniOneBaseUrl,
     'anime1ai': defaultAnime1AiBaseUrl,
   };
 

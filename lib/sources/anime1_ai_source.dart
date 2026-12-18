@@ -53,7 +53,7 @@ class Anime1AiSource extends MangaSource {
   String get id => 'anime1ai';
 
   @override
-  String get name => 'Anime1.ai 動畫';
+  String get name => 'Anime1.ai';
 
   @override
   AppContentMode get contentMode => AppContentMode.anime;

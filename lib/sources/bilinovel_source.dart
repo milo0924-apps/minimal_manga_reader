@@ -51,7 +51,7 @@ class BilinovelSource extends MangaSource {
   String get id => 'bilinovel';
 
   @override
-  String get name => '嗶哩輕小說 (Bilinovel)';
+  String get name => '嗶哩輕小說';
 
   @override
   bool get isNovelSource => true;

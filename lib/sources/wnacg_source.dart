@@ -39,7 +39,7 @@ class WnacgSource extends MangaSource {
   String get id => 'wnacg';
 
   @override
-  String get name => '紳士漫畫 (WNACG)';
+  String get name => '紳士漫畫';
 
   @override
   AppContentMode get contentMode => AppContentMode.darkManga;

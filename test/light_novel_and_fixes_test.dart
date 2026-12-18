@@ -422,8 +422,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('星海圖書館的最後一頁'), findsOneWidget);
-      expect(find.text('嗶哩輕小說 (Bilinovel)'), findsOneWidget);
-      expect(find.text('ESJ Zone (繁中輕小說)'), findsOneWidget);
+      expect(find.text('嗶哩輕小說'), findsOneWidget);
+      expect(find.text('ESJ Zone'), findsOneWidget);
     });
   });
 

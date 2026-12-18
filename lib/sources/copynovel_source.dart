@@ -43,7 +43,7 @@ class CopyNovelSource extends MangaSource {
   String get id => 'copynovel';
 
   @override
-  String get name => '拷貝輕小說 (CopyNovel)';
+  String get name => '拷貝輕小說';
 
   @override
   bool get isNovelSource => true;

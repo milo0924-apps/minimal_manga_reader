@@ -602,6 +602,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: settings.doublePageSpread,
           onChanged: settingsProvider.setDoublePageSpread,
         ),
+        SwitchListTile(
+          key: const ValueKey('settings_double_tap_zoom_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('雙擊畫面快速放大'),
+          subtitle: const Text('關閉後可避免快速點擊翻頁時誤觸放大（雙指縮放仍可使用）'),
+          value: settings.enableDoubleTapZoom,
+          onChanged: settingsProvider.setEnableDoubleTapZoom,
+        ),
+        if (settings.enableDoubleTapZoom) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Text(
+                '雙擊放大倍率',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${settings.doubleTapZoomScale.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}x',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in const [1.5, 2.0, 2.5, 3.0])
+                PillChip(
+                  label: '${preset.toStringAsFixed(1)}x',
+                  selected: (settings.doubleTapZoomScale - preset).abs() < 0.05,
+                  showCheckmark: true,
+                  fontSize: 12.5,
+                  horizontalPadding: 12,
+                  verticalPadding: 6,
+                  onTap: () => settingsProvider.setDoubleTapZoomScale(preset),
+                ),
+            ],
+          ),
+          Row(
+            children: [
+              const Text('1.25x', style: TextStyle(fontSize: 11)),
+              Expanded(
+                child: Slider(
+                  key: const ValueKey('settings_double_tap_zoom_slider'),
+                  value: settings.doubleTapZoomScale.clamp(1.25, 4.0),
+                  min: 1.25,
+                  max: 4.0,
+                  divisions: 11,
+                  label:
+                      '${settings.doubleTapZoomScale.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}x',
+                  onChanged: settingsProvider.setDoubleTapZoomScale,
+                ),
+              ),
+              const Text('4.0x', style: TextStyle(fontSize: 11)),
+            ],
+          ),
+        ],
         ListTile(
           key: const ValueKey('settings_web_home_tile'),
           contentPadding: EdgeInsets.zero,

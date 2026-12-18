@@ -49,7 +49,7 @@ class LnovelSource extends MangaSource {
   String get id => 'lnovel';
 
   @override
-  String get name => '輕小說百科 (LNovel)';
+  String get name => '輕小說百科';
 
   @override
   bool get isNovelSource => true;

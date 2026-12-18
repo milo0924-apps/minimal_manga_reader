@@ -60,7 +60,7 @@ class ManhuaguiSource extends MangaSource {
   String get id => 'manhuagui';
 
   @override
-  String get name => '漫畫櫃 (Manhuagui)';
+  String get name => '漫畫櫃';
 
   @override
   String get baseUrl => _baseUrl;

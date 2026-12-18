@@ -49,7 +49,7 @@ class MangaCopySource extends MangaSource {
   String get id => 'mangacopy';
 
   @override
-  String get name => '拷貝漫畫 (MangaCopy)';
+  String get name => '拷貝漫畫';
 
   @override
   String get baseUrl => _baseUrl;
