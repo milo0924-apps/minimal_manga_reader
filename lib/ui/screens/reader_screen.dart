@@ -4,12 +4,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/chapters/chapter_classifier.dart';
-import '../../core/constants/app_constants.dart';
 import '../../core/network/web_proxy.dart';
+import '../../core/reader/reader_page_prefetcher.dart';
 import '../../core/reader/reading_mode_detector.dart';
 import '../../models/chapter.dart';
 import '../../models/manga.dart';
@@ -97,10 +98,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   bool _showOverlay = false;
   bool _isCurrentPageZoomed = false;
+  bool _isMangaMultiTouch = false;
   final ValueNotifier<int?> _sliderPreviewPageNotifier =
       ValueNotifier<int?>(null);
+  final ValueNotifier<String?> _edgeChapterHintNotifier =
+      ValueNotifier<String?>(null);
   bool _hasShownLastPagePrompt = false;
   DateTime? _lastPagePromptAt;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+      _lastPageSnackController;
+  Timer? _lastPageSnackDismissTimer;
+  bool _edgeGestureStartedAtFirst = false;
+  bool _edgeGestureStartedAtLast = false;
+  double _edgePullForward = 0.0;
+  double _edgePullBackward = 0.0;
+  bool _edgeSwitchTriggered = false;
   ReadingMode? _sessionReadingMode;
   bool _autoSwitchedNoticePending = false;
   bool _userManuallyOverrodeMode = false;
@@ -117,8 +129,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       TransformationController();
   TapDownDetails? _webtoonDoubleTapDetails;
   bool _isWebtoonZoomed = false;
+  bool _isWebtoonMultiTouch = false;
   double _webtoonScale = 1.0;
-  final Set<String> _prefetchedUrls = {};
+  late final ReaderPagePrefetcher _prefetcher;
+  final Map<String, List<MangaPage>> _prefetchedChapterPages = {};
+  final Set<String> _prefetchingChapterUrls = {};
+  final Set<Timer> _activePrefetchTimers = {};
 
   Chapter get _currentChapter => widget.chapters[_chapterIndex];
   bool get _hasPrevChapter => _chapterIndex > 0;
@@ -140,6 +156,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _chapterIndex =
         widget.initialChapterIndex.clamp(0, widget.chapters.length - 1);
     _currentPageIndex = widget.initialPageIndex;
+    _prefetcher = ReaderPagePrefetcher(
+      loadImage: _precacheMangaPage,
+      maxConcurrency: 3,
+    );
+    // Give Flutter's image cache a slightly larger budget (~140 MiB) so
+    // prefetched upcoming pages stay decoded in memory for instant flips.
+    final imageCache = PaintingBinding.instance.imageCache;
+    if (imageCache.maximumSizeBytes < 140 << 20) {
+      imageCache.maximumSizeBytes = 140 << 20;
+    }
     _webtoonScrollController.addListener(_onWebtoonScroll);
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
     _applySystemUiVisibility(visible: false);
@@ -160,13 +186,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   @override
+  void deactivate() {
+    _dismissLastPagePrompt();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    _dismissLastPagePrompt();
     _stopAutoScroll();
+    for (final timer in _activePrefetchTimers) {
+      timer.cancel();
+    }
+    _activePrefetchTimers.clear();
+    _prefetcher.dispose();
+    _prefetchedChapterPages.clear();
+    _prefetchingChapterUrls.clear();
     _webtoonScrollController.removeListener(_onWebtoonScroll);
     _webtoonScrollController.dispose();
     _webtoonTransformController.removeListener(_onWebtoonTransformChanged);
     _webtoonTransformController.dispose();
     _sliderPreviewPageNotifier.dispose();
+    _edgeChapterHintNotifier.dispose();
     _pageController?.dispose();
     _applySystemUiVisibility(visible: true);
     super.dispose();
@@ -282,6 +323,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
   int _slotToPageIndex(int slot, bool doublePage) =>
       doublePage ? (slot * 2).clamp(0, _pages.length - 1) : slot;
 
+  void _dismissLastPagePrompt() {
+    _lastPageSnackDismissTimer?.cancel();
+    _lastPageSnackDismissTimer = null;
+    final controller = _lastPageSnackController;
+    _lastPageSnackController = null;
+    if (controller != null) {
+      try {
+        controller.close();
+      } catch (_) {}
+    }
+  }
+
   void _triggerLastPagePrompt({bool force = false}) {
     if (!mounted || _hasNextChapter || _pages.isEmpty) return;
     if (!force && _hasShownLastPagePrompt) return;
@@ -294,36 +347,57 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _lastPagePromptAt = now;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          key: const ValueKey('reader_last_page_snackbar'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
-          content: const Row(
-            children: [
-              Icon(Icons.flag_rounded, color: Colors.amber, size: 18),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('已到達最後一話的最後一頁'),
-              ),
-            ],
-          ),
-          action: SnackBarAction(
-            label: '返回詳情',
-            onPressed: () {
-              if (mounted) Navigator.of(context).maybePop();
-            },
-          ),
+    _dismissLastPagePrompt();
+    messenger.hideCurrentSnackBar();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        key: const ValueKey('reader_last_page_snackbar'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        persist: false,
+        content: const Row(
+          children: [
+            Icon(Icons.flag_rounded, color: Colors.amber, size: 18),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text('已到達最後一話的最後一頁'),
+            ),
+          ],
         ),
-      );
+        action: SnackBarAction(
+          label: '返回詳情',
+          onPressed: () {
+            _dismissLastPagePrompt();
+            if (mounted) Navigator.of(context).maybePop();
+          },
+        ),
+      ),
+    );
+    _lastPageSnackController = controller;
+    _lastPageSnackDismissTimer = Timer(const Duration(seconds: 3), () {
+      if (_lastPageSnackController == controller) {
+        _dismissLastPagePrompt();
+      }
+    });
+    controller.closed.whenComplete(() {
+      if (_lastPageSnackController == controller) {
+        _lastPageSnackDismissTimer?.cancel();
+        _lastPageSnackDismissTimer = null;
+        _lastPageSnackController = null;
+      }
+    });
   }
 
-  Future<void> _loadChapter(int chapterIndex, {int targetPage = 0}) async {
+  Future<void> _loadChapter(
+    int chapterIndex, {
+    int targetPage = 0,
+    bool startAtLastPage = false,
+  }) async {
     _stopAutoScroll();
+    _dismissLastPagePrompt();
     _hasShownLastPagePrompt = false;
     _lastPagePromptAt = null;
+    _resetEdgeChapterGesture();
     setState(() {
       _chapterIndex = chapterIndex;
       _isLoading = true;
@@ -358,9 +432,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           );
         } else {
-          final registry = context.read<SettingsProvider>().sourceRegistry;
-          final source = registry.resolve(widget.manga.sourceId);
-          fetchedPages = await source.getPageImages(_currentChapter.url);
+          final prefetched = _prefetchedChapterPages.remove(_currentChapter.url);
+          if (prefetched != null && prefetched.isNotEmpty) {
+            fetchedPages = prefetched;
+          } else {
+            final registry = context.read<SettingsProvider>().sourceRegistry;
+            final source = registry.resolve(widget.manga.sourceId);
+            fetchedPages = await source.getPageImages(_currentChapter.url);
+          }
         }
       }
 
@@ -368,15 +447,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
       final safePage = fetchedPages.isEmpty
           ? 0
-          : targetPage.clamp(0, fetchedPages.length - 1);
+          : (startAtLastPage
+              ? fetchedPages.length - 1
+              : targetPage.clamp(0, fetchedPages.length - 1));
       final doublePage =
           context.read<SettingsProvider>().settings.doublePageSpread;
 
       _pageController?.dispose();
       _pageController = PageController(
         initialPage: _pageIndexToSlot(safePage, doublePage),
+        keepPage: false,
       );
-      _prefetchedUrls.clear();
+      _prefetcher.setChapter(fetchedPages);
 
       _sliderPreviewPageNotifier.value = null;
       setState(() {
@@ -387,18 +469,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
       });
 
       _saveProgress();
-      _prefetchUpcomingPages(safePage);
       _probePageDimensionsForAutoMode(fetchedPages);
 
-      if (safePage > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _prefetchUpcomingPages(safePage);
+        if (safePage > 0) {
           final settings = context.read<SettingsProvider>().settings;
           if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
             _jumpWebtoonToPage(safePage);
           }
-        });
-      }
+        }
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -426,26 +508,115 @@ class _ReaderScreenState extends State<ReaderScreen> {
         );
   }
 
+  Future<void> _precacheMangaPage(MangaPage page) async {
+    if (!mounted || page.isLocalFile || page.imageUrl.isEmpty) return;
+    final provider = CachedNetworkImageProvider(
+      WebProxy.proxyImageUrl(page.imageUrl, page.headers),
+      headers: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
+    );
+    Object? loadError;
+    final completer = Completer<void>();
+    late final Timer timeoutTimer;
+    timeoutTimer = Timer(const Duration(seconds: 20), () {
+      _activePrefetchTimers.remove(timeoutTimer);
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('Image prefetch timed out', const Duration(seconds: 20)),
+        );
+      }
+    });
+    _activePrefetchTimers.add(timeoutTimer);
+
+    unawaited(
+      precacheImage(
+        provider,
+        context,
+        onError: (err, _) {
+          loadError = err;
+        },
+      ).then(
+        (_) {
+          timeoutTimer.cancel();
+          _activePrefetchTimers.remove(timeoutTimer);
+          if (!completer.isCompleted) {
+            if (loadError != null) {
+              completer.completeError(loadError!);
+            } else {
+              completer.complete();
+            }
+          }
+        },
+        onError: (Object err, StackTrace st) {
+          timeoutTimer.cancel();
+          _activePrefetchTimers.remove(timeoutTimer);
+          if (!completer.isCompleted) {
+            completer.completeError(err, st);
+          }
+        },
+      ),
+    );
+    return completer.future;
+  }
+
   void _prefetchUpcomingPages(int fromIndex) {
     if (!mounted || _pages.isEmpty) return;
-    final end = (fromIndex + AppConstants.prefetchAheadCount)
-        .clamp(0, _pages.length - 1);
+    final settings = context.read<SettingsProvider>().settings;
+    final aheadCount = settings.prefetchAheadCount;
+    if (aheadCount <= 0) return;
 
-    for (var i = fromIndex + 1; i <= end; i++) {
-      final page = _pages[i];
-      if (page.isLocalFile || page.imageUrl.isEmpty) continue;
-      if (_prefetchedUrls.contains(page.imageUrl)) continue;
-      _prefetchedUrls.add(page.imageUrl);
+    _prefetcher.prefetchFrom(
+      anchorIndex: fromIndex,
+      aheadCount: aheadCount,
+    );
 
-      final provider = CachedNetworkImageProvider(
-        WebProxy.proxyImageUrl(page.imageUrl, page.headers),
-        headers: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
-      );
-      unawaited(
-        precacheImage(provider, context).catchError((_) {
-          _prefetchedUrls.remove(page.imageUrl);
-        }),
-      );
+    if (settings.prefetchNextChapter &&
+        _hasNextChapter &&
+        (_pages.length - 1 - fromIndex) <= 5) {
+      unawaited(_prefetchNextChapterIfNeeded());
+    }
+  }
+
+  Future<void> _prefetchNextChapterIfNeeded() async {
+    if (!mounted || !_hasNextChapter) return;
+    final currentChapterIdx = _chapterIndex;
+    final nextChapter = widget.chapters[currentChapterIdx + 1];
+    final nextUrl = nextChapter.url;
+
+    final alreadyCached = _prefetchedChapterPages[nextUrl];
+    if (alreadyCached != null) {
+      _prefetcher.setNextChapterPages(alreadyCached, count: 3);
+      return;
+    }
+    if (_prefetchingChapterUrls.contains(nextUrl)) return;
+
+    // Skip network fetch if next chapter is already downloaded offline.
+    final downloadProvider = context.read<DownloadProvider>();
+    final localPaths = downloadProvider.getVerifiedLocalPaths(
+      widget.manga,
+      nextChapter,
+    );
+    if (localPaths != null && localPaths.isNotEmpty) return;
+
+    _prefetchingChapterUrls.add(nextUrl);
+    try {
+      final registry = context.read<SettingsProvider>().sourceRegistry;
+      final source = registry.resolve(widget.manga.sourceId);
+      final nextPages = await source
+          .getPageImages(nextUrl)
+          .timeout(const Duration(seconds: 18));
+      if (!mounted || nextPages.isEmpty) return;
+      // Keep memory map bounded to at most 2 upcoming chapters.
+      if (_prefetchedChapterPages.length >= 2) {
+        _prefetchedChapterPages.remove(_prefetchedChapterPages.keys.first);
+      }
+      _prefetchedChapterPages[nextUrl] = nextPages;
+      if (_chapterIndex == currentChapterIdx) {
+        _prefetcher.setNextChapterPages(nextPages, count: 3);
+      }
+    } catch (_) {
+      // Background next-chapter warmup is best-effort; never surface errors.
+    } finally {
+      _prefetchingChapterUrls.remove(nextUrl);
     }
   }
 
@@ -567,8 +738,150 @@ class _ReaderScreenState extends State<ReaderScreen> {
     } else if (delta > 0 && !_hasNextChapter) {
       _triggerLastPagePrompt(force: true);
     } else if (delta < 0 && _hasPrevChapter) {
-      _loadChapter(_chapterIndex - 1);
+      _loadChapter(_chapterIndex - 1, startAtLastPage: true);
     }
+  }
+
+  void _resetEdgeChapterGesture() {
+    _edgeGestureStartedAtFirst = false;
+    _edgeGestureStartedAtLast = false;
+    _edgePullForward = 0.0;
+    _edgePullBackward = 0.0;
+    _edgeSwitchTriggered = false;
+    if (_edgeChapterHintNotifier.value != null) {
+      _edgeChapterHintNotifier.value = null;
+    }
+  }
+
+  /// Handles edge over-swipe / over-pull in both Manga (`PageView`) and
+  /// Webtoon (`ListView`) modes so flipping past the last page advances to the
+  /// next chapter and flipping back from page 1 lands on the previous chapter's
+  /// last page.
+  bool _handleEdgeChapterScrollNotification(
+    ScrollNotification notification, {
+    required bool isWebtoon,
+    required double doublePageThreshold,
+  }) {
+    if (_isLoading || _pages.isEmpty) return false;
+    if (isWebtoon && (_isWebtoonZoomed || _isWebtoonMultiTouch)) return false;
+    if (!isWebtoon && (_isCurrentPageZoomed || _isMangaMultiTouch)) {
+      return false;
+    }
+    if (notification.depth != 0) return false;
+
+    final metrics = notification.metrics;
+    final threshold = doublePageThreshold;
+
+    if (notification is ScrollStartNotification) {
+      final edgeTolerance = isWebtoon ? 40.0 : 8.0;
+      _edgeGestureStartedAtFirst =
+          metrics.pixels <= metrics.minScrollExtent + edgeTolerance;
+      _edgeGestureStartedAtLast =
+          metrics.pixels >= metrics.maxScrollExtent - edgeTolerance;
+      _edgePullForward = 0.0;
+      _edgePullBackward = 0.0;
+      _edgeSwitchTriggered = false;
+      _edgeChapterHintNotifier.value = null;
+      return false;
+    }
+
+    if (notification is ScrollUpdateNotification) {
+      if (_edgeSwitchTriggered) return false;
+      // For Webtoon, require active finger drag so inertial scroll doesn't skip.
+      if (isWebtoon && notification.dragDetails == null) return false;
+
+      if (_edgeGestureStartedAtLast &&
+          metrics.pixels > metrics.maxScrollExtent) {
+        final over = metrics.pixels - metrics.maxScrollExtent;
+        if (over > _edgePullForward) _edgePullForward = over;
+        if (_edgePullForward >= threshold) {
+          _edgeChapterHintNotifier.value =
+              _hasNextChapter ? '放開切換至下一話' : '已是最後一話最後一頁';
+        } else if (_edgePullForward > 14 && _hasNextChapter) {
+          _edgeChapterHintNotifier.value = '繼續滑動切換至下一話';
+        }
+      } else if (_edgeGestureStartedAtFirst &&
+          metrics.pixels < metrics.minScrollExtent) {
+        final over = metrics.minScrollExtent - metrics.pixels;
+        if (over > _edgePullBackward) _edgePullBackward = over;
+        if (_edgePullBackward >= threshold && _hasPrevChapter) {
+          _edgeChapterHintNotifier.value = '放開回到上一話尾頁';
+        } else if (_edgePullBackward > 14 && _hasPrevChapter) {
+          _edgeChapterHintNotifier.value = '繼續滑動回到上一話尾頁';
+        }
+      }
+      return false;
+    }
+
+    if (notification is OverscrollNotification) {
+      if (_edgeSwitchTriggered) return false;
+      if (isWebtoon && notification.dragDetails == null) return false;
+
+      if (_edgeGestureStartedAtLast && notification.overscroll > 0) {
+        _edgePullForward += notification.overscroll;
+        if (_edgePullForward >= threshold) {
+          _edgeChapterHintNotifier.value =
+              _hasNextChapter ? '放開切換至下一話' : '已是最後一話最後一頁';
+        } else if (_edgePullForward > 14 && _hasNextChapter) {
+          _edgeChapterHintNotifier.value = '繼續滑動切換至下一話';
+        }
+      } else if (_edgeGestureStartedAtFirst && notification.overscroll < 0) {
+        _edgePullBackward += -notification.overscroll;
+        if (_edgePullBackward >= threshold && _hasPrevChapter) {
+          _edgeChapterHintNotifier.value = '放開回到上一話尾頁';
+        } else if (_edgePullBackward > 14 && _hasPrevChapter) {
+          _edgeChapterHintNotifier.value = '繼續滑動回到上一話尾頁';
+        }
+      }
+      return false;
+    }
+
+    if (notification is UserScrollNotification &&
+        notification.direction == ScrollDirection.idle) {
+      if (!_edgeSwitchTriggered) {
+        if (_edgeGestureStartedAtLast && _edgePullForward >= threshold) {
+          _edgeSwitchTriggered = true;
+          _edgeChapterHintNotifier.value = null;
+          if (_hasNextChapter) {
+            _loadChapter(_chapterIndex + 1);
+          } else {
+            _triggerLastPagePrompt(force: true);
+          }
+        } else if (_edgeGestureStartedAtFirst &&
+            _edgePullBackward >= threshold &&
+            _hasPrevChapter) {
+          _edgeSwitchTriggered = true;
+          _edgeChapterHintNotifier.value = null;
+          _loadChapter(_chapterIndex - 1, startAtLastPage: true);
+        }
+      }
+      return false;
+    }
+
+    if (notification is ScrollEndNotification) {
+      final forward = _edgePullForward;
+      final backward = _edgePullBackward;
+      final startedAtLast = _edgeGestureStartedAtLast;
+      final startedAtFirst = _edgeGestureStartedAtFirst;
+      final alreadyTriggered = _edgeSwitchTriggered;
+      _resetEdgeChapterGesture();
+
+      if (alreadyTriggered) return false;
+      if (startedAtLast && forward >= threshold) {
+        _edgeSwitchTriggered = true;
+        if (_hasNextChapter) {
+          _loadChapter(_chapterIndex + 1);
+        } else {
+          _triggerLastPagePrompt(force: true);
+        }
+      } else if (startedAtFirst && backward >= threshold && _hasPrevChapter) {
+        _edgeSwitchTriggered = true;
+        _loadChapter(_chapterIndex - 1, startAtLastPage: true);
+      }
+      return false;
+    }
+
+    return false;
   }
 
   Future<void> _probePageDimensionsForAutoMode(List<MangaPage> pages) async {
@@ -627,6 +940,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _pageController?.dispose();
       _pageController = PageController(
         initialPage: _pageIndexToSlot(_currentPageIndex, doublePage),
+        keepPage: false,
       );
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -698,6 +1012,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _pageController?.dispose();
       _pageController = PageController(
         initialPage: _pageIndexToSlot(_currentPageIndex, doublePage),
+        keepPage: false,
       );
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -713,6 +1028,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _pageController?.dispose();
     _pageController = PageController(
       initialPage: _pageIndexToSlot(_currentPageIndex, next),
+      keepPage: false,
     );
   }
 
@@ -968,13 +1284,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
       final rtl = settings.rightToLeft;
       if (key == LogicalKeyboardKey.arrowRight ||
           key == LogicalKeyboardKey.keyD) {
-        _stepMangaSlot(rtl ? -1 : 1, settings.doublePageSpread);
+        _stepSlot(rtl ? -1 : 1, settings.doublePageSpread);
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.arrowLeft ||
           key == LogicalKeyboardKey.keyA ||
           key == LogicalKeyboardKey.space) {
-        _stepMangaSlot(
+        _stepSlot(
           key == LogicalKeyboardKey.space ? 1 : (rtl ? 1 : -1),
           settings.doublePageSpread,
         );
@@ -993,21 +1309,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
     );
-  }
-
-  void _stepMangaSlot(int delta, bool doublePage) {
-    final controller = _pageController;
-    if (controller == null || !controller.hasClients) return;
-    final current = controller.page?.round() ?? 0;
-    final maxSlot = _spreadCount(doublePage) - 1;
-    final next = (current + delta).clamp(0, maxSlot < 0 ? 0 : maxSlot);
-    if (next != current) {
-      controller.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-      );
-    }
   }
 
   @override
@@ -1073,6 +1374,45 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ),
             ),
+
+          // 3.5 Floating Edge Chapter-Switch Hint while pulling past first/last page
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 72,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<String?>(
+                valueListenable: _edgeChapterHintNotifier,
+                builder: (context, hint, _) {
+                  if (hint == null) return const SizedBox.shrink();
+                  return Center(
+                    child: Container(
+                      key: const ValueKey('reader_edge_chapter_hint'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE614161B),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Text(
+                        hint,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
 
           // 4. Top Immersive Toolbar
           Positioned(
@@ -1209,6 +1549,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
             minScale: 1.0,
             maxScale: 4.0,
             panEnabled: _isWebtoonZoomed,
+            onMultiTouchChanged: (multi) {
+              if (mounted && multi != _isWebtoonMultiTouch) {
+                setState(() => _isWebtoonMultiTouch = multi);
+              }
+            },
             onMouseWheelScroll: (scroll) {
               if (_isWebtoonZoomed) {
                 final m = _webtoonTransformController.value.clone()
@@ -1225,9 +1570,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
             child: Center(
                 child: SizedBox(
                   width: columnWidth,
-                  child: ListView.builder(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) =>
+                        _handleEdgeChapterScrollNotification(
+                      notification,
+                      isWebtoon: true,
+                      doublePageThreshold: 80.0,
+                    ),
+                    child: ListView.builder(
                   controller: _webtoonScrollController,
-                  physics: _isWebtoonZoomed
+                  physics: (_isWebtoonZoomed || _isWebtoonMultiTouch)
                       ? const NeverScrollableScrollPhysics()
                       : null,
                   cacheExtent: 2400,
@@ -1304,6 +1656,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     );
                   },
                 ),
+                  ),
               ),
             ),
           ),
@@ -1340,19 +1693,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final viewport = MediaQuery.of(context).size;
     final isWideDesktop = viewport.width >= 840;
 
-    return NotificationListener<OverscrollNotification>(
-      onNotification: (notification) {
-        if (!_hasNextChapter && notification.overscroll > 12) {
-          _triggerLastPagePrompt(force: true);
-        }
-        return false;
-      },
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) => _handleEdgeChapterScrollNotification(
+        notification,
+        isWebtoon: false,
+        doublePageThreshold: 48.0,
+      ),
       child: Stack(
         children: [
           PageView.builder(
+            key: ValueKey('manga_page_view_${_currentChapter.id}'),
             controller: _pageController,
             reverse: settings.rightToLeft,
-            physics: _isCurrentPageZoomed
+            physics: (_isCurrentPageZoomed || _isMangaMultiTouch)
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             itemCount: totalSlots,
@@ -1371,6 +1724,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   onZoomChanged: (zoomed) {
                     if (mounted && zoomed != _isCurrentPageZoomed) {
                       setState(() => _isCurrentPageZoomed = zoomed);
+                    }
+                  },
+                  onMultiTouchChanged: (multi) {
+                    if (mounted && multi != _isMangaMultiTouch) {
+                      setState(() => _isMangaMultiTouch = multi);
                     }
                   },
                   onWheelStep: (step) => _stepSlot(step, false),
@@ -1394,6 +1752,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 onZoomChanged: (zoomed) {
                   if (mounted && zoomed != _isCurrentPageZoomed) {
                     setState(() => _isCurrentPageZoomed = zoomed);
+                  }
+                },
+                onMultiTouchChanged: (multi) {
+                  if (mounted && multi != _isMangaMultiTouch) {
+                    setState(() => _isMangaMultiTouch = multi);
                   }
                 },
                 onMouseWheelScroll: (scroll) {
@@ -1493,7 +1856,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         children: [
           Text(
             _hasNextChapter
-                ? '已閱讀完畢：${_currentChapter.title}'
+                ? '已閱讀完畢：${_currentChapter.title}\n（繼續上拉或點擊切換下一話）'
                 : '已到達最後一話的最後一頁（${_currentChapter.title}）',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70, fontSize: 14),
@@ -2024,6 +2387,7 @@ class _ZoomableSpreadPage extends StatefulWidget {
     this.enableDoubleTapZoom = true,
     this.doubleTapZoomScale = 2.0,
     this.onZoomChanged,
+    this.onMultiTouchChanged,
     this.onMouseWheelScroll,
   });
 
@@ -2031,6 +2395,7 @@ class _ZoomableSpreadPage extends StatefulWidget {
   final bool enableDoubleTapZoom;
   final double doubleTapZoomScale;
   final ValueChanged<bool>? onZoomChanged;
+  final ValueChanged<bool>? onMultiTouchChanged;
   final ValueChanged<PointerScrollEvent>? onMouseWheelScroll;
 
   @override
@@ -2092,6 +2457,7 @@ class _ZoomableSpreadPageState extends State<_ZoomableSpreadPage> {
             minScale: 1.0,
             maxScale: 4.0,
             panEnabled: _isZoomed,
+            onMultiTouchChanged: widget.onMultiTouchChanged,
             onMouseWheelScroll: widget.onMouseWheelScroll,
             child: SizedBox.expand(child: widget.child),
           ),

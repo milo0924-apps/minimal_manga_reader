@@ -78,12 +78,14 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
 
-      // Open overlay by tapping center of screen.
+      // Open overlay by tapping center of screen (wait past kDoubleTapTimeout + AnimatedSlide).
       final center = tester.getCenter(find.byType(ReaderScreen));
       await tester.tapAt(center);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 300));
 
       final sliderFinder = find.byKey(const ValueKey('reader_page_slider'));
       expect(sliderFinder, findsOneWidget);
@@ -109,7 +111,7 @@ void main() {
 
       // Release finger -> preview card disappears and reader commits jump.
       await gesture.up();
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(
         find.byKey(const ValueKey('reader_slider_preview_card')),
         findsNothing,

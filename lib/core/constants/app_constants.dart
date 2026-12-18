@@ -4,8 +4,8 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.5.22';
-  static const int appBuildNumber = 33;
+  static const String appVersion = '1.5.23';
+  static const int appBuildNumber = 34;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
@@ -85,8 +85,8 @@ class AppConstants {
   static const String mangaDexUserAgent =
       'MinimalMangaReader/0.1 (personal-use)';
 
-  /// Number of upcoming pages to pre-fetch in the Reader.
-  static const int prefetchAheadCount = 3;
+  /// Default number of upcoming pages to pre-fetch in the Reader.
+  static const int prefetchAheadCount = 10;
 
   /// Hive box names.
   static const String bookshelfBoxName = 'bookshelf_box';

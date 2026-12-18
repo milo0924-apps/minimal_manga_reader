@@ -23,6 +23,7 @@ class ReaderZoomablePage extends StatefulWidget {
     this.enableDoubleTapZoom = true,
     this.doubleTapZoomScale = 2.0,
     this.onZoomChanged,
+    this.onMultiTouchChanged,
     this.onWheelStep,
   });
 
@@ -33,6 +34,7 @@ class ReaderZoomablePage extends StatefulWidget {
   final bool enableDoubleTapZoom;
   final double doubleTapZoomScale;
   final ValueChanged<bool>? onZoomChanged;
+  final ValueChanged<bool>? onMultiTouchChanged;
   final ValueChanged<int>? onWheelStep;
 
   @override
@@ -100,6 +102,7 @@ class _ReaderZoomablePageState extends State<ReaderZoomablePage> {
             minScale: 1.0,
             maxScale: 4.0,
             panEnabled: _isZoomed,
+            onMultiTouchChanged: widget.onMultiTouchChanged,
             onMouseWheelScroll: (scroll) {
               if (_isZoomed) {
                 final m = _controller.value.clone()

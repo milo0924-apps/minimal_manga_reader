@@ -148,6 +148,17 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(doubleTapZoomScale: clamped));
   }
 
+  Future<void> setPrefetchAheadCount(int count) async {
+    final clamped = count.clamp(0, 30);
+    if (_settings.prefetchAheadCount == clamped) return;
+    await _update(_settings.copyWith(prefetchAheadCount: clamped));
+  }
+
+  Future<void> setPrefetchNextChapter(bool value) async {
+    if (_settings.prefetchNextChapter == value) return;
+    await _update(_settings.copyWith(prefetchNextChapter: value));
+  }
+
   Future<void> setBrightness(double value) async {
     final clamped = value.clamp(0.25, 1.0);
     if ((_settings.brightness - clamped).abs() < 0.005) return;

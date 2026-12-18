@@ -665,6 +665,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ],
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Text(
+              '預先載入後面頁數',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              settings.prefetchAheadCount == 0
+                  ? '已關閉'
+                  : '後 ${settings.prefetchAheadCount} 頁',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '閱讀時按順序在背景預載後續頁面（限流並發避免搶佔目前頁網速），翻頁與條漫捲動更流暢',
+          style: TextStyle(
+            fontSize: 12,
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          key: const ValueKey('settings_prefetch_count_chips'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final count in const [0, 3, 6, 10, 15, 20])
+              PillChip(
+                label: count == 0 ? '關閉' : '$count 頁',
+                selected: settings.prefetchAheadCount == count,
+                showCheckmark: true,
+                fontSize: 12.5,
+                horizontalPadding: 12,
+                verticalPadding: 6,
+                onTap: () => settingsProvider.setPrefetchAheadCount(count),
+              ),
+          ],
+        ),
+        SwitchListTile(
+          key: const ValueKey('settings_prefetch_next_chapter_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('自動預載下一話'),
+          subtitle: const Text('讀到本章倒數 5 頁時先載入下一話目錄與前 3 頁，換話零等待'),
+          value: settings.prefetchNextChapter,
+          onChanged: settingsProvider.setPrefetchNextChapter,
+        ),
         ListTile(
           key: const ValueKey('settings_web_home_tile'),
           contentPadding: EdgeInsets.zero,

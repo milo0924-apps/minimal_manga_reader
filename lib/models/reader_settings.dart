@@ -115,6 +115,8 @@ class ReaderSettings {
     this.doublePageSpread = false,
     this.enableDoubleTapZoom = true,
     this.doubleTapZoomScale = 2.0,
+    this.prefetchAheadCount = AppConstants.prefetchAheadCount,
+    this.prefetchNextChapter = true,
     this.brightness = 1.0,
     this.showBrightnessBar = true,
     this.showPageBar = true,
@@ -168,6 +170,12 @@ class ReaderSettings {
 
   /// Target zoom scale when double-tap zoom is triggered (1.25x .. 4.0x).
   final double doubleTapZoomScale;
+
+  /// Number of upcoming manga pages to pre-fetch in background (0 = off, up to 20).
+  final int prefetchAheadCount;
+
+  /// Whether to pre-fetch the next chapter's page list & initial images near chapter end.
+  final bool prefetchNextChapter;
 
   /// Software brightness multiplier inside Reader UI (0.25 = dimmest, 1.0 = full).
   final double brightness;
@@ -323,6 +331,8 @@ class ReaderSettings {
     bool? doublePageSpread,
     bool? enableDoubleTapZoom,
     double? doubleTapZoomScale,
+    int? prefetchAheadCount,
+    bool? prefetchNextChapter,
     double? brightness,
     bool? showBrightnessBar,
     bool? showPageBar,
@@ -366,6 +376,8 @@ class ReaderSettings {
       doublePageSpread: doublePageSpread ?? this.doublePageSpread,
       enableDoubleTapZoom: enableDoubleTapZoom ?? this.enableDoubleTapZoom,
       doubleTapZoomScale: doubleTapZoomScale ?? this.doubleTapZoomScale,
+      prefetchAheadCount: prefetchAheadCount ?? this.prefetchAheadCount,
+      prefetchNextChapter: prefetchNextChapter ?? this.prefetchNextChapter,
       brightness: brightness ?? this.brightness,
       showBrightnessBar: showBrightnessBar ?? this.showBrightnessBar,
       showPageBar: showPageBar ?? this.showPageBar,
@@ -423,6 +435,8 @@ class ReaderSettings {
         'doublePageSpread': doublePageSpread,
         'enableDoubleTapZoom': enableDoubleTapZoom,
         'doubleTapZoomScale': doubleTapZoomScale,
+        'prefetchAheadCount': prefetchAheadCount,
+        'prefetchNextChapter': prefetchNextChapter,
         'brightness': brightness,
         'showBrightnessBar': showBrightnessBar,
         'showPageBar': showPageBar,
@@ -580,6 +594,11 @@ class ReaderSettings {
       doubleTapZoomScale:
           ((json['doubleTapZoomScale'] as num?)?.toDouble() ?? 2.0)
               .clamp(1.25, 4.0),
+      prefetchAheadCount:
+          ((json['prefetchAheadCount'] as num?)?.toInt() ??
+                  AppConstants.prefetchAheadCount)
+              .clamp(0, 30),
+      prefetchNextChapter: json['prefetchNextChapter'] as bool? ?? true,
       brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0)
           .clamp(0.25, 1.0),
       showBrightnessBar: json['showBrightnessBar'] as bool? ?? true,
