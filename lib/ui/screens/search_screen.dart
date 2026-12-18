@@ -998,6 +998,21 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
+bool _hasKnownAuthor(String author) {
+  final trimmed = author.trim();
+  if (trimmed.isEmpty) return false;
+  const placeholders = {
+    '未知作者',
+    '未知畫師',
+    '未知画师',
+    '未知',
+    'unknown',
+    'n/a',
+    '-',
+  };
+  return !placeholders.contains(trimmed.toLowerCase());
+}
+
 class _SearchGridCard extends StatelessWidget {
   const _SearchGridCard({
     required this.manga,
@@ -1131,9 +1146,16 @@ class _SearchGridCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               ChineseConverter.convert(
-                manga.shortUpdatedDate != null
-                    ? '${manga.author} · ${manga.shortUpdatedDate}'
-                    : manga.author,
+                () {
+                  final hasAuthor = _hasKnownAuthor(manga.author);
+                  final lead = hasAuthor ? manga.author : manga.status;
+                  if (manga.shortUpdatedDate != null) {
+                    return lead.isNotEmpty
+                        ? '$lead · ${manga.shortUpdatedDate}'
+                        : '更新 ${manga.shortUpdatedDate}';
+                  }
+                  return lead;
+                }(),
                 preferTraditional: context
                     .watch<SettingsProvider>()
                     .settings
@@ -1242,9 +1264,15 @@ class _SearchResultTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     ChineseConverter.convert(
-                      manga.normalizedUpdatedDate != null
-                          ? '${manga.author} · ${manga.status} · 更新 ${manga.normalizedUpdatedDate}'
-                          : '${manga.author} · ${manga.status}',
+                      () {
+                        final parts = <String>[
+                          if (_hasKnownAuthor(manga.author)) manga.author,
+                          if (manga.status.isNotEmpty) manga.status,
+                          if (manga.normalizedUpdatedDate != null)
+                            '更新 ${manga.normalizedUpdatedDate}',
+                        ];
+                        return parts.join(' · ');
+                      }(),
                       preferTraditional: context
                           .watch<SettingsProvider>()
                           .settings

@@ -1,7 +1,37 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minimal_manga_reader/core/crypto/lz_string_helper.dart';
 import 'package:minimal_manga_reader/sources/manhuagui_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
+
+class _StubHtmlAdapter implements HttpClientAdapter {
+  _StubHtmlAdapter(this.htmlByUrl);
+
+  final Map<String, String> htmlByUrl;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final url = options.uri.toString();
+    final html = htmlByUrl[url] ?? '';
+    return ResponseBody.fromBytes(
+      utf8.encode(html),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   group('LzStringHelper & ManhuaguiSource', () {
@@ -79,6 +109,87 @@ void main() {
       expect(src, isNotNull);
       expect(src!.baseUrl, 'https://www.manhuagui.com');
       expect(registry.shortLabelFor('manhuagui'), '漫畫櫃');
+    });
+
+    test('searchManga parses Traditional Chinese tw.manhuagui.com search results including authors', () async {
+      const twSearchHtml = '''
+<div class="book-result">
+  <ul>
+    <li class="cf">
+      <div class="book-cover">
+        <a class="bcover" href="/comic/7580/" title="一拳超人">
+          <img src="//cf.mhgui.com/cpic/m/7580.jpg" alt="一拳超人"/>
+          <span class="tt">更新至第290話</span>
+        </a>
+      </div>
+      <div class="book-detail">
+        <dl>
+          <dt><a href="/comic/7580/" title="一拳超人">一拳超人</a></dt>
+          <dd class="status">
+            <span><strong>狀態：</strong><span class="red">連載中</span></span>
+            <span>最近于 [ <span class="red">2026-12-17 20:25</span> ]</span>
+          </dd>
+          <dd class="tags">
+            <span><strong>類型：</strong><a href="/list/rexue/">熱血</a><em>,</em><a href="/list/gaoxiao/">搞笑</a></span>
+          </dd>
+          <dd class="tags">
+            <span><strong>作者：</strong><a href="/author/277/" title="村田雄介">村田雄介</a><em>,</em><a href="/author/4793/" title="one">one</a></span>
+          </dd>
+          <dd class="intro"><strong>簡介：</strong>最強光頭英雄的故事。[詳情]</dd>
+        </dl>
+      </div>
+    </li>
+  </ul>
+</div>
+''';
+
+      final dio = Dio();
+      dio.httpClientAdapter = _StubHtmlAdapter({
+        'https://tw.manhuagui.com/s/%E4%B8%80%E6%8B%B3%E8%B6%85%E4%BA%BA_p1.html':
+            twSearchHtml,
+      });
+      final source = ManhuaguiSource(
+        baseUrl: 'https://tw.manhuagui.com',
+        dio: dio,
+      );
+
+      final results = await source.searchManga('一拳超人');
+      expect(results, hasLength(1));
+      final m = results.first;
+      expect(m.title, '一拳超人');
+      expect(m.author, '村田雄介 / one');
+      expect(m.status, '連載中');
+      expect(m.tags, ['熱血', '搞笑']);
+      expect(m.description, '最強光頭英雄的故事。');
+      expect(m.lastUpdatedAt, '2026-12-17');
+    });
+
+    test('getMangaDetail parses Traditional Chinese tw.manhuagui.com author and tags', () async {
+      const twDetailHtml = '''
+<div class="book-title"><h1>一拳超人</h1></div>
+<p class="hcover"><img src="//cf.mhgui.com/cpic/b/7580.jpg"/><span class="text">更新至：第290話</span></p>
+<ul class="detail-list cf">
+  <li><span><strong>漫畫劇情：</strong><a href="/list/rexue/">熱血</a></span></li>
+  <li><span><strong>漫畫作者：</strong><a href="/author/277/">村田雄介</a>、<a href="/author/4793/">ONE</a></span></li>
+  <li class="status"><span><strong>漫畫狀態：</strong><span class="red">連載中</span>更新於：2026-12-17</span></li>
+</ul>
+<div id="intro-cut">最強光頭英雄的故事。</div>
+''';
+
+      final dio = Dio();
+      dio.httpClientAdapter = _StubHtmlAdapter({
+        'https://tw.manhuagui.com/comic/7580/': twDetailHtml,
+      });
+      final source = ManhuaguiSource(
+        baseUrl: 'https://tw.manhuagui.com',
+        dio: dio,
+      );
+
+      final detail = await source.getMangaDetail('https://tw.manhuagui.com/comic/7580/');
+      expect(detail.author, '村田雄介 / ONE');
+      expect(detail.tags, ['熱血']);
+      expect(detail.status, '連載中');
+      expect(detail.lastUpdatedAt, '2026-12-17');
     });
   });
 }

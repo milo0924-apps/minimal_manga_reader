@@ -397,7 +397,7 @@ class ManhuaguiSource extends MangaSource {
     );
 
     final authorSection = RegExp(
-      r'''<strong>漫画作者[：:]</strong>([\s\S]*?)</span>''',
+      r'''<strong>(?:漫[画畫])?作者[：:]</strong>([\s\S]*?)</span>''',
     ).firstMatch(html)?.group(1) ??
         '';
     final authors = RegExp(r'<a[^>]*>([^<]+)</a>')
@@ -407,7 +407,7 @@ class ManhuaguiSource extends MangaSource {
         .toList();
 
     final tagSection = RegExp(
-      r'''<strong>漫画剧情[：:]</strong>([\s\S]*?)</span>''',
+      r'''<strong>漫[画畫][剧劇]情[：:]</strong>([\s\S]*?)</span>''',
     ).firstMatch(html)?.group(1) ??
         '';
     final tags = RegExp(r'<a[^>]*>([^<]+)</a>')
@@ -579,13 +579,13 @@ class ManhuaguiSource extends MangaSource {
       );
 
       final statusText = RegExp(
-        r'''<strong>状态[：:]</strong>\s*<span[^>]*>([^<]+)</span>''',
+        r'''<strong>[状狀][态態][：:]</strong>\s*<span[^>]*>([^<]+)</span>''',
       ).firstMatch(block)?.group(1)?.trim() ??
           '';
       final status = statusText.contains('完') ? '已完結' : '連載中';
 
       final authorSection =
-          RegExp(r'<strong>作者[：:]</strong>([\s\S]*?)</span>')
+          RegExp(r'<strong>(?:漫[画畫])?作者[：:]</strong>([\s\S]*?)</span>')
               .firstMatch(block)
               ?.group(1) ??
               '';
@@ -596,7 +596,7 @@ class ManhuaguiSource extends MangaSource {
           .toList();
 
       final tagSection =
-          RegExp(r'<strong>类型[：:]</strong>([\s\S]*?)</span>')
+          RegExp(r'<strong>[类類]型[：:]</strong>([\s\S]*?)</span>')
               .firstMatch(block)
               ?.group(1) ??
               '';
@@ -611,8 +611,8 @@ class ManhuaguiSource extends MangaSource {
               ?.group(1) ??
           '';
       final intro = _stripHtml(introRaw)
-          .replaceFirst(RegExp(r'^简介[：:]\s*'), '')
-          .replaceAll(RegExp(r'\[详情\]$'), '')
+          .replaceFirst(RegExp(r'^[简簡]介[：:]\s*'), '')
+          .replaceAll(RegExp(r'\[[详詳]情\]$'), '')
           .trim();
 
       final searchDate = ChapterClassifier.maxDate([
