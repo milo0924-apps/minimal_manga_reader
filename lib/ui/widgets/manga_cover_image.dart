@@ -287,6 +287,36 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
       }
     }
 
+    // Native fallback: if direct cover fetch failed for Cloudflare-proxied CDNs
+    // (e.g. cf.mhgui.com / i.hamreus.com on blocked mobile networks), try the
+    // Cloudflare Worker edge proxy automatically.
+    if (recovered == null && !kIsWeb) {
+      final cfFallbackUrl = WebProxy.buildCloudflareFallbackUrl(
+        url,
+        headers: _effectiveHeaders,
+      );
+      if (cfFallbackUrl != null) {
+        try {
+          final response = await _fallbackDio.get<List<int>>(
+            cfFallbackUrl,
+            options: Options(
+              headers: const {'Accept': _safeAccept},
+              responseType: ResponseType.bytes,
+            ),
+          );
+          if ((response.statusCode ?? 0) == 200 && response.data != null) {
+            final bytes = Uint8List.fromList(response.data!);
+            if (_looksLikeImageBytes(bytes)) {
+              recovered = bytes;
+            }
+          }
+        } catch (e) {
+          lastTag = _summarizeError(e);
+          lastDetail = '$e';
+        }
+      }
+    }
+
     if (!mounted) return;
     if (recovered != null) {
       _cachePut(url, recovered);

@@ -185,9 +185,18 @@ class _MangaPageImageState extends State<MangaPageImage> {
   @override
   Widget build(BuildContext context) {
     final slices = JmComicDescrambler.sliceCountFromUrl(widget.imageUrl);
-    final effectiveUrl = WebProxy.proxyImageUrl(widget.imageUrl, widget.headers);
+    final nativeCfFallback = (!kIsWeb && _autoRetryCount >= 1)
+        ? WebProxy.buildCloudflareFallbackUrl(
+            widget.imageUrl,
+            headers: widget.headers,
+          )
+        : null;
+    final effectiveUrl = nativeCfFallback ??
+        WebProxy.proxyImageUrl(widget.imageUrl, widget.headers);
     final effectiveHeaders =
-        (kIsWeb || widget.headers.isEmpty) ? null : widget.headers;
+        (kIsWeb || nativeCfFallback != null || widget.headers.isEmpty)
+            ? null
+            : widget.headers;
     final cacheKey = '${effectiveUrl}_g$_retryGeneration';
 
     if (slices <= 1) {

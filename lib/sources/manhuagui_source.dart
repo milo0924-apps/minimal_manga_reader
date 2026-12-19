@@ -28,8 +28,11 @@ class ManhuaguiSource extends MangaSource {
   ManhuaguiSource({
     String baseUrl = AppConstants.defaultManhuaguiBaseUrl,
     Dio? dio,
+    bool? enableCloudflareFallback,
   })  : _baseUrl = _normalizeBaseUrl(baseUrl),
-        _isInjectedDio = dio != null {
+        _isInjectedDio = dio != null,
+        _enableCloudflareFallback =
+            enableCloudflareFallback ?? (!kIsWeb && dio == null) {
     _dio = dio ??
         WebProxy.createDio(
           BaseOptions(
@@ -48,11 +51,14 @@ class ManhuaguiSource extends MangaSource {
       '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
   static const Duration _minRequestInterval = Duration(milliseconds: 350);
   static const Duration _htmlCacheTtl = Duration(seconds: 6);
+  static const Duration _cloudflareStickinessTtl = Duration(minutes: 10);
 
   late final Dio _dio;
   final bool _isInjectedDio;
+  final bool _enableCloudflareFallback;
   String _baseUrl;
   DateTime? _lastRequestAt;
+  DateTime? _preferCloudflareProxyUntil;
   final Map<String, Future<String>> _inFlightHtml = {};
   final Map<String, ({String html, DateTime fetchedAt})> _htmlCache = {};
 
@@ -705,12 +711,57 @@ class ManhuaguiSource extends MangaSource {
     return future;
   }
 
+  Future<String?> _tryFetchViaCloudflareProxy(
+    String targetUrl, {
+    String? referer,
+  }) async {
+    final proxyUrl = WebProxy.buildCloudflareFallbackUrl(
+      targetUrl,
+      headers: _pageHeaders(referer: referer),
+    );
+    if (proxyUrl == null) return null;
+    try {
+      final response = await _dio.get<String>(
+        proxyUrl,
+        options: Options(
+          headers: const {
+            'Accept':
+                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+          responseType: ResponseType.plain,
+        ),
+      );
+      if (response.statusCode == 200 && (response.data?.isNotEmpty ?? false)) {
+        _preferCloudflareProxyUntil =
+            DateTime.now().add(_cloudflareStickinessTtl);
+        return response.data;
+      }
+    } catch (_) {
+      // Fall through so caller can report the original error or try next candidate.
+    }
+    return null;
+  }
+
   Future<String> _fetchHtmlUncached(String url, {String? referer}) async {
     final candidates = <String>[
       url,
-      if (!_isInjectedDio && alternateMirrorUrl(url) != null)
+      if ((!_isInjectedDio || _enableCloudflareFallback) &&
+          alternateMirrorUrl(url) != null)
         alternateMirrorUrl(url)!,
     ];
+
+    // If direct connections recently aborted/failed on this network (e.g. mobile 5G
+    // ECONNABORTED), try the Cloudflare Worker proxy first to avoid repeated delays.
+    var triedCloudflareFirst = false;
+    if (!kIsWeb &&
+        _enableCloudflareFallback &&
+        _preferCloudflareProxyUntil != null &&
+        DateTime.now().isBefore(_preferCloudflareProxyUntil!)) {
+      triedCloudflareFirst = true;
+      final proxied = await _tryFetchViaCloudflareProxy(url, referer: referer);
+      if (proxied != null) return proxied;
+      _preferCloudflareProxyUntil = null;
+    }
 
     Object? lastError;
     var sawProxyTimeoutOrGateway = false;
@@ -719,7 +770,9 @@ class ManhuaguiSource extends MangaSource {
       final targetUri = Uri.tryParse(targetUrl);
       final targetReferer = hostIdx == 0
           ? referer
-          : (targetUri != null ? '${targetUri.scheme}://${targetUri.host}/' : referer);
+          : (targetUri != null
+              ? '${targetUri.scheme}://${targetUri.host}/'
+              : referer);
 
       // On Web, try each mirror once so blocked origins fail fast (~10–18s) instead of spinning 60s+.
       final maxAttempts = (_isInjectedDio || kIsWeb) ? 1 : 2;
@@ -744,13 +797,18 @@ class ManhuaguiSource extends MangaSource {
             break;
           }
         } catch (e) {
-          if (e is DioException &&
-              (e.type == DioExceptionType.connectionTimeout ||
-                  e.type == DioExceptionType.receiveTimeout ||
-                  e.type == DioExceptionType.connectionError)) {
+          final isConnectionAbort = e is DioException &&
+              (e.type == DioExceptionType.connectionError ||
+                  e.type == DioExceptionType.connectionTimeout ||
+                  e.type == DioExceptionType.receiveTimeout);
+          if (isConnectionAbort) {
             sawProxyTimeoutOrGateway = true;
           }
           lastError = e;
+          // Connection resets/aborts (e.g. errno 103) won't heal in 650ms; fail over fast.
+          if (e is DioException && e.type == DioExceptionType.connectionError) {
+            break;
+          }
         }
 
         if (attempt + 1 < maxAttempts) {
@@ -758,6 +816,24 @@ class ManhuaguiSource extends MangaSource {
             Duration(milliseconds: 650 * (attempt + 1)),
           );
         }
+      }
+    }
+
+    // Native Android/desktop automatic fallback to Cloudflare Worker when direct
+    // connections to both www.manhuagui.com and tw.manhuagui.com fail.
+    if (!kIsWeb && _enableCloudflareFallback && !triedCloudflareFirst) {
+      for (final candidate in candidates) {
+        final targetUri = Uri.tryParse(candidate);
+        final targetReferer = candidate == url
+            ? referer
+            : (targetUri != null
+                ? '${targetUri.scheme}://${targetUri.host}/'
+                : referer);
+        final proxied = await _tryFetchViaCloudflareProxy(
+          candidate,
+          referer: targetReferer,
+        );
+        if (proxied != null) return proxied;
       }
     }
 

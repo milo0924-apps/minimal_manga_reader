@@ -4,8 +4,43 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minimal_manga_reader/core/crypto/lz_string_helper.dart';
+import 'package:minimal_manga_reader/core/network/web_proxy.dart';
 import 'package:minimal_manga_reader/sources/manhuagui_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
+
+class _AbortDirectFallbackCfAdapter implements HttpClientAdapter {
+  _AbortDirectFallbackCfAdapter(this.cfHtml);
+
+  final String cfHtml;
+  final List<String> requestedUrls = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final url = options.uri.toString();
+    requestedUrls.add(url);
+    if (url.startsWith(WebProxy.cloudflareProxyEndpoint)) {
+      return ResponseBody.fromBytes(
+        utf8.encode(cfHtml),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        },
+      );
+    }
+    throw DioException(
+      requestOptions: options,
+      type: DioExceptionType.connectionError,
+      message: 'Software caused connection abort (errno = 103)',
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 class _StubHtmlAdapter implements HttpClientAdapter {
   _StubHtmlAdapter(this.htmlByUrl);
@@ -190,6 +225,63 @@ void main() {
       expect(detail.tags, ['熱血']);
       expect(detail.status, '連載中');
       expect(detail.lastUpdatedAt, '2026-12-17');
+    });
+
+    test('WebProxy.buildCloudflareFallbackUrl builds Worker URL only for Cloudflare-proxied hosts', () {
+      final mhUrl = WebProxy.buildCloudflareFallbackUrl(
+        'https://i.hamreus.com/ps1/demo/001.jpg?e=1&m=2',
+        headers: const {'Referer': 'https://www.manhuagui.com/'},
+      );
+      expect(mhUrl, isNotNull);
+      expect(mhUrl, startsWith('${WebProxy.cloudflareProxyEndpoint}?'));
+      expect(mhUrl, contains('i.hamreus.com'));
+      expect(mhUrl, contains('ref='));
+
+      expect(
+        WebProxy.buildCloudflareFallbackUrl(mhUrl!),
+        isNull,
+      );
+      expect(
+        WebProxy.buildCloudflareFallbackUrl('https://api.mangadex.org/manga'),
+        isNull,
+      );
+    });
+
+    test('ManhuaguiSource automatically falls back to Cloudflare Worker on direct connection abort and sticks', () async {
+      const sampleListHtml = '''
+<ul id="contList">
+  <li>
+    <a class="bcover" href="/comic/7580/" title="一拳超人">
+      <img src="//cf.mhgui.com/cpic/b/7580.jpg" alt="一拳超人"/>
+      <span class="tt">更新至第290話</span>
+    </a>
+    <span class="updateon">更新于：2026-12-18<em>9.0</em></span>
+  </li>
+</ul>
+''';
+
+      final adapter = _AbortDirectFallbackCfAdapter(sampleListHtml);
+      final dio = Dio()..httpClientAdapter = adapter;
+      final source = ManhuaguiSource(
+        baseUrl: 'https://www.manhuagui.com',
+        dio: dio,
+        enableCloudflareFallback: true,
+      );
+
+      // First call: direct www + tw abort -> automatically recovers via Cloudflare Worker.
+      final first = await source.browseManga();
+      expect(first, hasLength(1));
+      expect(first.first.title, '一拳超人');
+      expect(adapter.requestedUrls.length, 3);
+      expect(adapter.requestedUrls[0], contains('www.manhuagui.com/list/view.html'));
+      expect(adapter.requestedUrls[1], contains('tw.manhuagui.com/list/view.html'));
+      expect(adapter.requestedUrls[2], startsWith(WebProxy.cloudflareProxyEndpoint));
+
+      // Second call (page 2): sticks directly to Cloudflare Worker without re-hitting aborted hosts.
+      final second = await source.browseManga(page: 2);
+      expect(second, hasLength(1));
+      expect(adapter.requestedUrls.length, 4);
+      expect(adapter.requestedUrls[3], startsWith(WebProxy.cloudflareProxyEndpoint));
     });
   });
 }

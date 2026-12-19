@@ -57,6 +57,33 @@ class WebProxy {
     return buildProxyUrl(url, headers: headers);
   }
 
+  /// Builds a Cloudflare Worker fallback URL for hosts listed in
+  /// [shouldUseCloudflareProxy] (e.g. Manhuagui / Hamreus / Bilinovel) so
+  /// Android/native builds can automatically recover when a mobile carrier or
+  /// Wi-Fi network resets or blocks direct connections (`ECONNABORTED` / timeout).
+  /// Returns `null` for non-Cloudflare-proxied hosts or already-proxied URLs.
+  static String? buildCloudflareFallbackUrl(
+    String targetUrl, {
+    Map<String, dynamic>? headers,
+  }) {
+    final trimmed = targetUrl.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith(cloudflareProxyEndpoint) ||
+        trimmed.startsWith(proxyEndpoint) ||
+        trimmed.startsWith('data:')) {
+      return null;
+    }
+    final normalized = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      return null;
+    }
+    if (!shouldUseCloudflareProxy(uri)) {
+      return null;
+    }
+    return buildProxyUrl(normalized, headers: headers);
+  }
+
   /// Pure URL builder exposed for deterministic unit testing.
   static String buildProxyUrl(
     String targetUrl, {
