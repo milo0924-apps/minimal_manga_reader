@@ -128,6 +128,7 @@ class ReaderSettings {
     this.bookshelfSortOrder = BookshelfSortOrder.recentlyRead,
     this.chapterGridColumns = 1,
     this.acceptedDarkMangaWarning = false,
+    this.hideDarkManga = false,
     this.hasSeenWebOnboarding = false,
     this.darkMangaShowThumbnails = true,
     this.darkThumbnailSize = DarkThumbnailSize.medium,
@@ -202,6 +203,9 @@ class ReaderSettings {
 
   /// Whether the user has accepted the 18+ adult content warning before entering Dark Manga mode.
   final bool acceptedDarkMangaWarning;
+
+  /// When true, hides the Dark Manga mode entry button on the Bookshelf to prevent accidental taps or shoulder-surfing.
+  final bool hideDarkManga;
 
   /// Whether the first-time Web/PWA onboarding prompt has already been shown.
   final bool hasSeenWebOnboarding;
@@ -344,6 +348,7 @@ class ReaderSettings {
     BookshelfSortOrder? bookshelfSortOrder,
     int? chapterGridColumns,
     bool? acceptedDarkMangaWarning,
+    bool? hideDarkManga,
     bool? hasSeenWebOnboarding,
     bool? darkMangaShowThumbnails,
     DarkThumbnailSize? darkThumbnailSize,
@@ -390,6 +395,7 @@ class ReaderSettings {
       chapterGridColumns: chapterGridColumns ?? this.chapterGridColumns,
       acceptedDarkMangaWarning:
           acceptedDarkMangaWarning ?? this.acceptedDarkMangaWarning,
+      hideDarkManga: hideDarkManga ?? this.hideDarkManga,
       hasSeenWebOnboarding:
           hasSeenWebOnboarding ?? this.hasSeenWebOnboarding,
       darkMangaShowThumbnails:
@@ -448,6 +454,7 @@ class ReaderSettings {
         'bookshelfSortOrder': bookshelfSortOrder.name,
         'chapterGridColumns': chapterGridColumns,
         'acceptedDarkMangaWarning': acceptedDarkMangaWarning,
+        'hideDarkManga': hideDarkManga,
         'hasSeenWebOnboarding': hasSeenWebOnboarding,
         'darkMangaShowThumbnails': darkMangaShowThumbnails,
         'darkThumbnailSize': darkThumbnailSize.name,
@@ -630,6 +637,7 @@ class ReaderSettings {
           ((json['chapterGridColumns'] as num?)?.toInt() ?? 1).clamp(1, 5),
       acceptedDarkMangaWarning:
           json['acceptedDarkMangaWarning'] as bool? ?? false,
+      hideDarkManga: json['hideDarkManga'] as bool? ?? false,
       hasSeenWebOnboarding: json['hasSeenWebOnboarding'] as bool? ?? false,
       darkMangaShowThumbnails:
           json['darkMangaShowThumbnails'] as bool? ?? true,

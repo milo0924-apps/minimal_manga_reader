@@ -19,6 +19,7 @@ import 'package:minimal_manga_reader/sources/manga_source.dart';
 import 'package:minimal_manga_reader/sources/nhentai_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 import 'package:minimal_manga_reader/sources/wnacg_source.dart';
+import 'package:minimal_manga_reader/ui/screens/bookshelf_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/manga_detail_screen.dart';
 import 'package:minimal_manga_reader/ui/screens/search_screen.dart';
 import 'package:minimal_manga_reader/ui/widgets/manga_page_image.dart';
@@ -608,6 +609,65 @@ void main() {
       );
       await tester.pump();
       expect(find.byType(MangaPageImage), findsOneWidget);
+    });
+
+    testWidgets(
+        'hideDarkManga hides Dark Manga pill on Bookshelf and exits darkManga mode cleanly',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      final registry = SourceRegistry();
+      final settings = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      await settings.setAcceptedDarkMangaWarning(true);
+      await settings.setContentMode(AppContentMode.darkManga);
+      expect(settings.contentMode, AppContentMode.darkManga);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: settings),
+            ChangeNotifierProvider.value(value: bookshelf),
+          ],
+          child: const MaterialApp(
+            home: BookshelfScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('bookshelf_mode_darkManga')),
+        findsOneWidget,
+      );
+
+      await settings.setHideDarkManga(true);
+      await tester.pumpAndSettle();
+
+      expect(settings.settings.hideDarkManga, isTrue);
+      expect(settings.contentMode, AppContentMode.manga);
+      expect(
+        find.byKey(const ValueKey('bookshelf_mode_darkManga')),
+        findsNothing,
+      );
+
+      // Persists across JSON roundtrip
+      final restored = ReaderSettings.fromJson(settings.settings.toJson());
+      expect(restored.hideDarkManga, isTrue);
+
+      // Re-enabling restores the entry pill
+      await settings.setHideDarkManga(false);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bookshelf_mode_darkManga')),
+        findsOneWidget,
+      );
     });
   });
 }

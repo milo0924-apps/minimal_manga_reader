@@ -719,6 +719,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: settings.prefetchNextChapter,
           onChanged: settingsProvider.setPrefetchNextChapter,
         ),
+        SwitchListTile(
+          key: const ValueKey('settings_hide_dark_manga_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('隱藏暗黑漫書架'),
+          subtitle: const Text('開啟後將隱藏書架頂部的「暗黑漫」入口（收藏與紀錄不會刪除，隨時可在此重新開啟）'),
+          value: settings.hideDarkManga,
+          onChanged: settingsProvider.setHideDarkManga,
+        ),
         ListTile(
           key: const ValueKey('settings_web_home_tile'),
           contentPadding: EdgeInsets.zero,

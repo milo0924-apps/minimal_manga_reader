@@ -89,6 +89,7 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setContentMode(AppContentMode mode) async {
+    if (mode == AppContentMode.darkManga && _settings.hideDarkManga) return;
     if (_settings.contentMode == mode) return;
     _sourceRegistry.setContentMode(mode);
     await _update(_settings.copyWith(contentMode: mode));
@@ -208,6 +209,21 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setAcceptedDarkMangaWarning(bool value) async {
     if (_settings.acceptedDarkMangaWarning == value) return;
     await _update(_settings.copyWith(acceptedDarkMangaWarning: value));
+  }
+
+  Future<void> setHideDarkManga(bool value) async {
+    if (_settings.hideDarkManga == value) return;
+    if (value && _settings.contentMode == AppContentMode.darkManga) {
+      _sourceRegistry.setContentMode(AppContentMode.manga);
+      await _update(
+        _settings.copyWith(
+          hideDarkManga: true,
+          contentMode: AppContentMode.manga,
+        ),
+      );
+      return;
+    }
+    await _update(_settings.copyWith(hideDarkManga: value));
   }
 
   Future<void> setHasSeenWebOnboarding(bool value) async {

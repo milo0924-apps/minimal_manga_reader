@@ -299,16 +299,18 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                           onTap: () => selectMode(AppContentMode.anime),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _ModeSwitchPill(
-                          key: const ValueKey('bookshelf_mode_darkManga'),
-                          icon: Icons.dark_mode_rounded,
-                          label: '暗黑漫',
-                          selected: contentMode == AppContentMode.darkManga,
-                          onTap: () => selectMode(AppContentMode.darkManga),
+                      if (!settings.hideDarkManga) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _ModeSwitchPill(
+                            key: const ValueKey('bookshelf_mode_darkManga'),
+                            icon: Icons.dark_mode_rounded,
+                            label: '暗黑漫',
+                            selected: contentMode == AppContentMode.darkManga,
+                            onTap: () => selectMode(AppContentMode.darkManga),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
