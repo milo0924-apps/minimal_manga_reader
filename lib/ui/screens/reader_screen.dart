@@ -124,7 +124,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Timer? _autoScrollTimer;
 
   PageController? _pageController;
-  final ScrollController _webtoonScrollController = ScrollController();
+  ScrollController _webtoonScrollController =
+      ScrollController(keepScrollOffset: false);
   final TransformationController _webtoonTransformController =
       TransformationController();
   TapDownDetails? _webtoonDoubleTapDetails;
@@ -388,6 +389,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
+  void _replaceWebtoonScrollController() {
+    final old = _webtoonScrollController;
+    old.removeListener(_onWebtoonScroll);
+    _webtoonScrollController = ScrollController(keepScrollOffset: false)
+      ..addListener(_onWebtoonScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      old.dispose();
+    });
+  }
+
   Future<void> _loadChapter(
     int chapterIndex, {
     int targetPage = 0,
@@ -398,6 +409,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _hasShownLastPagePrompt = false;
     _lastPagePromptAt = null;
     _resetEdgeChapterGesture();
+    _resetWebtoonZoom();
     setState(() {
       _chapterIndex = chapterIndex;
       _isLoading = true;
@@ -458,6 +470,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         initialPage: _pageIndexToSlot(safePage, doublePage),
         keepPage: false,
       );
+      if (_webtoonScrollController.hasClients ||
+          _webtoonScrollController.initialScrollOffset != 0.0) {
+        _replaceWebtoonScrollController();
+      }
       _prefetcher.setChapter(fetchedPages);
 
       _sliderPreviewPageNotifier.value = null;
@@ -474,9 +490,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _prefetchUpcomingPages(safePage);
-        if (safePage > 0) {
-          final settings = context.read<SettingsProvider>().settings;
-          if (_effectiveReadingMode(settings) == ReadingMode.webtoon) {
+        final settings = context.read<SettingsProvider>().settings;
+        if (_effectiveReadingMode(settings) == ReadingMode.webtoon &&
+            _webtoonScrollController.hasClients) {
+          if (safePage == 0) {
+            _webtoonScrollController.jumpTo(0.0);
+          } else {
             _jumpWebtoonToPage(safePage);
           }
         }
@@ -1578,6 +1597,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       doublePageThreshold: 80.0,
                     ),
                     child: ListView.builder(
+                  key: ValueKey('webtoon_list_${_currentChapter.id}'),
                   controller: _webtoonScrollController,
                   physics: (_isWebtoonZoomed || _isWebtoonMultiTouch)
                       ? const NeverScrollableScrollPhysics()

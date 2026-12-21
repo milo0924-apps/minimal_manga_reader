@@ -31,6 +31,20 @@ class _TwoChapterFakeSource extends MockMangaSource {
   }
 }
 
+class _TwoChapterWebUrlFakeSource extends MockMangaSource {
+  @override
+  Future<List<MangaPage>> getPageImages(String chapterUrl) async {
+    final prefix = chapterUrl.endsWith('/ch1') ? 'c1' : 'c2';
+    return List<MangaPage>.generate(
+      3,
+      (i) => MangaPage(
+        index: i,
+        imageUrl: 'https://fake.example.com/$prefix/p${i + 1}.jpg',
+      ),
+    );
+  }
+}
+
 class _FakeFlipRegistry extends SourceRegistry {
   _FakeFlipRegistry(this._fake) : super(initialSourceId: 'mock');
 
@@ -250,6 +264,88 @@ void main() {
         find.byKey(const ValueKey('reader_last_page_snackbar')),
         findsNothing,
       );
+    });
+
+    testWidgets(
+        'Webtoon mode resets scroll offset to top (Page 1) when advancing from near-bottom of Chapter 1 to Chapter 2',
+        (tester) async {
+      final storage = MemoryLocalStorageService();
+      final registry = _FakeFlipRegistry(_TwoChapterWebUrlFakeSource());
+      final settings = SettingsProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      await settings.setReadingMode(ReadingMode.webtoon);
+      await settings.setPrefetchAheadCount(0);
+      await settings.setPrefetchNextChapter(false);
+
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+      final downloads = DownloadProvider(
+        downloadService: MemoryDownloadService(),
+        sourceRegistry: registry,
+      );
+
+      // Use a realistic mobile viewport so 3 x 460px page placeholders + footer overflow vertically.
+      tester.view.physicalSize = const Size(400, 500);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+            ChangeNotifierProvider<BookshelfProvider>.value(value: bookshelf),
+            ChangeNotifierProvider<DownloadProvider>.value(value: downloads),
+          ],
+          child: const MaterialApp(
+            home: ReaderScreen(
+              manga: manga,
+              chapters: chapters,
+              initialChapterIndex: 0,
+              initialPageIndex: 0,
+              saveProgress: false,
+            ),
+          ),
+        ),
+      );
+      // Use bounded pumps because MangaPageImage placeholders contain repeating spinners.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Scroll Chapter 1 ListView down near the bottom.
+      final ch1ListFinder = find.byKey(const ValueKey('webtoon_list_ch1'));
+      expect(ch1ListFinder, findsOneWidget);
+      final ch1List = tester.widget<ListView>(ch1ListFinder);
+      final ch1Controller = ch1List.controller!;
+      expect(ch1Controller.keepScrollOffset, isFalse);
+      expect(ch1Controller.position.maxScrollExtent, greaterThan(400));
+      ch1Controller.jumpTo(ch1Controller.position.maxScrollExtent);
+      await tester.pump();
+      expect(ch1Controller.position.pixels, greaterThan(400));
+
+      // Tap the "閱讀下一話" button in the chapter-end footer.
+      final nextChapterBtn = find.widgetWithText(FilledButton, '閱讀下一話');
+      expect(nextChapterBtn, findsOneWidget);
+      await tester.ensureVisible(nextChapterBtn);
+      await tester.pump();
+      await tester.tap(nextChapterBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      // Chapter 2 ListView must mount freshly with a new ScrollController at offset 0.0 (Page 1 / 3),
+      // NOT inherit Chapter 1's bottom scroll offset or fling momentum.
+      final ch2ListFinder = find.byKey(const ValueKey('webtoon_list_ch2'));
+      expect(ch2ListFinder, findsOneWidget);
+      final ch2List = tester.widget<ListView>(ch2ListFinder);
+      expect(ch2List.controller, isNot(same(ch1Controller)));
+      expect(ch2List.controller!.keepScrollOffset, isFalse);
+      expect(ch2List.controller!.position.pixels, 0.0);
+      expect(find.text('1 / 3'), findsOneWidget);
     });
   });
 }
