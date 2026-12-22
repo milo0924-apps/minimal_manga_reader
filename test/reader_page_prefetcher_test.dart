@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:minimal_manga_reader/core/network/web_proxy.dart';
 import 'package:minimal_manga_reader/core/reader/reader_page_prefetcher.dart';
 import 'package:minimal_manga_reader/models/manga_page.dart';
 import 'package:minimal_manga_reader/models/reader_settings.dart';
@@ -179,6 +180,38 @@ void main() {
         'prefetchAheadCount': 999,
       });
       expect(clamped.prefetchAheadCount, 30);
+    });
+
+    test(
+        'WebProxy.resolveImageRequest shares sticky Cloudflare Worker routing for Manhuagui pages and prefetch',
+        () {
+      WebProxy.clearCloudflarePreference();
+      addTearDown(WebProxy.clearCloudflarePreference);
+
+      const pageUrl = 'https://i.hamreus.com/ps1/demo/001.jpg?e=1&m=2';
+      const headers = {'Referer': 'https://www.manhuagui.com/'};
+
+      // Before fallback: direct URL + headers
+      final direct = WebProxy.resolveImageRequest(pageUrl, headers);
+      expect(direct.isProxied, isFalse);
+      expect(direct.url, pageUrl);
+      expect(direct.headers, headers);
+
+      // Once Manhuagui HTML (or any cover/page) activates Cloudflare Worker fallback:
+      WebProxy.markCloudflarePreferredFor('https://www.manhuagui.com/list/view.html');
+      final proxied = WebProxy.resolveImageRequest(pageUrl, headers);
+      expect(proxied.isProxied, isTrue);
+      expect(proxied.url, startsWith('${WebProxy.cloudflareProxyEndpoint}?'));
+      expect(proxied.url, contains('i.hamreus.com'));
+      expect(proxied.headers, isNull);
+
+      // Non-Cloudflare hosts (e.g. MangaDex) remain direct.
+      final dex = WebProxy.resolveImageRequest(
+        'https://uploads.mangadex.org/data/abc/1.jpg',
+        const {},
+      );
+      expect(dex.isProxied, isFalse);
+      expect(dex.url, 'https://uploads.mangadex.org/data/abc/1.jpg');
     });
   });
 }

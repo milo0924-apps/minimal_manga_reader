@@ -734,6 +734,10 @@ class ManhuaguiSource extends MangaSource {
       if (response.statusCode == 200 && (response.data?.isNotEmpty ?? false)) {
         _preferCloudflareProxyUntil =
             DateTime.now().add(_cloudflareStickinessTtl);
+        WebProxy.markCloudflarePreferredFor(
+          targetUrl,
+          ttl: _cloudflareStickinessTtl,
+        );
         return response.data;
       }
     } catch (_) {

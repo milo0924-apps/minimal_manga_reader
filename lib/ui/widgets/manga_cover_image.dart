@@ -308,6 +308,7 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
             final bytes = Uint8List.fromList(response.data!);
             if (_looksLikeImageBytes(bytes)) {
               recovered = bytes;
+              WebProxy.markCloudflarePreferredFor(url);
             }
           }
         } catch (e) {

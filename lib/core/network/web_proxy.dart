@@ -10,6 +10,68 @@ class WebProxy {
   static const String proxyEndpoint = '/api/proxy';
   static const String cloudflareProxyEndpoint =
       'https://mmr-proxy.tobytoman24.workers.dev';
+  static DateTime? _preferCloudflareUntil;
+
+  /// Records that direct native connections to a Cloudflare-proxied host (e.g.
+  /// `manhuagui.com` / `i.hamreus.com` / `cf.mhgui.com`) failed on the current
+  /// network so subsequent HTML, cover, page, and prefetch requests go straight
+  /// through the Cloudflare Worker edge proxy without waiting for timeouts.
+  static void markCloudflarePreferredFor(
+    String targetUrl, {
+    Duration ttl = const Duration(minutes: 10),
+  }) {
+    final trimmed = targetUrl.trim();
+    final normalized = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !shouldUseCloudflareProxy(uri)) return;
+    _preferCloudflareUntil = DateTime.now().add(ttl);
+  }
+
+  /// Clears sticky native Cloudflare Worker routing (mainly for tests).
+  static void clearCloudflarePreference() {
+    _preferCloudflareUntil = null;
+  }
+
+  /// Returns true on native builds while a recent Cloudflare Worker fallback is
+  /// active for hosts matching [shouldUseCloudflareProxy].
+  static bool isCloudflarePreferredFor(String targetUrl) {
+    final until = _preferCloudflareUntil;
+    if (until == null || !DateTime.now().isBefore(until)) {
+      _preferCloudflareUntil = null;
+      return false;
+    }
+    final trimmed = targetUrl.trim();
+    final normalized = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    final uri = Uri.tryParse(normalized);
+    return uri != null && shouldUseCloudflareProxy(uri);
+  }
+
+  /// Resolves the canonical URL & headers used by BOTH `MangaPageImage` and
+  /// `ReaderScreen._precacheMangaPage` so their `imageCache` keys always match.
+  static ({String url, Map<String, String>? headers, bool isProxied})
+      resolveImageRequest(
+    String url, [
+    Map<String, String> headers = const {},
+  ]) {
+    if (kIsWeb) {
+      return (
+        url: buildProxyUrl(url, headers: headers),
+        headers: null,
+        isProxied: true,
+      );
+    }
+    if (isCloudflarePreferredFor(url)) {
+      final cfUrl = buildCloudflareFallbackUrl(url, headers: headers);
+      if (cfUrl != null) {
+        return (url: cfUrl, headers: null, isProxied: true);
+      }
+    }
+    return (
+      url: url,
+      headers: headers.isEmpty ? null : headers,
+      isProxied: false,
+    );
+  }
 
   /// Hosts that natively support browser CORS and do not need proxying on Web.
   static bool _shouldBypassProxy(Uri uri) {

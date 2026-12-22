@@ -161,11 +161,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
       loadImage: _precacheMangaPage,
       maxConcurrency: 3,
     );
-    // Give Flutter's image cache a slightly larger budget (~140 MiB) so
-    // prefetched upcoming pages stay decoded in memory for instant flips.
+    // Give Flutter's image cache a larger budget so a 10–20 page prefetch
+    // window never evicts anchor+1 / anchor+2 from RAM before the user flips.
     final imageCache = PaintingBinding.instance.imageCache;
-    if (imageCache.maximumSizeBytes < 140 << 20) {
-      imageCache.maximumSizeBytes = 140 << 20;
+    final targetMaxBytes = kIsWeb ? (160 << 20) : (240 << 20);
+    if (imageCache.maximumSizeBytes < targetMaxBytes) {
+      imageCache.maximumSizeBytes = targetMaxBytes;
+    }
+    if (imageCache.maximumSize < 120) {
+      imageCache.maximumSize = 120;
     }
     _webtoonScrollController.addListener(_onWebtoonScroll);
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
@@ -527,20 +531,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
         );
   }
 
-  Future<void> _precacheMangaPage(MangaPage page) async {
-    if (!mounted || page.isLocalFile || page.imageUrl.isEmpty) return;
-    final provider = CachedNetworkImageProvider(
-      WebProxy.proxyImageUrl(page.imageUrl, page.headers),
-      headers: (kIsWeb || page.headers.isEmpty) ? null : page.headers,
-    );
+  Future<void> _precacheSingleUrl(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    if (!mounted) return;
+    final provider = CachedNetworkImageProvider(url, headers: headers);
     Object? loadError;
     final completer = Completer<void>();
     late final Timer timeoutTimer;
-    timeoutTimer = Timer(const Duration(seconds: 20), () {
+    timeoutTimer = Timer(const Duration(seconds: 18), () {
       _activePrefetchTimers.remove(timeoutTimer);
       if (!completer.isCompleted) {
         completer.completeError(
-          TimeoutException('Image prefetch timed out', const Duration(seconds: 20)),
+          TimeoutException('Image prefetch timed out', const Duration(seconds: 18)),
         );
       }
     });
@@ -575,6 +579,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
     return completer.future;
+  }
+
+  Future<void> _precacheMangaPage(MangaPage page) async {
+    if (!mounted || page.isLocalFile || page.imageUrl.isEmpty) return;
+    final resolved = WebProxy.resolveImageRequest(page.imageUrl, page.headers);
+    try {
+      await _precacheSingleUrl(resolved.url, headers: resolved.headers);
+    } catch (_) {
+      if (!mounted || kIsWeb || resolved.isProxied) rethrow;
+      final cfUrl = WebProxy.buildCloudflareFallbackUrl(
+        page.imageUrl,
+        headers: page.headers,
+      );
+      if (cfUrl == null) rethrow;
+      await _precacheSingleUrl(cfUrl, headers: null);
+      WebProxy.markCloudflarePreferredFor(page.imageUrl);
+    }
   }
 
   void _prefetchUpcomingPages(int fromIndex) {
@@ -1725,6 +1746,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             key: ValueKey('manga_page_view_${_currentChapter.id}'),
             controller: _pageController,
             reverse: settings.rightToLeft,
+            allowImplicitScrolling: true,
             physics: (_isCurrentPageZoomed || _isMangaMultiTouch)
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
