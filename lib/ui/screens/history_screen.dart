@@ -8,10 +8,24 @@ import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
+import '../widgets/scroll_to_top_fab.dart';
 import 'manga_detail_screen.dart';
 
-class HistoryScreen extends StatelessWidget {
+class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
+
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<HistoryScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   static String _modeNoun(AppContentMode mode) => switch (mode) {
         AppContentMode.novel => '輕小說',
@@ -135,6 +149,10 @@ class HistoryScreen extends StatelessWidget {
             ),
         ],
       ),
+      floatingActionButton: ScrollToTopFab(
+        controller: _scrollController,
+        buttonKey: const ValueKey('history_scroll_to_top_fab'),
+      ),
       body: history.isEmpty
           ? Center(
               child: Column(
@@ -161,6 +179,7 @@ class HistoryScreen extends StatelessWidget {
               ? DesktopContentFrame(
                   maxWidth: 960,
                   child: ListView.separated(
+                    controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
                     itemCount: history.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -244,6 +263,7 @@ class HistoryScreen extends StatelessWidget {
         };
 
         return GridView.builder(
+          controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,

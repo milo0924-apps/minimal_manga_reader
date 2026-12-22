@@ -10,6 +10,7 @@ import '../../providers/settings_provider.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/pill_chip.dart';
+import '../widgets/scroll_to_top_fab.dart';
 import 'manga_detail_screen.dart';
 import 'web_browser_screen.dart';
 
@@ -482,6 +483,10 @@ class _SearchScreenState extends State<SearchScreen> {
             },
           ),
         ],
+      ),
+      floatingActionButton: ScrollToTopFab(
+        controller: _scrollController,
+        buttonKey: const ValueKey('search_scroll_to_top_fab'),
       ),
       body: DesktopContentFrame(
         maxWidth: 1320,

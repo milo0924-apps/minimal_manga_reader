@@ -23,6 +23,8 @@ class MangaPageImage extends StatefulWidget {
     this.height,
     this.placeholder,
     this.errorWidget,
+    this.filterQuality = FilterQuality.medium,
+    this.memCacheWidth,
     this.maxAutoRetries = 3,
     this.retryDelays = const [
       Duration(milliseconds: 1200),
@@ -39,6 +41,15 @@ class MangaPageImage extends StatefulWidget {
   final Widget Function(BuildContext context, String url)? placeholder;
   final Widget Function(BuildContext context, String url, Object error)?
       errorWidget;
+
+  /// Filtering quality used when scaling images. Defaults to [FilterQuality.medium]
+  /// (bilinear + mipmaps) to eliminate screentone Moiré / checkerboard artifacts
+  /// when high-resolution B&W manga pages are displayed as small thumbnails.
+  final FilterQuality filterQuality;
+
+  /// Optional in-memory decode width hint for thumbnail grids (non-Web).
+  /// Disk cache retains the original full-resolution image for ReaderScreen.
+  final int? memCacheWidth;
 
   /// Maximum number of automatic reload attempts after an image load error.
   final int maxAutoRetries;
@@ -208,6 +219,8 @@ class _MangaPageImageState extends State<MangaPageImage> {
         fit: widget.fit,
         width: widget.width,
         height: widget.height,
+        filterQuality: widget.filterQuality,
+        memCacheWidth: widget.memCacheWidth,
         placeholder: widget.placeholder,
         errorWidget: (ctx, url, err) {
           if (_autoRetryCount < widget.maxAutoRetries) {
@@ -230,6 +243,7 @@ class _MangaPageImageState extends State<MangaPageImage> {
       fit: widget.fit,
       width: widget.width,
       height: widget.height,
+      filterQuality: widget.filterQuality,
       placeholder: widget.placeholder != null
           ? widget.placeholder!(context, effectiveUrl)
           : const SizedBox(
@@ -261,6 +275,7 @@ class _DescrambledNetworkImage extends StatefulWidget {
     required this.fit,
     this.width,
     this.height,
+    this.filterQuality = FilterQuality.medium,
     required this.placeholder,
     required this.errorBuilder,
   });
@@ -272,6 +287,7 @@ class _DescrambledNetworkImage extends StatefulWidget {
   final BoxFit fit;
   final double? width;
   final double? height;
+  final FilterQuality filterQuality;
   final Widget placeholder;
   final Widget Function(BuildContext, Object) errorBuilder;
 
@@ -360,6 +376,7 @@ class _DescrambledNetworkImageState extends State<_DescrambledNetworkImage> {
       image: img,
       slices: widget.slices,
       fit: widget.fit,
+      filterQuality: widget.filterQuality,
     );
 
     if (widget.width != null && widget.height != null) {
@@ -396,11 +413,13 @@ class _JmDescramblePainter extends CustomPainter {
     required this.image,
     required this.slices,
     required this.fit,
+    this.filterQuality = FilterQuality.medium,
   });
 
   final ui.Image image;
   final int slices;
   final BoxFit fit;
+  final FilterQuality filterQuality;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -416,7 +435,9 @@ class _JmDescramblePainter extends CustomPainter {
     final scaleX = dstRect.width / imgW;
     final scaleY = dstRect.height / imgH;
 
-    final paint = Paint()..filterQuality = FilterQuality.medium;
+    final paint = Paint()
+      ..filterQuality = filterQuality
+      ..isAntiAlias = false;
     final totalH = image.height;
     final numSlices = slices;
     final rem = totalH % numSlices;
@@ -447,6 +468,7 @@ class _JmDescramblePainter extends CustomPainter {
   bool shouldRepaint(covariant _JmDescramblePainter oldDelegate) {
     return oldDelegate.image != image ||
         oldDelegate.slices != slices ||
-        oldDelegate.fit != fit;
+        oldDelegate.fit != fit ||
+        oldDelegate.filterQuality != filterQuality;
   }
 }

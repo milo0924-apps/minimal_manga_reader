@@ -19,6 +19,7 @@ import '../../sources/nhentai_source.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/manga_page_image.dart';
+import '../widgets/scroll_to_top_fab.dart';
 import 'anime_player_screen.dart';
 import 'novel_reader_screen.dart';
 import 'reader_screen.dart';
@@ -138,6 +139,7 @@ class MangaDetailScreen extends StatefulWidget {
 }
 
 class _MangaDetailScreenState extends State<MangaDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
   late Manga _manga;
   List<Chapter> _chapters = const [];
   bool _isLoading = true;
@@ -159,6 +161,12 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
     super.initState();
     _manga = widget.manga;
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -467,8 +475,6 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
         (darkCredits.artists.isNotEmpty || darkCredits.groups.isNotEmpty);
 
     final isDesktop = MediaQuery.of(context).size.width >= 900;
-    final detailFrameWidth =
-        MediaQuery.of(context).size.width.clamp(0.0, 1140.0);
 
     return Scaffold(
       appBar: AppBar(
@@ -537,11 +543,16 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               ),
             )
           : null,
+      floatingActionButton: ScrollToTopFab(
+        controller: _scrollController,
+        buttonKey: const ValueKey('detail_scroll_to_top_fab'),
+      ),
       body: DesktopContentFrame(
         maxWidth: 1140,
         child: RefreshIndicator(
           onRefresh: _loadData,
           child: CustomScrollView(
+            controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
@@ -1125,71 +1136,88 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                   ),
                 )
               else
-                SliverPadding(
-                  key: const ValueKey('detail_dark_thumbnail_grid'),
-                  padding: EdgeInsets.fromLTRB(
-                    isDesktop ? 24 : 16,
-                    4,
-                    isDesktop ? 24 : 16,
-                    32,
-                  ),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount:
-                          MangaDetailScreen.resolveDarkThumbnailColumns(
-                        detailFrameWidth,
-                        settings.settings.darkThumbnailSize,
+                SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final thumbCols =
+                        MangaDetailScreen.resolveDarkThumbnailColumns(
+                      constraints.crossAxisExtent,
+                      settings.settings.darkThumbnailSize,
+                    );
+                    final thumbSpacing =
+                        settings.settings.darkThumbnailSize ==
+                                DarkThumbnailSize.large
+                            ? 10.0
+                            : 8.0;
+                    final horizPad = isDesktop ? 24.0 : 16.0;
+                    final tileLogicalWidth =
+                        (constraints.crossAxisExtent -
+                                horizPad * 2 -
+                                thumbSpacing * (thumbCols - 1)) /
+                            thumbCols;
+                    final thumbCacheWidth = kIsWeb
+                        ? null
+                        : (tileLogicalWidth *
+                                MediaQuery.devicePixelRatioOf(context) *
+                                1.25)
+                            .round()
+                            .clamp(220, 600);
+
+                    return SliverPadding(
+                      key: const ValueKey('detail_dark_thumbnail_grid'),
+                      padding: EdgeInsets.fromLTRB(
+                        horizPad,
+                        4,
+                        horizPad,
+                        32,
                       ),
-                      mainAxisSpacing:
-                          settings.settings.darkThumbnailSize ==
-                                  DarkThumbnailSize.large
-                              ? 10
-                              : 8,
-                      crossAxisSpacing:
-                          settings.settings.darkThumbnailSize ==
-                                  DarkThumbnailSize.large
-                              ? 10
-                              : 8,
-                      childAspectRatio: 0.70,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, idx) {
-                        final page = _singleChapterPages[idx];
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => _openReader(
-                            chapterIndex: 0,
-                            initialPage: idx,
-                            chapterList: _chapters,
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Container(
-                                  color: colorScheme.surfaceContainerHighest,
-                                  child: MangaPageImage(
-                                    imageUrl: page.imageUrl,
-                                    headers: page.headers,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, __) => const Center(
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                      sliver: SliverGrid(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: thumbCols,
+                          mainAxisSpacing: thumbSpacing,
+                          crossAxisSpacing: thumbSpacing,
+                          childAspectRatio: 0.70,
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, idx) {
+                            final page = _singleChapterPages[idx];
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _openReader(
+                                chapterIndex: 0,
+                                initialPage: idx,
+                                chapterList: _chapters,
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Container(
+                                      color: colorScheme.surfaceContainerHighest,
+                                      child: MangaPageImage(
+                                        imageUrl: page.imageUrl,
+                                        headers: page.headers,
+                                        fit: BoxFit.cover,
+                                        filterQuality: FilterQuality.medium,
+                                        memCacheWidth: thumbCacheWidth,
+                                        placeholder: (_, __) => const Center(
+                                          child: SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (_, __, ___) =>
+                                            const Center(
+                                          child: Icon(
+                                            Icons.broken_image_outlined,
+                                            size: 22,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    errorWidget: (_, __, ___) => const Center(
-                                      child: Icon(
-                                        Icons.broken_image_outlined,
-                                        size: 22,
-                                      ),
-                                    ),
-                                  ),
-                                ),
                                 Positioned(
                                   right: 4,
                                   bottom: 4,
@@ -1221,6 +1249,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
                       childCount: _singleChapterPages.length,
                     ),
                   ),
+                );
+                  },
                 )
             else if (chapterColumns > 1 && !_manga.isNovel)
               SliverPadding(

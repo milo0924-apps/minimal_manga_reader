@@ -9,6 +9,7 @@ import '../../providers/settings_provider.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/pill_chip.dart';
+import '../widgets/scroll_to_top_fab.dart';
 import 'manga_detail_screen.dart';
 import 'web_browser_screen.dart';
 
@@ -20,8 +21,15 @@ class BookshelfScreen extends StatefulWidget {
 }
 
 class _BookshelfScreenState extends State<BookshelfScreen> {
+  final ScrollController _scrollController = ScrollController();
   String? _sourceFilter;
   bool _onlyUpdated = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _handleRefresh(BuildContext context) async {
     final provider = context.read<BookshelfProvider>();
@@ -253,6 +261,10 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
           ),
         ],
       ),
+      floatingActionButton: ScrollToTopFab(
+        controller: _scrollController,
+        buttonKey: const ValueKey('bookshelf_scroll_to_top_fab'),
+      ),
       body: DesktopContentFrame(
         maxWidth: 1320,
         child: Column(
@@ -451,6 +463,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
       return DesktopContentFrame(
         maxWidth: 960,
         child: ListView.separated(
+          controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: favorites.length,
@@ -489,6 +502,7 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
         };
 
         return GridView.builder(
+          controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           physics: const AlwaysScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

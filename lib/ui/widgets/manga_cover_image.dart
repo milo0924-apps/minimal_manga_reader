@@ -404,6 +404,7 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
         child: Image.memory(
           _fallbackBytes!,
           fit: widget.fit,
+          filterQuality: FilterQuality.medium,
           gaplessPlayback: true,
           errorBuilder: (_, __, ___) => _buildErrorBox(context, colorScheme),
         ),
@@ -419,6 +420,7 @@ class _MangaCoverImageState extends State<MangaCoverImage> {
         imageUrl: displayUrl,
         httpHeaders: kIsWeb ? null : _effectiveHeaders,
         fit: widget.fit,
+        filterQuality: FilterQuality.medium,
         fadeInDuration: const Duration(milliseconds: 180),
         placeholder: (context, _) => Container(
           color: colorScheme.surfaceContainerHighest,

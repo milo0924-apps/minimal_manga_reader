@@ -13,6 +13,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import '../widgets/pill_chip.dart';
+import '../widgets/scroll_to_top_fab.dart';
 import '../widgets/web_share_qr_card.dart';
 import 'user_guide_screen.dart';
 import 'web_browser_screen.dart';
@@ -25,6 +26,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final ScrollController _scrollController = ScrollController();
   late final TextEditingController _baseUrlController;
   late final TextEditingController _githubRepoController;
   late final TextEditingController _githubTokenController;
@@ -49,6 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _baseUrlController.dispose();
     _githubRepoController.dispose();
     _githubTokenController.dispose();
@@ -178,11 +181,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('設定')),
+      floatingActionButton: ScrollToTopFab(
+        controller: _scrollController,
+        buttonKey: const ValueKey('settings_scroll_to_top_fab'),
+      ),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
           child: ListView(
+            controller: _scrollController,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
             children: [
               // =================================================================
