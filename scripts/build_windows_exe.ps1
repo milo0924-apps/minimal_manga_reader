@@ -29,14 +29,18 @@ try {
   Write-Host "Built portable ZIP: $zipPath"
 
   # Package Setup EXE if Inno Setup (ISCC.exe) is available
-  $iscc = Get-Command iscc -ErrorAction SilentlyContinue
-  if (-not $iscc) {
-    $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    if (Test-Path $defaultIscc) { $iscc = Get-Item $defaultIscc }
+  [string]$isccExe = ""
+  $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+  if ($cmd -and $cmd.Source) {
+    $isccExe = $cmd.Source
   }
-  if ($iscc) {
+  if (-not $isccExe) {
+    $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+    if (Test-Path $defaultIscc) { $isccExe = $defaultIscc }
+  }
+  if ($isccExe) {
     $verLine = (Select-String -Path (Join-Path $RepoRoot "pubspec.yaml") -Pattern '^version:\s*([^\s+]+)').Matches[0].Groups[1].Value
-    & $iscc.FullName "/DAppVersion=$verLine" "/DReleaseDir=$releaseDir" "/DOutputDir=$distDir" (Join-Path $RepoRoot "scripts\windows_installer.iss")
+    & $isccExe "/DAppVersion=$verLine" "/DReleaseDir=$releaseDir" "/DOutputDir=$distDir" (Join-Path $RepoRoot "scripts\windows_installer.iss")
     Write-Host "Built Setup EXE in: $distDir"
   } else {
     Write-Host "Inno Setup (ISCC.exe) not found locally; skipped Setup EXE packaging."

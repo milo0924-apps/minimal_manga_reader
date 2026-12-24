@@ -192,8 +192,9 @@ jobs:
       - name: Bundle VC++ runtime DLLs & package Portable ZIP + Setup EXE
         shell: pwsh
         run: |
-          $releaseDir = Resolve-Path "build\windows\x64\runner\Release"
-          $distDir = Join-Path (Get-Location) "dist-windows"
+          $ErrorActionPreference = "Stop"
+          $releaseDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $distDir = Join-Path (Get-Location).Path "dist-windows"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 
           # Bundle MSVC runtime DLLs so fresh Windows 10/11 PCs launch cleanly
@@ -212,22 +213,28 @@ jobs:
           Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipPath -Force
 
           # 2. Single-file Windows Setup Installer (.exe) via Inno Setup
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
-          if (-not $iscc) {
-            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-            if (Test-Path $candidate) { $iscc = Get-Item $candidate }
+          [string]$isccExe = ""
+          $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+          if ($cmd -and $cmd.Source) {
+            $isccExe = $cmd.Source
           }
-          if (-not $iscc) {
+          if (-not $isccExe) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $isccExe = $candidate }
+          }
+          if (-not $isccExe) {
             choco install innosetup -y --no-progress
             $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-            if (Test-Path $candidate) { $iscc = Get-Item $candidate }
+            if (Test-Path $candidate) { $isccExe = $candidate }
           }
-          if (-not $iscc) {
+          if (-not $isccExe) {
             throw "Inno Setup compiler (ISCC.exe) unavailable"
           }
+          Write-Host "Using Inno Setup compiler: $isccExe"
 
           $rawVer = (Select-String -Path "pubspec.yaml" -Pattern '^version:\s*([^\s+]+)').Matches[0].Groups[1].Value
-          & $iscc.FullName "/DAppVersion=$rawVer" "/DReleaseDir=$releaseDir" "/DOutputDir=$distDir" "scripts\windows_installer.iss"
+          $issPath = (Resolve-Path "scripts\windows_installer.iss").Path
+          & $isccExe "/DAppVersion=$rawVer" "/DReleaseDir=$releaseDir" "/DOutputDir=$distDir" $issPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           Get-ChildItem $distDir | Format-Table Name, Length
