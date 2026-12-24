@@ -24,6 +24,11 @@ abstract class LocalStorageService {
 
   List<WebBookmark> loadWebBookmarks();
   Future<void> saveWebBookmarks(List<WebBookmark> bookmarks);
+
+  /// Optional device-local key-value slot (never included in manual JSON export
+  /// or cloud settings sync) used for desktop auth session persistence.
+  String? readDeviceLocalValue(String key) => null;
+  Future<void> writeDeviceLocalValue(String key, String? value) async {}
 }
 
 /// Hive-backed local storage (stores JSON strings to avoid build_runner / TypeAdapter boilerplate).
@@ -146,11 +151,24 @@ class HiveLocalStorageService implements LocalStorageService {
       jsonEncode(bookmarks.map((b) => b.toJson()).toList()),
     );
   }
+
+  @override
+  String? readDeviceLocalValue(String key) => _settingsBox.get(key);
+
+  @override
+  Future<void> writeDeviceLocalValue(String key, String? value) async {
+    if (value == null) {
+      await _settingsBox.delete(key);
+    } else {
+      await _settingsBox.put(key, value);
+    }
+  }
 }
 
 /// In-memory storage used for unit and widget tests.
 class MemoryLocalStorageService implements LocalStorageService {
   final Map<String, ReadingProgress> _progress = {};
+  final Map<String, String> _deviceLocal = {};
   ReaderSettings _settings = const ReaderSettings();
   List<String> _history = [];
   List<WebBookmark> _bookmarks = [];
@@ -204,5 +222,17 @@ class MemoryLocalStorageService implements LocalStorageService {
   @override
   Future<void> saveWebBookmarks(List<WebBookmark> bookmarks) async {
     _bookmarks = List<WebBookmark>.from(bookmarks);
+  }
+
+  @override
+  String? readDeviceLocalValue(String key) => _deviceLocal[key];
+
+  @override
+  Future<void> writeDeviceLocalValue(String key, String? value) async {
+    if (value == null) {
+      _deviceLocal.remove(key);
+    } else {
+      _deviceLocal[key] = value;
+    }
   }
 }

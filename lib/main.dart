@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_options.dart';
-import 'services/cloud_sync_service.dart';
+import 'services/desktop_cloud_sync_service.dart';
 import 'services/download_service.dart';
 import 'services/local_storage_service.dart';
 import 'sources/source_registry.dart';
@@ -35,7 +35,7 @@ Future<void> main() async {
     initialContentMode: savedSettings.contentMode,
   );
 
-  final cloudSyncService = FirebaseCloudSyncService();
+  final cloudSyncService = createPlatformCloudSyncService(storage: storage);
 
   runApp(
     MangaReaderApp(

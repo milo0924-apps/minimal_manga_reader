@@ -428,7 +428,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '在 Android 手機與 iPad／iPhone 網頁版登入同一個 Google 帳號，即可自動雙向同步收藏書架、閱讀進度與來源設定（每台裝置將保留各自的閱讀體驗、顯示與外觀主題設定）；各帳號資料彼此完全隔離。',
+                  '在 Android 手機、Windows 電腦版與 iPad／iPhone 網頁版登入同一個 Google 帳號，即可自動雙向同步收藏書架、閱讀進度與來源設定（每台裝置將保留各自的閱讀體驗、顯示與外觀主題設定）；各帳號資料彼此完全隔離。',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.45,

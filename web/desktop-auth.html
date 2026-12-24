@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>極簡漫畫 Windows 版 — Google 帳號授權登入</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, #1b2230 0%, #101216 70%);
+      color: #e8eaed;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 430px;
+      background: #171a21;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(144, 202, 249, 0.14);
+      color: #90caf9;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #a9b2c0;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #90caf9;
+      color: #0b1623;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+    .btn:hover:not(:disabled) { opacity: 0.92; }
+    .btn:active:not(:disabled) { transform: scale(0.99); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status {
+      margin-top: 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      display: none;
+    }
+    .status.info {
+      display: block;
+      background: rgba(144, 202, 249, 0.12);
+      color: #b9deff;
+    }
+    .status.error {
+      display: block;
+      background: rgba(239, 83, 80, 0.14);
+      color: #ffabaa;
+    }
+    .foot {
+      margin-top: 18px;
+      font-size: 11.5px;
+      color: #7c8594;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">極簡漫畫 · Windows 桌面版</div>
+    <h1>連結 Google 帳號同步書架</h1>
+    <p>
+      登入同一個 Google 帳號後，Windows 電腦版將與 Android 手機、iPhone／iPad 網頁版自動雙向同步收藏書架、閱讀進度與來源設定。
+    </p>
+    <button id="loginBtn" class="btn" type="button">
+      使用 Google 帳號登入
+    </button>
+    <div id="statusBox" class="status"></div>
+    <div class="foot">
+      完成授權後會自動安全傳回本機極簡漫畫 Windows 版（127.0.0.1），不會經過任何第三方伺服器。
+    </div>
+  </div>
+
+  <form id="callbackForm" method="POST" style="display:none;">
+    <input type="hidden" name="state" id="f_state" />
+    <input type="hidden" name="idToken" id="f_idToken" />
+    <input type="hidden" name="refreshToken" id="f_refreshToken" />
+    <input type="hidden" name="uid" id="f_uid" />
+    <input type="hidden" name="email" id="f_email" />
+    <input type="hidden" name="displayName" id="f_displayName" />
+    <input type="hidden" name="photoUrl" id="f_photoUrl" />
+  </form>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      setPersistence,
+      browserLocalPersistence,
+    } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const portNum = Number(params.get('port'));
+    const state = (params.get('state') || '').trim();
+    const loginBtn = document.getElementById('loginBtn');
+    const statusBox = document.getElementById('statusBox');
+
+    function setStatus(msg, kind = 'info') {
+      statusBox.textContent = msg;
+      statusBox.className = 'status ' + kind;
+    }
+
+    const validPort = Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535;
+    const validState = /^[a-zA-Z0-9_-]{16,128}$/.test(state);
+
+    if (!validPort || !validState) {
+      loginBtn.disabled = true;
+      setStatus('缺少有效的本機授權參數，請回到極簡漫畫 Windows 版的「設定 → Google 帳號登入」重新點擊登入。', 'error');
+    } else {
+      const app = initializeApp({
+        apiKey: 'AIzaSyBFmPOnZA_OrzQb5e23C6mMjRtAaSyLdcA',
+        appId: '1:73733866899:web:2374701a6de957bfe35466',
+        messagingSenderId: '73733866899',
+        projectId: 'minimal-manga-reader',
+        authDomain: 'minimal-manga-reader.firebaseapp.com',
+        storageBucket: 'minimal-manga-reader.firebasestorage.app',
+      });
+      const auth = getAuth(app);
+      setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+      async function doSignIn() {
+        loginBtn.disabled = true;
+        setStatus('正在開啟 Google 登入視窗，請在彈出視窗選擇您的帳號...', 'info');
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.addScope('email');
+          provider.addScope('profile');
+          provider.setCustomParameters({ prompt: 'select_account' });
+
+          const cred = await signInWithPopup(auth, provider);
+          const user = cred.user;
+          if (!user) {
+            throw new Error('未取得 Google 使用者資料');
+          }
+          const idToken = await user.getIdToken(true);
+          const refreshToken = user.refreshToken || '';
+          if (!idToken || !refreshToken) {
+            throw new Error('未取得完整的 Firebase 授權憑證，請再試一次');
+          }
+
+          setStatus('授權成功！正在安全傳回極簡漫畫 Windows 版...', 'info');
+          const form = document.getElementById('callbackForm');
+          form.action = `http://127.0.0.1:${portNum}/callback`;
+          document.getElementById('f_state').value = state;
+          document.getElementById('f_idToken').value = idToken;
+          document.getElementById('f_refreshToken').value = refreshToken;
+          document.getElementById('f_uid').value = user.uid || '';
+          document.getElementById('f_email').value = user.email || '';
+          document.getElementById('f_displayName').value = user.displayName || '';
+          document.getElementById('f_photoUrl').value = user.photoURL || '';
+          form.submit();
+        } catch (err) {
+          loginBtn.disabled = false;
+          const code = err && err.code ? err.code : '';
+          if (code === 'auth/popup-blocked') {
+            setStatus('瀏覽器封鎖了彈出視窗，請允許彈出視窗後再按一次上方按鈕。', 'error');
+          } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            setStatus('已取消 Google 登入，您可以隨時再點擊上方按鈕重新登入。', 'info');
+          } else {
+            setStatus('Google 登入失敗：' + (err && err.message ? err.message : String(err)), 'error');
+          }
+        }
+      }
+
+      loginBtn.addEventListener('click', doSignIn);
+    }
+  </script>
+</body>
+</html>
