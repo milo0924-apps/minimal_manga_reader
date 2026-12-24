@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -43,6 +44,9 @@ class _InAppUpdateAlertDialog extends StatelessWidget {
     final updateProvider = context.watch<UpdateProvider>();
     final settings = context.read<SettingsProvider>().settings;
 
+    final isWindowsNative = defaultTargetPlatform == TargetPlatform.windows;
+    final platformDownloadUrl =
+        info.bestDownloadUrlForPlatform(defaultTargetPlatform);
     final canDirectInstall = ApkInstaller.isSupported &&
         info.apkDownloadUrl != null &&
         info.apkDownloadUrl!.isNotEmpty;
@@ -195,7 +199,7 @@ class _InAppUpdateAlertDialog extends StatelessWidget {
                           );
                     } else {
                       Navigator.of(context).pop();
-                      await onFallbackOpenUrl(info.bestDownloadUrl);
+                      await onFallbackOpenUrl(platformDownloadUrl);
                     }
                   },
             icon: Icon(
@@ -208,7 +212,7 @@ class _InAppUpdateAlertDialog extends StatelessWidget {
             ),
             label: Text(
               !canDirectInstall
-                  ? '前往下載'
+                  ? (isWindowsNative ? '下載新版 Windows (.exe)' : '前往下載')
                   : isDownloading
                       ? '下載中...'
                       : isDownloaded

@@ -10,6 +10,7 @@ import '../../models/reader_settings.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
+import '../widgets/app_download_card.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/web_onboarding_dialog.dart';
 import '../widgets/web_share_qr_card.dart';
@@ -221,19 +222,74 @@ class _HomeScreenState extends State<HomeScreen> {
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 16),
-                    child: isWideDesktop
-                        ? OutlinedButton.icon(
-                            onPressed: () =>
-                                WebShareQrCard.showFullScreenQrDialog(context),
-                            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                            label: const Text('手機掃碼開啟'),
-                          )
-                        : IconButton(
-                            tooltip: '顯示網頁版 QR Code（手機掃碼開啟）',
-                            onPressed: () =>
-                                WebShareQrCard.showFullScreenQrDialog(context),
-                            icon: const Icon(Icons.qr_code_2_rounded),
-                          ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (kIsWeb) ...[
+                          isWideDesktop
+                              ? FilledButton.tonalIcon(
+                                  key: const ValueKey(
+                                    'desktop_rail_download_windows_btn',
+                                  ),
+                                  onPressed: () async {
+                                    final url =
+                                        await AppDownloadCard.resolveAssetUrl(
+                                      context,
+                                      assetName: AppConstants
+                                          .windowsSetupExeAssetName,
+                                      isWindowsExe: true,
+                                    );
+                                    await ExternalUrlLauncher.openUrl(url);
+                                  },
+                                  icon: const Icon(
+                                    Icons.desktop_windows_rounded,
+                                    size: 17,
+                                  ),
+                                  label: const Text('下載 Windows 版'),
+                                )
+                              : IconButton(
+                                  key: const ValueKey(
+                                    'desktop_rail_download_windows_btn',
+                                  ),
+                                  tooltip: '下載 Windows 專用版 (.exe)',
+                                  onPressed: () async {
+                                    final url =
+                                        await AppDownloadCard.resolveAssetUrl(
+                                      context,
+                                      assetName: AppConstants
+                                          .windowsSetupExeAssetName,
+                                      isWindowsExe: true,
+                                    );
+                                    await ExternalUrlLauncher.openUrl(url);
+                                  },
+                                  icon: const Icon(
+                                    Icons.desktop_windows_rounded,
+                                  ),
+                                ),
+                          const SizedBox(height: 8),
+                        ],
+                        isWideDesktop
+                            ? OutlinedButton.icon(
+                                onPressed: () =>
+                                    WebShareQrCard.showFullScreenQrDialog(
+                                  context,
+                                ),
+                                icon: const Icon(
+                                  Icons.qr_code_2_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('手機掃碼開啟'),
+                              )
+                            : IconButton(
+                                tooltip: '顯示網頁版 QR Code（手機掃碼開啟）',
+                                onPressed: () =>
+                                    WebShareQrCard.showFullScreenQrDialog(
+                                  context,
+                                ),
+                                icon: const Icon(Icons.qr_code_2_rounded),
+                              ),
+                      ],
+                    ),
                   ),
                 ),
               ),

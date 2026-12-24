@@ -17,6 +17,11 @@ class WebPlatformInfo {
 
   static bool get canPromptPwaInstall => false;
 
+  static bool get isWindowsDesktop => false;
+
+  static bool isWindowsUserAgent(String userAgent) =>
+      userAgent.toLowerCase().contains('windows');
+
   static Future<bool> triggerPwaInstall() async => false;
 
   /// Pure helper for classifying any User-Agent string (unit-testable on VM).

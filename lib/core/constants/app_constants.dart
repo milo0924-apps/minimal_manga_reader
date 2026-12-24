@@ -4,13 +4,32 @@ class AppConstants {
   static const String appName = '極簡漫畫';
 
   /// Current installed app version (kept in sync with `pubspec.yaml` and verified by unit tests).
-  static const String appVersion = '1.5.28';
-  static const int appBuildNumber = 39;
+  static const String appVersion = '1.5.29';
+  static const int appBuildNumber = 40;
   static String get fullVersionLabel => 'v$appVersion (Build $appBuildNumber)';
 
   /// Default GitHub repository (`owner/repo`) used for version & release update checks.
   static const String defaultGitHubRepo = 'milo0924-apps/minimal_manga_reader';
   static const String webAppUrl = 'https://minimalmangareader.vercel.app';
+  static const String windowsSetupExeAssetName =
+      'minimal-manga-reader-windows-setup.exe';
+  static const String windowsPortableZipAssetName =
+      'minimal-manga-reader-windows-portable.zip';
+  static const String androidArm64ApkAssetName =
+      'minimal-manga-reader-arm64-v8a.apk';
+
+  static String latestReleasesPageUrl([String repo = defaultGitHubRepo]) {
+    final cleaned = repo.trim().isNotEmpty ? repo.trim() : defaultGitHubRepo;
+    return 'https://github.com/$cleaned/releases/latest';
+  }
+
+  static String latestReleaseAssetUrl(
+    String assetName, [
+    String repo = defaultGitHubRepo,
+  ]) {
+    final cleaned = repo.trim().isNotEmpty ? repo.trim() : defaultGitHubRepo;
+    return 'https://github.com/$cleaned/releases/latest/download/$assetName';
+  }
   static const String contactDiscordHandle = '108_milo';
   static const String contactHelpMessage =
       '使用上有任何問題、建議，或遇到來源失效需要協助，歡迎隨時透過 Discord 聯絡我！';

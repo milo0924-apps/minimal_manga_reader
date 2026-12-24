@@ -12,6 +12,7 @@ import '../../providers/download_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
+import '../widgets/app_download_card.dart';
 import '../widgets/pill_chip.dart';
 import '../widgets/scroll_to_top_fab.dart';
 import '../widgets/web_share_qr_card.dart';
@@ -205,6 +206,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _buildUserGuideBanner(context, colorScheme),
               const SizedBox(height: 10),
               const WebShareQrCard(),
+              const SizedBox(height: 10),
+              const AppDownloadCard(),
               const Divider(height: 28),
 
           // =================================================================

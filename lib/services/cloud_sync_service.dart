@@ -53,7 +53,11 @@ class CloudSyncSnapshot {
     return {
       'schemaVersion': 1,
       'updatedAt': updatedAt.toUtc().toIso8601String(),
-      'device': kIsWeb ? 'web' : 'android',
+      'device': kIsWeb
+          ? 'web'
+          : (defaultTargetPlatform == TargetPlatform.windows
+              ? 'windows'
+              : 'android'),
       'entries': entryMap,
       'deletedAtByKey': deletedAtByKey.map(
         (k, v) => MapEntry(k, v.toUtc().toIso8601String()),

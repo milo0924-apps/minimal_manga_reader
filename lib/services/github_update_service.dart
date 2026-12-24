@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 
 import '../core/chapters/chapter_classifier.dart';
 import '../core/constants/app_constants.dart';
@@ -79,6 +80,8 @@ class AppUpdateInfo {
     required this.releaseNotes,
     required this.releaseUrl,
     this.apkDownloadUrl,
+    this.windowsExeDownloadUrl,
+    this.windowsZipDownloadUrl,
     this.publishedDate,
     required this.checkedAt,
     this.fromRelease = true,
@@ -91,6 +94,8 @@ class AppUpdateInfo {
   final String releaseNotes;
   final String releaseUrl;
   final String? apkDownloadUrl;
+  final String? windowsExeDownloadUrl;
+  final String? windowsZipDownloadUrl;
   final String? publishedDate;
   final DateTime checkedAt;
 
@@ -101,6 +106,23 @@ class AppUpdateInfo {
       (apkDownloadUrl != null && apkDownloadUrl!.isNotEmpty)
           ? apkDownloadUrl!
           : releaseUrl;
+
+  String get bestWindowsDownloadUrl {
+    if (windowsExeDownloadUrl != null && windowsExeDownloadUrl!.isNotEmpty) {
+      return windowsExeDownloadUrl!;
+    }
+    if (windowsZipDownloadUrl != null && windowsZipDownloadUrl!.isNotEmpty) {
+      return windowsZipDownloadUrl!;
+    }
+    return releaseUrl;
+  }
+
+  String bestDownloadUrlForPlatform(TargetPlatform platform) {
+    if (platform == TargetPlatform.windows) {
+      return bestWindowsDownloadUrl;
+    }
+    return bestDownloadUrl;
+  }
 }
 
 class GitHubUpdateException implements Exception {
@@ -188,18 +210,30 @@ class GitHubUpdateService {
     );
 
     String? preferredApkUrl;
+    String? preferredWindowsExeUrl;
+    String? preferredWindowsZipUrl;
     final assets = json['assets'];
     if (assets is List) {
       for (final item in assets) {
         if (item is! Map) continue;
         final name = item['name']?.toString().toLowerCase() ?? '';
         final dl = item['browser_download_url']?.toString().trim() ?? '';
-        if (dl.isEmpty || !name.endsWith('.apk')) continue;
-        if (name.contains('arm64')) {
-          preferredApkUrl = dl;
-          break;
+        if (dl.isEmpty) continue;
+        if (name.endsWith('.apk')) {
+          if (name.contains('arm64')) {
+            preferredApkUrl = dl;
+          } else {
+            preferredApkUrl ??= dl;
+          }
+        } else if (name.endsWith('.exe')) {
+          if (name.contains('setup') || name.contains('windows')) {
+            preferredWindowsExeUrl = dl;
+          } else {
+            preferredWindowsExeUrl ??= dl;
+          }
+        } else if (name.endsWith('.zip') && name.contains('windows')) {
+          preferredWindowsZipUrl ??= dl;
         }
-        preferredApkUrl ??= dl;
       }
     }
 
@@ -213,9 +247,13 @@ class GitHubUpdateService {
           (tagName.isNotEmpty ? tagName : '未知版本'),
       hasUpdate: hasUpdate,
       releaseTitle: title.isNotEmpty ? title : 'GitHub 最新版本',
-      releaseNotes: body.isNotEmpty ? body : '請前往 GitHub Release 頁面查看完整更新說明與下載 APK。',
+      releaseNotes: body.isNotEmpty
+          ? body
+          : '請前往 GitHub Release 頁面查看完整更新說明與下載安裝檔。',
       releaseUrl: htmlUrl,
       apkDownloadUrl: preferredApkUrl,
+      windowsExeDownloadUrl: preferredWindowsExeUrl,
+      windowsZipDownloadUrl: preferredWindowsZipUrl,
       publishedDate: publishedDate,
       checkedAt: DateTime.now(),
       fromRelease: true,

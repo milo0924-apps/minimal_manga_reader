@@ -1,6 +1,16 @@
 # 極簡漫畫閱讀器（Minimal Manga Reader）
 
-個人專屬跨平台 Flutter 漫畫閱讀器，採用 **Source Adapter Pattern** 將 UI / 本地書架與網站資料解析完全解耦。
+個人專屬跨平台 Flutter 漫畫／輕小說／動畫閱讀器，採用 **Source Adapter Pattern** 將 UI / 本地書架與網站資料解析完全解耦。
+
+## 跨平台下載連結（最新正式版）
+
+| 平台 | 建議版本 | 直接下載連結 | 說明 |
+| --- | --- | --- | --- |
+| **Windows 電腦（推薦）** | 安裝檔（`.exe`） | [minimal-manga-reader-windows-setup.exe](https://github.com/milo0924-apps/minimal_manga_reader/releases/latest/download/minimal-manga-reader-windows-setup.exe) | 原生直連，徹底解決網頁版「漫畫櫃」與「嗶哩輕小說」讀取受限問題（免管理員權限一鍵安裝） |
+| **Windows 免安裝版** | 綠色壓縮檔（`.zip`） | [minimal-manga-reader-windows-portable.zip](https://github.com/milo0924-apps/minimal_manga_reader/releases/latest/download/minimal-manga-reader-windows-portable.zip) | 解壓縮後直接執行 `minimal_manga_reader.exe` |
+| **Android 手機／平板** | 64 位元（`arm64-v8a`） | [minimal-manga-reader-arm64-v8a.apk](https://github.com/milo0924-apps/minimal_manga_reader/releases/latest/download/minimal-manga-reader-arm64-v8a.apk) | Z Fold 6 與多數現代 Android 手機首選 |
+| **iPhone / iPad / 網頁版** | Web / Safari PWA | [https://minimalmangareader.vercel.app](https://minimalmangareader.vercel.app) | iOS 建議以 Safari 開啟並「加入主畫面」 |
+| **全部歷史版本** | GitHub Releases | [查看所有版本與更新紀錄](https://github.com/milo0924-apps/minimal_manga_reader/releases/latest) | 每次推送 `main` 自動編譯發佈 |
 
 ## 目前進度：第一步 ＋ 第二步（已完成）
 

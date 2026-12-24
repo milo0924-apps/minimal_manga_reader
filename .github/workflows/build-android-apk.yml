@@ -1,16 +1,17 @@
-name: Build Android APK
+name: Build Android APK & Windows EXE
 
 on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
-    name: Analyze, Test & Build Release APK
+    name: Analyze, Test & Build Android APK
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -164,23 +165,132 @@ jobs:
           path: dist-apks/*.apk
           retention-days: 14
 
-      - name: Publish GitHub Release with APKs
+  build-windows:
+    name: Build Windows Desktop EXE & Portable ZIP
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Enable Windows desktop & install dependencies
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+
+      - name: Build Windows x64 Release
+        shell: pwsh
+        run: flutter build windows --release
+
+      - name: Bundle VC++ runtime DLLs & package Portable ZIP + Setup EXE
+        shell: pwsh
+        run: |
+          $releaseDir = Resolve-Path "build\windows\x64\runner\Release"
+          $distDir = Join-Path (Get-Location) "dist-windows"
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+          # Bundle MSVC runtime DLLs so fresh Windows 10/11 PCs launch cleanly
+          foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+            $dst = Join-Path $releaseDir $dll
+            if (-not (Test-Path $dst)) {
+              $sys = Join-Path $env:WINDIR "System32\$dll"
+              if (Test-Path $sys) {
+                Copy-Item $sys $dst -Force
+              }
+            }
+          }
+
+          # 1. Portable ZIP
+          $zipPath = Join-Path $distDir "minimal-manga-reader-windows-portable.zip"
+          Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipPath -Force
+
+          # 2. Single-file Windows Setup Installer (.exe) via Inno Setup
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = Get-Item $candidate }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = Get-Item $candidate }
+          }
+          if (-not $iscc) {
+            throw "Inno Setup compiler (ISCC.exe) unavailable"
+          }
+
+          $rawVer = (Select-String -Path "pubspec.yaml" -Pattern '^version:\s*([^\s+]+)').Matches[0].Groups[1].Value
+          & $iscc.FullName "/DAppVersion=$rawVer" "/DReleaseDir=$releaseDir" "/DOutputDir=$distDir" "scripts\windows_installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem $distDir | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: minimal-manga-reader-windows
+          path: dist-windows/*
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub Release (APK + Windows EXE)
+    runs-on: ubuntu-latest
+    needs: [ build-android, build-windows ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+
+      - name: Download Android APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: minimal-manga-reader-apk
+          path: release-assets
+
+      - name: Download Windows EXE & Portable ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: minimal-manga-reader-windows
+          path: release-assets
+
+      - name: Publish GitHub Release with Android APKs & Windows EXE
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          ls -lh release-assets/
           RAW_VER=$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | tr -d '\r')
           SEM_VER="${RAW_VER%%+*}"
           BUILD_NUM="${RAW_VER#*+}"
           if [ "$BUILD_NUM" = "$RAW_VER" ]; then BUILD_NUM="1"; fi
           TAG="v${SEM_VER}"
           TITLE="v${SEM_VER} (Build ${BUILD_NUM})"
-          NOTES=$(git log -n 5 --pretty=format:"- %s (%ad)" --date=short)
+          COMMITS=$(git log -n 5 --pretty=format:"- %s (%ad)" --date=short)
+          NOTES=$(cat <<EOF
+          ### 跨平台下載
+          - **Windows 電腦專用安裝檔（推薦，直連解決漫畫櫃讀取問題）**：\`minimal-manga-reader-windows-setup.exe\`
+          - **Windows 免安裝可攜版**：\`minimal-manga-reader-windows-portable.zip\`
+          - **Android 手機（Z Fold 6 / 現代 64 位元推薦）**：\`minimal-manga-reader-arm64-v8a.apk\`
+          - **Android 通用版**：\`minimal-manga-reader-universal.apk\`
+
+          ### 更新內容
+          ${COMMITS}
+          EOF
+          )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Updating existing release $TAG..."
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apks/*.apk --clobber
+            gh release upload "$TAG" release-assets/* --clobber
           else
             echo "Creating new release $TAG..."
-            gh release create "$TAG" dist-apks/*.apk --title "$TITLE" --notes "$NOTES"
+            gh release create "$TAG" release-assets/* --title "$TITLE" --notes "$NOTES"
           fi

@@ -59,6 +59,17 @@ class WebPlatformInfo {
     }
   }
 
+  static bool get isWindowsDesktop {
+    try {
+      return isWindowsUserAgent(_jsUserAgent?.toDart ?? '');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool isWindowsUserAgent(String userAgent) =>
+      userAgent.toLowerCase().contains('windows');
+
   static Future<bool> triggerPwaInstall() async {
     try {
       final promise = _jsTriggerInstallPwa();

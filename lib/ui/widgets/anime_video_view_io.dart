@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/platform/external_url_launcher.dart';
 import '../../core/platform/screen_orientation_helper.dart';
 import '../../core/video/anime_player_html_builder.dart';
 import '../../models/anime_video_source.dart';
@@ -189,10 +191,13 @@ class _AnimeVideoViewState extends State<AnimeVideoView> {
   Widget build(BuildContext context) {
     final controller = _controller;
     if (controller == null) {
+      final isDesktopOs =
+          Platform.isWindows || Platform.isMacOS || Platform.isLinux;
       return Container(
         key: const ValueKey('anime_video_view_placeholder'),
         color: Colors.black,
         alignment: Alignment.center,
+        padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -208,6 +213,15 @@ class _AnimeVideoViewState extends State<AnimeVideoView> {
                   : '影片串流播放器就緒',
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
+            if (isDesktopOs && widget.source.streamUrl.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: () =>
+                    ExternalUrlLauncher.openUrl(widget.source.streamUrl),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('使用系統瀏覽器播放此集'),
+              ),
+            ],
           ],
         ),
       );

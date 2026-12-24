@@ -51,7 +51,46 @@ class _WebOnboardingDialog extends StatefulWidget {
 
 class _WebOnboardingDialogState extends State<_WebOnboardingDialog> {
   bool _isResolvingApk = false;
+  bool _isResolvingWindows = false;
   bool _isTriggeringPwa = false;
+
+  Future<String> _defaultResolveWindowsUrl() async {
+    final settings = context.read<SettingsProvider>().settings;
+    final repo = settings.githubRepo.trim().isNotEmpty
+        ? GitHubUpdateService.normalizeRepoSlug(settings.githubRepo)
+        : AppConstants.defaultGitHubRepo;
+    final directFallback = AppConstants.latestReleaseAssetUrl(
+      AppConstants.windowsSetupExeAssetName,
+      repo,
+    );
+    try {
+      final info = await GitHubUpdateService().checkLatestVersion(
+        repoSlug: repo,
+        token: settings.githubToken,
+      );
+      if (info.bestWindowsDownloadUrl.isNotEmpty) {
+        return info.bestWindowsDownloadUrl;
+      }
+    } catch (_) {}
+    return directFallback;
+  }
+
+  Future<void> _handleDownloadWindows() async {
+    if (_isResolvingWindows) return;
+    setState(() => _isResolvingWindows = true);
+    try {
+      final url = await _defaultResolveWindowsUrl();
+      await ExternalUrlLauncher.openUrl(url);
+      if (!mounted) return;
+      await context.read<SettingsProvider>().setHasSeenWebOnboarding(true);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } finally {
+      if (mounted) {
+        setState(() => _isResolvingWindows = false);
+      }
+    }
+  }
 
   Future<String> _defaultResolveApkUrl() async {
     final settings = context.read<SettingsProvider>().settings;
@@ -232,6 +271,7 @@ class _WebOnboardingDialogState extends State<_WebOnboardingDialog> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
+                  '• Windows 電腦：建議下載「Windows 專用版 (.exe)」，免瀏覽器代理限制，徹底解決漫畫櫃無法讀取問題！\n'
                   '• Apple iPhone / iPad：建議使用 Safari 開啟並「加入主畫面」轉成獨立 App。\n'
                   '• Android 手機 / 平板：建議直接下載安裝原生 APK，體驗最完整。',
                   style: TextStyle(fontSize: 13, height: 1.5),
@@ -283,11 +323,25 @@ class _WebOnboardingDialogState extends State<_WebOnboardingDialog> {
             icon: const Icon(Icons.menu_book_rounded, size: 16),
             label: const Text('使用說明'),
           ),
-          FilledButton.icon(
+          OutlinedButton.icon(
             key: const ValueKey('web_onboarding_android_apk_btn'),
             onPressed: _isResolvingApk ? null : _handleDownloadApk,
             icon: const Icon(Icons.android_rounded, size: 18),
-            label: const Text('下載 Android APK'),
+            label: const Text('Android APK'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('web_onboarding_windows_exe_btn'),
+            onPressed: _isResolvingWindows ? null : _handleDownloadWindows,
+            icon: _isResolvingWindows
+                ? const SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.desktop_windows_rounded, size: 17),
+            label: Text(
+              _isResolvingWindows ? '準備下載...' : '下載 Windows 版 (.exe)',
+            ),
           ),
         ],
       ],

@@ -56,6 +56,8 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
   bool _isExtracting = false;
   late bool _extractAsNovel;
 
+  bool get _useFallbackBrowser => kIsWeb || WebViewPlatform.instance == null;
+
   AppContentMode get _resolvedContentMode =>
       widget.contentMode ??
       (widget.isAnimeMode
@@ -96,7 +98,7 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                   hintText: defaultHome,
                 ),
               ),
-              if (!kIsWeb && _currentUrl.isNotEmpty) ...[
+              if (!_useFallbackBrowser && _currentUrl.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: () {
@@ -164,7 +166,7 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     _currentUrl = _normalizeInputUrl(widget.initialUrl);
     _urlController = TextEditingController(text: _currentUrl);
 
-    if (kIsWeb) return;
+    if (_useFallbackBrowser) return;
 
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -507,12 +509,15 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
     final isBookmarked = bookmarkProvider.isBookmarked(_currentUrl);
     final colorScheme = Theme.of(context).colorScheme;
 
-    if (kIsWeb) {
+    if (_useFallbackBrowser) {
       final bookmarks = bookmarkProvider.bookmarks;
       final savedHome = context
           .watch<SettingsProvider>()
           .settings
           .webHomeUrlFor(_resolvedContentMode);
+      final bannerTitle = kIsWeb
+          ? '網頁版（iOS Safari / PWA）'
+          : '桌面版外部瀏覽器模式（Windows）';
       return Scaffold(
         appBar: AppBar(
           title: const Text('網頁書籤與外部網站'),
@@ -541,10 +546,10 @@ class _WebBrowserScreenState extends State<WebBrowserScreen> {
                   children: [
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            '網頁版（iOS Safari / PWA）',
-                            style: TextStyle(
+                            bannerTitle,
+                            style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../widgets/app_download_card.dart';
 import '../widgets/web_share_qr_card.dart';
 
 class UserGuideScreen extends StatelessWidget {
@@ -108,6 +109,29 @@ class UserGuideScreen extends StatelessWidget {
               _StepItem(
                 step: '4',
                 text: '確認該頁漫畫圖片已顯示後，點擊右下角「提取本頁圖片閱讀」按鈕（輕小說為「提取本頁文字閱讀」），即可一鍵轉入無廣告的原生閱讀器！',
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const AppDownloadCard(compact: true),
+          const SizedBox(height: 14),
+          _GuideCard(
+            icon: Icons.desktop_windows_rounded,
+            title: 'Windows 電腦專用版（.exe）下載與使用說明',
+            subtitle: '直連原生網路，徹底解決網頁版「漫畫櫃」與「嗶哩輕小說」讀取受限問題',
+            colorScheme: colorScheme,
+            children: const [
+              _StepItem(
+                step: '1',
+                text: '點擊上方「下載 Windows 安裝檔 (.exe)」即可取得最新安裝程式（不需系統管理員權限，一鍵安裝並自動建立捷徑）。',
+              ),
+              _StepItem(
+                step: '2',
+                text: '也可選擇「免安裝版 (.zip)」，解壓縮後直接執行資料夾內的 minimal_manga_reader.exe 即可使用。',
+              ),
+              _StepItem(
+                step: '3',
+                text: 'Windows 版直接走本機網路請求，不受瀏覽器 CORS 與雲端代理 IP 限制，漫畫櫃與所有來源皆可快速穩定載入。',
               ),
             ],
           ),
