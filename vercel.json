@@ -8,6 +8,12 @@
       "maxDuration": 30
     }
   },
+  "rewrites": [
+    {
+      "source": "/api/eu-proxy",
+      "destination": "/api/eu-proxy.mjs"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
