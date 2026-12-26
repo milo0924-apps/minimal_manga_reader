@@ -1,15 +1,10 @@
 // Vercel Edge Proxy pinned to Frankfurt, Europe (fra1), relaying through
 // Cloudflare Worker (`mmr-proxy.tobytoman24.workers.dev`) at Cloudflare's
-// Frankfurt (`FRA`) PoP with fast 3.5s retry & Manhuagui mirror failover.
-//
-// Why this works reliably from HKBN / Hong Kong / Asia Wi-Fi:
-// - Direct HKBN/Asia ISP -> Manhuagui / i.hamreus.com: dropped (HTTP 000).
-// - Direct Cloudflare Worker from HK -> runs at HKG PoP -> dropped (HTTP 504).
-// - Direct Vercel fra1 (AWS AS16509) -> Manhuagui drops AWS IPs (HTTP 504).
-// - Vercel fra1 (Frankfurt) -> Cloudflare Worker FRA PoP -> Manhuagui/Hamreus:
-//   Healthy sockets respond in 0.33-0.90s; occasional stalled sockets abort at
-//   3.5s and immediately retry (plus www <-> tw mirror fallback), returning
-//   HTTP 200 well within client timeouts!
+// Frankfurt (`FRA`) PoP with:
+// - Fast 3.8s retry + www/tw mirror failover for small HTML pages.
+// - 10s header timeout + zero-buffer response streaming (`upstream.body`) for
+//   large manga page images (`i.hamreus.com`), preventing 3.8s aborts on
+//   multi-hundred-KB strip-manga pages.
 
 export const config = {
   runtime: 'edge',
@@ -56,11 +51,19 @@ function isManhuaguiOrHamreusHost(hostname) {
   );
 }
 
+function isLikelyImageTarget(targetUrl) {
+  const h = targetUrl.hostname.toLowerCase();
+  if (h === 'hamreus.com' || h.endsWith('.hamreus.com')) return true;
+  if (h === 'cf.mhgui.com') return true;
+  return /\.(jpe?g|png|webp|gif|bmp)(\.webp)?$/i.test(targetUrl.pathname);
+}
+
 function buildMirrorSearchParams(originalParams, targetUrl) {
   const host = targetUrl.hostname.toLowerCase();
   let altHost = null;
   if (host === 'www.manhuagui.com') altHost = 'tw.manhuagui.com';
   else if (host === 'tw.manhuagui.com') altHost = 'www.manhuagui.com';
+  else if (host === 'i.hamreus.com') altHost = 'us.hamreus.com';
   if (!altHost) return null;
 
   const altTarget = new URL(targetUrl.toString());
@@ -96,12 +99,14 @@ function jsonResponse(obj, status = 200) {
   });
 }
 
-async function fetchWithTimeout(url, options, timeoutMs) {
+async function fetchWithHeaderTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
+    // Once response headers arrive, cancel the abort timer so large images
+    // stream to completion without being cut off mid-transfer.
     clearTimeout(timer);
   }
 }
@@ -122,7 +127,7 @@ export default async function handler(request) {
       ok: true,
       service: 'mmr-eu-edge-proxy',
       region: 'fra1',
-      relay: 'cloudflare-fra-v2',
+      relay: 'cloudflare-fra-stream-v3',
     });
   }
 
@@ -154,23 +159,30 @@ export default async function handler(request) {
   const isAlreadyWorker =
     target.hostname.toLowerCase() === 'mmr-proxy.tobytoman24.workers.dev';
   const isManhuaguiFamily = isManhuaguiOrHamreusHost(target.hostname);
+  const isImage = isLikelyImageTarget(target);
 
   let upstream = null;
   let via = 'fra1-cf';
   let lastError = null;
 
   if (!isAlreadyWorker) {
-    // Build fast-retry candidate list:
-    // Healthy FRA -> Manhuagui/Hamreus responses arrive in 0.33-0.90s.
-    // Abort stalled sockets quickly (3.5s) and retry on a fresh socket/mirror!
     const altParams = buildMirrorSearchParams(reqUrl.searchParams, target);
-    const attempts = [
-      { params: reqUrl.searchParams, timeoutMs: 3800, tag: 'fra1-cf-1' },
-      ...(altParams
-        ? [{ params: altParams, timeoutMs: 3800, tag: 'fra1-cf-mirror' }]
-        : [{ params: reqUrl.searchParams, timeoutMs: 4000, tag: 'fra1-cf-2' }]),
-      { params: reqUrl.searchParams, timeoutMs: 4500, tag: 'fra1-cf-3' },
-    ];
+    const attempts = isImage
+      ? [
+          // Large manga images (300KB-1.5MB) need generous header time and
+          // must not be aborted prematurely at 3.8s while downloading.
+          { params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-1' },
+          ...(altParams
+            ? [{ params: altParams, timeoutMs: 10000, tag: 'fra1-cf-img-mirror' }]
+            : [{ params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-2' }]),
+        ]
+      : [
+          { params: reqUrl.searchParams, timeoutMs: 3800, tag: 'fra1-cf-1' },
+          ...(altParams
+            ? [{ params: altParams, timeoutMs: 3800, tag: 'fra1-cf-mirror' }]
+            : [{ params: reqUrl.searchParams, timeoutMs: 4000, tag: 'fra1-cf-2' }]),
+          { params: reqUrl.searchParams, timeoutMs: 4500, tag: 'fra1-cf-3' },
+        ];
 
     for (const attempt of attempts) {
       try {
@@ -179,10 +191,12 @@ export default async function handler(request) {
         const relayHeaders = new Headers({
           Accept:
             reqUrl.searchParams.get('accept') ||
-            'text/html,application/xhtml+xml,application/xml;q=0.9,image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
+            (isImage
+              ? 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8'
+              : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'),
         });
         if (postContentType) relayHeaders.set('Content-Type', postContentType);
-        const relayResp = await fetchWithTimeout(
+        const relayResp = await fetchWithHeaderTimeout(
           workerUrl.toString(),
           {
             method: request.method,
@@ -204,8 +218,7 @@ export default async function handler(request) {
     }
   }
 
-  // Secondary direct fallback from fra1 ONLY for non-Manhuagui hosts
-  // (Manhuagui/Hamreus drop AWS AS16509 IPs, so retrying direct wastes 9s).
+  // Secondary direct fallback from fra1 ONLY for non-Manhuagui hosts.
   if (!upstream && !isManhuaguiFamily) {
     via = 'fra1-direct';
     const pick = (name) => reqUrl.searchParams.get(name);
@@ -226,7 +239,7 @@ export default async function handler(request) {
     }
 
     try {
-      upstream = await fetchWithTimeout(
+      upstream = await fetchWithHeaderTimeout(
         target.toString(),
         {
           method: request.method,
@@ -254,10 +267,13 @@ export default async function handler(request) {
 
   const contentType =
     upstream.headers.get('content-type') || 'application/octet-stream';
-  const body = await upstream.arrayBuffer();
+  const contentLength = upstream.headers.get('content-length');
 
   const respHeaders = new Headers(corsHeaders(via));
   respHeaders.set('Content-Type', contentType);
+  if (contentLength) {
+    respHeaders.set('Content-Length', contentLength);
+  }
   if (upstream.ok && contentType.toLowerCase().startsWith('image/')) {
     respHeaders.set(
       'Cache-Control',
@@ -267,7 +283,8 @@ export default async function handler(request) {
     respHeaders.set('Cache-Control', 'no-store');
   }
 
-  return new Response(body, {
+  // Stream `upstream.body` directly with zero extra buffering!
+  return new Response(upstream.body, {
     status: upstream.status,
     headers: respHeaders,
   });
