@@ -1,14 +1,15 @@
 // Vercel Edge Proxy pinned to Frankfurt, Europe (fra1), relaying through
 // Cloudflare Worker (`mmr-proxy.tobytoman24.workers.dev`) at Cloudflare's
-// Frankfurt (`FRA`) PoP.
+// Frankfurt (`FRA`) PoP with fast 3.5s retry & Manhuagui mirror failover.
 //
-// Why this two-hop Frankfurt relay works when everything else times out:
+// Why this works reliably from HKBN / Hong Kong / Asia Wi-Fi:
 // - Direct HKBN/Asia ISP -> Manhuagui / i.hamreus.com: dropped (HTTP 000).
 // - Direct Cloudflare Worker from HK -> runs at HKG PoP -> dropped (HTTP 504).
 // - Direct Vercel fra1 (AWS AS16509) -> Manhuagui drops AWS IPs (HTTP 504).
-// - Vercel fra1 (Frankfurt) -> Cloudflare Worker FRA PoP (AS13335 Europe) ->
-//   Manhuagui (`107.189.8.124`) & `i.hamreus.com` (`149.56.31.227`):
-//   HTTP 200 OK in ~0.35-0.65s!
+// - Vercel fra1 (Frankfurt) -> Cloudflare Worker FRA PoP -> Manhuagui/Hamreus:
+//   Healthy sockets respond in 0.33-0.90s; occasional stalled sockets abort at
+//   3.5s and immediately retry (plus www <-> tw mirror fallback), returning
+//   HTTP 200 well within client timeouts!
 
 export const config = {
   runtime: 'edge',
@@ -43,6 +44,37 @@ function isBlockedHost(hostname) {
   return false;
 }
 
+function isManhuaguiOrHamreusHost(hostname) {
+  const h = (hostname || '').toLowerCase();
+  return (
+    h === 'manhuagui.com' ||
+    h.endsWith('.manhuagui.com') ||
+    h === 'mhgui.com' ||
+    h.endsWith('.mhgui.com') ||
+    h === 'hamreus.com' ||
+    h.endsWith('.hamreus.com')
+  );
+}
+
+function buildMirrorSearchParams(originalParams, targetUrl) {
+  const host = targetUrl.hostname.toLowerCase();
+  let altHost = null;
+  if (host === 'www.manhuagui.com') altHost = 'tw.manhuagui.com';
+  else if (host === 'tw.manhuagui.com') altHost = 'www.manhuagui.com';
+  if (!altHost) return null;
+
+  const altTarget = new URL(targetUrl.toString());
+  altTarget.hostname = altHost;
+
+  const cloned = new URLSearchParams(originalParams.toString());
+  cloned.set('url', altTarget.toString());
+  const ref = cloned.get('ref');
+  if (ref && ref.includes(host)) {
+    cloned.set('ref', ref.replace(host, altHost));
+  }
+  return cloned;
+}
+
 function corsHeaders(via = 'fra1-cf') {
   return {
     'Access-Control-Allow-Origin': '*',
@@ -64,7 +96,7 @@ function jsonResponse(obj, status = 200) {
   });
 }
 
-async function fetchWithTimeout(url, options, timeoutMs = 11000) {
+async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -90,7 +122,7 @@ export default async function handler(request) {
       ok: true,
       service: 'mmr-eu-edge-proxy',
       region: 'fra1',
-      relay: 'cloudflare-fra',
+      relay: 'cloudflare-fra-v2',
     });
   }
 
@@ -119,47 +151,62 @@ export default async function handler(request) {
     }
   }
 
-  // Primary path: relay through Cloudflare Worker from Frankfurt (fra1 -> FRA PoP).
-  // Avoid double-wrapping if the caller already targeted the Worker origin.
   const isAlreadyWorker =
     target.hostname.toLowerCase() === 'mmr-proxy.tobytoman24.workers.dev';
+  const isManhuaguiFamily = isManhuaguiOrHamreusHost(target.hostname);
 
   let upstream = null;
   let via = 'fra1-cf';
   let lastError = null;
 
   if (!isAlreadyWorker) {
-    try {
-      const workerUrl = new URL(CLOUDFLARE_WORKER_ORIGIN);
-      workerUrl.search = reqUrl.search;
-      const relayHeaders = new Headers({
-        Accept:
-          reqUrl.searchParams.get('accept') ||
-          'text/html,application/xhtml+xml,application/xml;q=0.9,image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
-      });
-      if (postContentType) relayHeaders.set('Content-Type', postContentType);
-      const relayResp = await fetchWithTimeout(
-        workerUrl.toString(),
-        {
-          method: request.method,
-          headers: relayHeaders,
-          body: postBody,
-          redirect: 'follow',
-        },
-        11000
-      );
-      if (relayResp.status < 500) {
-        upstream = relayResp;
-      } else {
+    // Build fast-retry candidate list:
+    // Healthy FRA -> Manhuagui/Hamreus responses arrive in 0.33-0.90s.
+    // Abort stalled sockets quickly (3.5s) and retry on a fresh socket/mirror!
+    const altParams = buildMirrorSearchParams(reqUrl.searchParams, target);
+    const attempts = [
+      { params: reqUrl.searchParams, timeoutMs: 3800, tag: 'fra1-cf-1' },
+      ...(altParams
+        ? [{ params: altParams, timeoutMs: 3800, tag: 'fra1-cf-mirror' }]
+        : [{ params: reqUrl.searchParams, timeoutMs: 4000, tag: 'fra1-cf-2' }]),
+      { params: reqUrl.searchParams, timeoutMs: 4500, tag: 'fra1-cf-3' },
+    ];
+
+    for (const attempt of attempts) {
+      try {
+        const workerUrl = new URL(CLOUDFLARE_WORKER_ORIGIN);
+        workerUrl.search = `?${attempt.params.toString()}`;
+        const relayHeaders = new Headers({
+          Accept:
+            reqUrl.searchParams.get('accept') ||
+            'text/html,application/xhtml+xml,application/xml;q=0.9,image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
+        });
+        if (postContentType) relayHeaders.set('Content-Type', postContentType);
+        const relayResp = await fetchWithTimeout(
+          workerUrl.toString(),
+          {
+            method: request.method,
+            headers: relayHeaders,
+            body: postBody,
+            redirect: 'follow',
+          },
+          attempt.timeoutMs
+        );
+        if (relayResp.status < 500) {
+          upstream = relayResp;
+          via = attempt.tag;
+          break;
+        }
         lastError = new Error(`Cloudflare FRA relay returned HTTP ${relayResp.status}`);
+      } catch (err) {
+        lastError = err;
       }
-    } catch (err) {
-      lastError = err;
     }
   }
 
-  // Secondary direct fallback from fra1 if the Worker relay failed or returned 5xx.
-  if (!upstream) {
+  // Secondary direct fallback from fra1 ONLY for non-Manhuagui hosts
+  // (Manhuagui/Hamreus drop AWS AS16509 IPs, so retrying direct wastes 9s).
+  if (!upstream && !isManhuaguiFamily) {
     via = 'fra1-direct';
     const pick = (name) => reqUrl.searchParams.get(name);
     const upstreamHeaders = new Headers({
@@ -187,19 +234,22 @@ export default async function handler(request) {
           body: postBody,
           redirect: 'follow',
         },
-        9000
+        8000
       );
     } catch (err) {
-      const e = err || lastError;
-      const isTimeout = e && e.name === 'AbortError';
-      return jsonResponse(
-        {
-          error: isTimeout ? 'Upstream request timed out' : 'Upstream request failed',
-          detail: String(e && e.message ? e.message : e),
-        },
-        isTimeout ? 504 : 502
-      );
+      lastError = err;
     }
+  }
+
+  if (!upstream) {
+    const isTimeout = lastError && lastError.name === 'AbortError';
+    return jsonResponse(
+      {
+        error: isTimeout ? 'Upstream request timed out' : 'Upstream request failed',
+        detail: String(lastError && lastError.message ? lastError.message : lastError),
+      },
+      isTimeout ? 504 : 502
+    );
   }
 
   const contentType =
