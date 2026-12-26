@@ -8,10 +8,16 @@ import 'package:minimal_manga_reader/core/network/web_proxy.dart';
 import 'package:minimal_manga_reader/sources/manhuagui_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
 
-class _AbortDirectFallbackCfAdapter implements HttpClientAdapter {
-  _AbortDirectFallbackCfAdapter(this.cfHtml);
+class _AbortDirectFallbackEdgeAdapter implements HttpClientAdapter {
+  _AbortDirectFallbackEdgeAdapter(
+    this.fallbackHtml, {
+    this.directErrorType = DioExceptionType.connectionError,
+    this.failEuProxy = false,
+  });
 
-  final String cfHtml;
+  final String fallbackHtml;
+  final DioExceptionType directErrorType;
+  final bool failEuProxy;
   final List<String> requestedUrls = [];
 
   @override
@@ -22,9 +28,21 @@ class _AbortDirectFallbackCfAdapter implements HttpClientAdapter {
   ) async {
     final url = options.uri.toString();
     requestedUrls.add(url);
+    if (url.startsWith(WebProxy.euProxyAbsoluteEndpoint)) {
+      if (failEuProxy) {
+        return ResponseBody.fromString('{"error":"timeout"}', 504);
+      }
+      return ResponseBody.fromBytes(
+        utf8.encode(fallbackHtml),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        },
+      );
+    }
     if (url.startsWith(WebProxy.cloudflareProxyEndpoint)) {
       return ResponseBody.fromBytes(
-        utf8.encode(cfHtml),
+        utf8.encode(fallbackHtml),
         200,
         headers: {
           Headers.contentTypeHeader: ['text/html; charset=utf-8'],
@@ -33,8 +51,10 @@ class _AbortDirectFallbackCfAdapter implements HttpClientAdapter {
     }
     throw DioException(
       requestOptions: options,
-      type: DioExceptionType.connectionError,
-      message: 'Software caused connection abort (errno = 103)',
+      type: directErrorType,
+      message: directErrorType == DioExceptionType.connectionTimeout
+          ? 'Connection timed out'
+          : 'Software caused connection abort (errno = 103)',
     );
   }
 
@@ -247,7 +267,9 @@ void main() {
       );
     });
 
-    test('ManhuaguiSource automatically falls back to Cloudflare Worker on direct connection abort and sticks', () async {
+    test('ManhuaguiSource automatically falls back to Frankfurt EU Edge Proxy on direct connection timeout and sticks', () async {
+      WebProxy.clearCloudflarePreference();
+      addTearDown(WebProxy.clearCloudflarePreference);
       const sampleListHtml = '''
 <ul id="contList">
   <li>
@@ -260,7 +282,10 @@ void main() {
 </ul>
 ''';
 
-      final adapter = _AbortDirectFallbackCfAdapter(sampleListHtml);
+      final adapter = _AbortDirectFallbackEdgeAdapter(
+        sampleListHtml,
+        directErrorType: DioExceptionType.connectionTimeout,
+      );
       final dio = Dio()..httpClientAdapter = adapter;
       final source = ManhuaguiSource(
         baseUrl: 'https://www.manhuagui.com',
@@ -268,20 +293,59 @@ void main() {
         enableCloudflareFallback: true,
       );
 
-      // First call: direct www + tw abort -> automatically recovers via Cloudflare Worker.
+      // First call: direct www + tw timeout -> automatically recovers via Frankfurt EU Edge Proxy.
       final first = await source.browseManga();
       expect(first, hasLength(1));
       expect(first.first.title, '一拳超人');
       expect(adapter.requestedUrls.length, 3);
       expect(adapter.requestedUrls[0], contains('www.manhuagui.com/list/view.html'));
       expect(adapter.requestedUrls[1], contains('tw.manhuagui.com/list/view.html'));
-      expect(adapter.requestedUrls[2], startsWith(WebProxy.cloudflareProxyEndpoint));
+      expect(adapter.requestedUrls[2], startsWith(WebProxy.euProxyAbsoluteEndpoint));
 
-      // Second call (page 2): sticks directly to Cloudflare Worker without re-hitting aborted hosts.
+      // Second call (page 2): sticks directly to Frankfurt EU Edge Proxy without re-hitting timed-out hosts.
       final second = await source.browseManga(page: 2);
       expect(second, hasLength(1));
       expect(adapter.requestedUrls.length, 4);
+      expect(adapter.requestedUrls[3], startsWith(WebProxy.euProxyAbsoluteEndpoint));
+    });
+
+    test('ManhuaguiSource falls back to Cloudflare Worker secondary backup if EU Edge Proxy returns 504', () async {
+      WebProxy.clearCloudflarePreference();
+      addTearDown(WebProxy.clearCloudflarePreference);
+      const sampleListHtml = '''
+<ul id="contList">
+  <li>
+    <a class="bcover" href="/comic/7580/" title="一拳超人">
+      <img src="//cf.mhgui.com/cpic/b/7580.jpg" alt="一拳超人"/>
+      <span class="tt">更新至第290話</span>
+    </a>
+    <span class="updateon">更新于：2026-12-18<em>9.0</em></span>
+  </li>
+</ul>
+''';
+
+      final adapter = _AbortDirectFallbackEdgeAdapter(
+        sampleListHtml,
+        failEuProxy: true,
+      );
+      final dio = Dio()..httpClientAdapter = adapter;
+      final source = ManhuaguiSource(
+        baseUrl: 'https://www.manhuagui.com',
+        dio: dio,
+        enableCloudflareFallback: true,
+      );
+
+      final first = await source.browseManga();
+      expect(first, hasLength(1));
+      expect(adapter.requestedUrls.length, 4);
+      expect(adapter.requestedUrls[2], startsWith(WebProxy.euProxyAbsoluteEndpoint));
       expect(adapter.requestedUrls[3], startsWith(WebProxy.cloudflareProxyEndpoint));
+
+      // Sticks to Cloudflare Worker on the next page because EU returned 504.
+      final second = await source.browseManga(page: 2);
+      expect(second, hasLength(1));
+      expect(adapter.requestedUrls.length, 5);
+      expect(adapter.requestedUrls[4], startsWith(WebProxy.cloudflareProxyEndpoint));
     });
   });
 }

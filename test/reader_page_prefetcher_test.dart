@@ -183,7 +183,7 @@ void main() {
     });
 
     test(
-        'WebProxy.resolveImageRequest shares sticky Cloudflare Worker routing for Manhuagui pages and prefetch',
+        'WebProxy.resolveImageRequest shares sticky EU Edge / Cloudflare routing for Manhuagui pages and prefetch',
         () {
       WebProxy.clearCloudflarePreference();
       addTearDown(WebProxy.clearCloudflarePreference);
@@ -197,15 +197,15 @@ void main() {
       expect(direct.url, pageUrl);
       expect(direct.headers, headers);
 
-      // Once Manhuagui HTML (or any cover/page) activates Cloudflare Worker fallback:
+      // Once Manhuagui HTML (or any cover/page) activates edge proxy fallback:
       WebProxy.markCloudflarePreferredFor('https://www.manhuagui.com/list/view.html');
       final proxied = WebProxy.resolveImageRequest(pageUrl, headers);
       expect(proxied.isProxied, isTrue);
-      expect(proxied.url, startsWith('${WebProxy.cloudflareProxyEndpoint}?'));
+      expect(proxied.url, startsWith('${WebProxy.euProxyAbsoluteEndpoint}?'));
       expect(proxied.url, contains('i.hamreus.com'));
       expect(proxied.headers, isNull);
 
-      // Non-Cloudflare hosts (e.g. MangaDex) remain direct.
+      // Non-edge hosts (e.g. MangaDex) remain direct.
       final dex = WebProxy.resolveImageRequest(
         'https://uploads.mangadex.org/data/abc/1.jpg',
         const {},

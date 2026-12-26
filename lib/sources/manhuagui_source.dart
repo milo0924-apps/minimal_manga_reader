@@ -36,9 +36,9 @@ class ManhuaguiSource extends MangaSource {
     _dio = dio ??
         WebProxy.createDio(
           BaseOptions(
-            connectTimeout: Duration(seconds: kIsWeb ? 10 : 12),
-            receiveTimeout: Duration(seconds: kIsWeb ? 11 : 15),
-            sendTimeout: const Duration(seconds: 12),
+            connectTimeout: const Duration(seconds: kIsWeb ? 10 : 5),
+            receiveTimeout: const Duration(seconds: 12),
+            sendTimeout: const Duration(seconds: 10),
             followRedirects: true,
             validateStatus: (status) => status != null && status < 600,
           ),
@@ -51,14 +51,15 @@ class ManhuaguiSource extends MangaSource {
       '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
   static const Duration _minRequestInterval = Duration(milliseconds: 350);
   static const Duration _htmlCacheTtl = Duration(seconds: 6);
-  static const Duration _cloudflareStickinessTtl = Duration(minutes: 10);
+  static const Duration _edgeProxyStickinessTtl = Duration(minutes: 15);
 
   late final Dio _dio;
   final bool _isInjectedDio;
   final bool _enableCloudflareFallback;
   String _baseUrl;
   DateTime? _lastRequestAt;
-  DateTime? _preferCloudflareProxyUntil;
+  DateTime? _preferEdgeProxyUntil;
+  String? _preferredProxyKind; // 'eu' or 'cf'
   final Map<String, Future<String>> _inFlightHtml = {};
   final Map<String, ({String html, DateTime fetchedAt})> _htmlCache = {};
 
@@ -711,37 +712,56 @@ class ManhuaguiSource extends MangaSource {
     return future;
   }
 
-  Future<String?> _tryFetchViaCloudflareProxy(
+  /// Attempts to fetch [targetUrl] via our edge proxy chain:
+  /// 1. Frankfurt Europe (`fra1`) Edge Proxy (`/api/eu-proxy`), which resolves
+  ///    Manhuagui via European GeoDNS (`107.189.8.124`, ~70ms) and bypasses
+  ///    Hong Kong / Asia ISP & HKG edge blackholes.
+  /// 2. Cloudflare Worker (`mmr-proxy.tobytoman24.workers.dev`) as secondary
+  ///    backup in case the Vercel EU proxy is unreachable on a network.
+  Future<String?> _tryFetchViaEdgeProxies(
     String targetUrl, {
     String? referer,
   }) async {
-    final proxyUrl = WebProxy.buildCloudflareFallbackUrl(
-      targetUrl,
-      headers: _pageHeaders(referer: referer),
-    );
-    if (proxyUrl == null) return null;
-    try {
-      final response = await _dio.get<String>(
-        proxyUrl,
-        options: Options(
-          headers: const {
-            'Accept':
-                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          },
-          responseType: ResponseType.plain,
-        ),
-      );
-      if (response.statusCode == 200 && (response.data?.isNotEmpty ?? false)) {
-        _preferCloudflareProxyUntil =
-            DateTime.now().add(_cloudflareStickinessTtl);
-        WebProxy.markCloudflarePreferredFor(
-          targetUrl,
-          ttl: _cloudflareStickinessTtl,
+    final headers = _pageHeaders(referer: referer);
+    final euUrl = WebProxy.buildEuEdgeProxyUrl(targetUrl, headers: headers);
+    final cfUrl =
+        WebProxy.buildCloudflareFallbackUrl(targetUrl, headers: headers);
+
+    final ordered = <({String kind, String url})>[
+      if (_preferredProxyKind == 'cf') ...[
+        if (cfUrl != null) (kind: 'cf', url: cfUrl),
+        if (euUrl != null) (kind: 'eu', url: euUrl),
+      ] else ...[
+        if (euUrl != null) (kind: 'eu', url: euUrl),
+        if (cfUrl != null) (kind: 'cf', url: cfUrl),
+      ],
+    ];
+
+    for (final entry in ordered) {
+      try {
+        final response = await _dio.get<String>(
+          entry.url,
+          options: Options(
+            headers: const {
+              'Accept':
+                  'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
+            responseType: ResponseType.plain,
+          ),
         );
-        return response.data;
+        if (response.statusCode == 200 &&
+            (response.data?.isNotEmpty ?? false)) {
+          _preferredProxyKind = entry.kind;
+          _preferEdgeProxyUntil = DateTime.now().add(_edgeProxyStickinessTtl);
+          WebProxy.markCloudflarePreferredFor(
+            targetUrl,
+            ttl: _edgeProxyStickinessTtl,
+          );
+          return response.data;
+        }
+      } catch (_) {
+        // Try next proxy candidate before falling back to caller error.
       }
-    } catch (_) {
-      // Fall through so caller can report the original error or try next candidate.
     }
     return null;
   }
@@ -754,17 +774,19 @@ class ManhuaguiSource extends MangaSource {
         alternateMirrorUrl(url)!,
     ];
 
-    // If direct connections recently aborted/failed on this network (e.g. mobile 5G
-    // ECONNABORTED), try the Cloudflare Worker proxy first to avoid repeated delays.
-    var triedCloudflareFirst = false;
+    // If direct connections recently timed out or aborted on this network
+    // (e.g. HKBN home Wi-Fi GeoDNS blackhole or mobile 5G ECONNABORTED),
+    // stick straight to the working edge proxy to avoid repeated 5s delays.
+    var triedEdgeProxyFirst = false;
     if (!kIsWeb &&
         _enableCloudflareFallback &&
-        _preferCloudflareProxyUntil != null &&
-        DateTime.now().isBefore(_preferCloudflareProxyUntil!)) {
-      triedCloudflareFirst = true;
-      final proxied = await _tryFetchViaCloudflareProxy(url, referer: referer);
+        _preferEdgeProxyUntil != null &&
+        DateTime.now().isBefore(_preferEdgeProxyUntil!)) {
+      triedEdgeProxyFirst = true;
+      final proxied = await _tryFetchViaEdgeProxies(url, referer: referer);
       if (proxied != null) return proxied;
-      _preferCloudflareProxyUntil = null;
+      _preferEdgeProxyUntil = null;
+      _preferredProxyKind = null;
     }
 
     Object? lastError;
@@ -778,7 +800,7 @@ class ManhuaguiSource extends MangaSource {
               ? '${targetUri.scheme}://${targetUri.host}/'
               : referer);
 
-      // On Web, try each mirror once so blocked origins fail fast (~10–18s) instead of spinning 60s+.
+      // On Web, try each mirror once so blocked origins fail fast instead of spinning.
       final maxAttempts = (_isInjectedDio || kIsWeb) ? 1 : 2;
       for (var attempt = 0; attempt < maxAttempts; attempt++) {
         await _throttleIfNeeded();
@@ -809,8 +831,11 @@ class ManhuaguiSource extends MangaSource {
             sawProxyTimeoutOrGateway = true;
           }
           lastError = e;
-          // Connection resets/aborts (e.g. errno 103) won't heal in 650ms; fail over fast.
-          if (e is DioException && e.type == DioExceptionType.connectionError) {
+          // Connection resets/aborts and TCP connect timeouts (e.g. HKBN Asia
+          // origin blackhole) won't heal in 650ms; fail over to edge proxy fast.
+          if (e is DioException &&
+              (e.type == DioExceptionType.connectionError ||
+                  e.type == DioExceptionType.connectionTimeout)) {
             break;
           }
         }
@@ -823,9 +848,9 @@ class ManhuaguiSource extends MangaSource {
       }
     }
 
-    // Native Android/desktop automatic fallback to Cloudflare Worker when direct
-    // connections to both www.manhuagui.com and tw.manhuagui.com fail.
-    if (!kIsWeb && _enableCloudflareFallback && !triedCloudflareFirst) {
+    // Native Android/Windows automatic failover to Frankfurt EU Edge Proxy
+    // (with Cloudflare Worker secondary fallback) when direct connections fail.
+    if (!kIsWeb && _enableCloudflareFallback && !triedEdgeProxyFirst) {
       for (final candidate in candidates) {
         final targetUri = Uri.tryParse(candidate);
         final targetReferer = candidate == url
@@ -833,7 +858,7 @@ class ManhuaguiSource extends MangaSource {
             : (targetUri != null
                 ? '${targetUri.scheme}://${targetUri.host}/'
                 : referer);
-        final proxied = await _tryFetchViaCloudflareProxy(
+        final proxied = await _tryFetchViaEdgeProxies(
           candidate,
           referer: targetReferer,
         );

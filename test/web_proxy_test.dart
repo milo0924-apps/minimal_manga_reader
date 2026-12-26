@@ -23,11 +23,44 @@ void main() {
       expect(uri.queryParameters['cookie'], 'locale=zh-hant');
     });
 
-    test('routes Manhuagui, Hamreus, and Bilinovel hosts through Cloudflare Worker edge proxy', () {
+    test('routes Manhuagui HTML and i.hamreus.com page CDN through Frankfurt EU Edge Proxy', () {
       for (final target in const [
         'https://www.manhuagui.com/list/view.html',
         'https://tw.manhuagui.com/comic/53864/',
         'https://i.hamreus.com/ps1/demo/001.jpg?e=123&m=abc',
+        'https://eu.hamreus.com/ps1/demo/002.jpg',
+      ]) {
+        final proxied = WebProxy.buildProxyUrl(
+          target,
+          headers: const {'Referer': 'https://www.manhuagui.com/'},
+        );
+        final uri = Uri.parse(proxied);
+        expect(uri.path, WebProxy.euProxyEndpoint);
+        expect(uri.queryParameters['url'], target);
+        expect(uri.queryParameters['ref'], 'https://www.manhuagui.com/');
+        // Already-proxied EU Edge URL must not be double-proxied.
+        expect(WebProxy.buildProxyUrl(proxied), proxied);
+      }
+
+      // Native fallback URLs point to absolute Frankfurt EU Edge Proxy for
+      // Manhuagui/i.hamreus.com and Cloudflare Worker for cf.mhgui.com/Bilinovel.
+      final nativePage = WebProxy.buildNativeEdgeFallbackUrl(
+        'https://i.hamreus.com/ps1/demo/001.jpg?e=1&m=2',
+        headers: const {'Referer': 'https://www.manhuagui.com/'},
+      );
+      expect(nativePage, startsWith('${WebProxy.euProxyAbsoluteEndpoint}?'));
+      expect(WebProxy.buildEuEdgeProxyUrl(nativePage!), isNull);
+
+      final nativeCover = WebProxy.buildNativeEdgeFallbackUrl(
+        'https://cf.mhgui.com/cpic/b/7580.jpg',
+      );
+      expect(nativeCover, startsWith('${WebProxy.cloudflareProxyEndpoint}?'));
+    });
+
+    test('routes Cloudflare-fronted covers and Bilinovel hosts through Cloudflare Worker edge proxy', () {
+      for (final target in const [
+        'https://cf.mhgui.com/cpic/b/7580.jpg',
+        'https://cf.hamreus.com/cpic/b/7580.jpg',
         'https://www.bilinovel.com/novel/2547.html',
         'https://www.linovelib.com/top/allvisit/1.html',
       ]) {
@@ -42,6 +75,28 @@ void main() {
         // Already-proxied Cloudflare URL must not be double-proxied.
         expect(WebProxy.buildProxyUrl(proxied), proxied);
       }
+    });
+
+    test('native sticky image resolution routes i.hamreus.com to EU Edge and cf.mhgui.com to CF Worker', () {
+      WebProxy.clearCloudflarePreference();
+      addTearDown(WebProxy.clearCloudflarePreference);
+
+      WebProxy.markCloudflarePreferredFor('https://www.manhuagui.com/list/view.html');
+      final pageReq = WebProxy.resolveImageRequest(
+        'https://i.hamreus.com/ps1/demo/001.jpg?e=1&m=2',
+        const {'Referer': 'https://www.manhuagui.com/'},
+      );
+      expect(pageReq.isProxied, isTrue);
+      expect(pageReq.url, startsWith('${WebProxy.euProxyAbsoluteEndpoint}?'));
+      expect(pageReq.headers, isNull);
+
+      final coverReq = WebProxy.resolveImageRequest(
+        'https://cf.mhgui.com/cpic/b/7580.jpg',
+        const {'Referer': 'https://www.manhuagui.com/'},
+      );
+      expect(coverReq.isProxied, isTrue);
+      expect(coverReq.url, startsWith('${WebProxy.cloudflareProxyEndpoint}?'));
+      expect(coverReq.headers, isNull);
     });
 
     test('bypasses CORS-friendly api.github.com and already-proxied URLs', () {

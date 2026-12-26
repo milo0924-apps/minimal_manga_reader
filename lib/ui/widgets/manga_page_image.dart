@@ -198,15 +198,15 @@ class _MangaPageImageState extends State<MangaPageImage> {
     final slices = JmComicDescrambler.sliceCountFromUrl(widget.imageUrl);
     final resolved =
         WebProxy.resolveImageRequest(widget.imageUrl, widget.headers);
-    final nativeCfFallback = (!kIsWeb && !resolved.isProxied && _autoRetryCount >= 1)
-        ? WebProxy.buildCloudflareFallbackUrl(
+    final nativeEdgeFallback = (!kIsWeb && !resolved.isProxied && _autoRetryCount >= 1)
+        ? WebProxy.buildNativeEdgeFallbackUrl(
             widget.imageUrl,
             headers: widget.headers,
           )
         : null;
-    final effectiveUrl = nativeCfFallback ?? resolved.url;
+    final effectiveUrl = nativeEdgeFallback ?? resolved.url;
     final effectiveHeaders =
-        nativeCfFallback != null ? null : resolved.headers;
+        nativeEdgeFallback != null ? null : resolved.headers;
     final cacheKey = '${effectiveUrl}_g$_retryGeneration';
 
     if (slices <= 1) {
@@ -222,7 +222,7 @@ class _MangaPageImageState extends State<MangaPageImage> {
         memCacheWidth: widget.memCacheWidth,
         fadeInDuration: const Duration(milliseconds: 90),
         fadeOutDuration: const Duration(milliseconds: 60),
-        imageBuilder: nativeCfFallback != null
+        imageBuilder: nativeEdgeFallback != null
             ? (ctx, provider) {
                 WebProxy.markCloudflarePreferredFor(widget.imageUrl);
                 return Image(
