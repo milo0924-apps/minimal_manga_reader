@@ -1,15 +1,10 @@
-// Vercel Edge Proxy pinned to Frankfurt, Europe (fra1), with hedged
-// multi-region racing across Cloudflare Frankfurt (`FRA`) AND Cloudflare US
-// East (`IAD` via `/api/us-proxy.mjs`) plus zero-buffer streaming.
-//
-// Why hedged racing makes Manhuagui / i.hamreus.com dramatically faster:
-// - Single Cloudflare FRA connections occasionally stall (~30% drop rate on
-//   i.hamreus.com), previously causing 10-20s waits.
-// - Hedged racing starts the primary request immediately (for images, US East
-//   `iad1` right next to OVH Canada `i.hamreus.com`; for HTML, Frankfurt `FRA`
-//   right next to Luxembourg `107.189.8.124`), and if headers don't arrive
-//   within 1.8s, launches a 2nd region + mirror IN PARALLEL without cancelling
-//   the 1st, returning whichever wins first!
+// Vercel Edge Proxy pinned to Frankfurt, Europe (fra1), relaying through
+// Cloudflare Worker (`mmr-proxy.tobytoman24.workers.dev`) at Cloudflare's
+// Frankfurt (`FRA`) PoP with:
+// - Fast 3.8s retry + www/tw mirror failover for small HTML pages.
+// - 10s header timeout + zero-buffer response streaming (`upstream.body`) for
+//   large manga page images (`i.hamreus.com`), preventing 3.8s aborts on
+//   multi-hundred-KB strip-manga pages.
 
 export const config = {
   runtime: 'edge',
@@ -63,17 +58,22 @@ function isLikelyImageTarget(targetUrl) {
   return /\.(jpe?g|png|webp|gif|bmp)(\.webp)?$/i.test(targetUrl.pathname);
 }
 
-function rewriteHostParams(originalParams, targetUrl, newHost) {
-  const oldHost = targetUrl.hostname.toLowerCase();
-  if (!newHost || newHost === oldHost) return originalParams;
+function buildMirrorSearchParams(originalParams, targetUrl) {
+  const host = targetUrl.hostname.toLowerCase();
+  let altHost = null;
+  if (host === 'www.manhuagui.com') altHost = 'tw.manhuagui.com';
+  else if (host === 'tw.manhuagui.com') altHost = 'www.manhuagui.com';
+  else if (host === 'i.hamreus.com') altHost = 'us.hamreus.com';
+  if (!altHost) return null;
+
   const altTarget = new URL(targetUrl.toString());
-  altTarget.hostname = newHost;
+  altTarget.hostname = altHost;
 
   const cloned = new URLSearchParams(originalParams.toString());
   cloned.set('url', altTarget.toString());
   const ref = cloned.get('ref');
-  if (ref && ref.includes(oldHost)) {
-    cloned.set('ref', ref.replace(oldHost, newHost));
+  if (ref && ref.includes(host)) {
+    cloned.set('ref', ref.replace(host, altHost));
   }
   return cloned;
 }
@@ -99,90 +99,16 @@ function jsonResponse(obj, status = 200) {
   });
 }
 
-/**
- * Hedged request racer: launches candidate fetches on staggered delays
- * (e.g. 0ms, 1800ms, 3400ms) and resolves with the FIRST candidate that
- * returns an HTTP < 500 response, immediately aborting all slower losers.
- */
-async function raceHedged(candidates, overallTimeoutMs = 11000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let remaining = candidates.length;
-    let lastErr = new Error('All proxy candidates failed');
-    const controllers = candidates.map(() => new AbortController());
-    const timers = [];
-
-    const cleanupExcept = (winnerIdx) => {
-      for (const t of timers) clearTimeout(t);
-      for (let i = 0; i < controllers.length; i++) {
-        if (i !== winnerIdx) {
-          try {
-            controllers[i].abort();
-          } catch (_) {}
-        }
-      }
-    };
-
-    timers.push(
-      setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanupExcept(-1);
-        const err = new Error('The operation was aborted');
-        err.name = 'AbortError';
-        reject(err);
-      }, overallTimeoutMs)
-    );
-
-    const launch = (idx) => {
-      if (settled) return;
-      const cand = candidates[idx];
-      fetch(cand.url, { ...cand.init, signal: controllers[idx].signal })
-        .then((resp) => {
-          if (settled) {
-            try {
-              resp.body?.cancel();
-            } catch (_) {}
-            return;
-          }
-          if (resp.status < 500) {
-            settled = true;
-            cleanupExcept(idx);
-            resolve({ response: resp, tag: cand.tag });
-            return;
-          }
-          try {
-            resp.body?.cancel();
-          } catch (_) {}
-          lastErr = new Error(`${cand.tag} returned HTTP ${resp.status}`);
-          remaining--;
-          if (remaining === 0 && !settled) {
-            settled = true;
-            cleanupExcept(-1);
-            reject(lastErr);
-          }
-        })
-        .catch((err) => {
-          if (settled) return;
-          lastErr = err;
-          remaining--;
-          if (remaining === 0 && !settled) {
-            settled = true;
-            cleanupExcept(-1);
-            reject(lastErr);
-          }
-        });
-    };
-
-    for (let i = 0; i < candidates.length; i++) {
-      const delay = candidates[i].delayMs || 0;
-      if (delay <= 0) {
-        launch(i);
-      } else {
-        timers.push(setTimeout(() => launch(i), delay));
-      }
-    }
-  });
+async function fetchWithHeaderTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    // Once response headers arrive, cancel the abort timer so large images
+    // stream to completion without being cut off mid-transfer.
+    clearTimeout(timer);
+  }
 }
 
 export default async function handler(request) {
@@ -201,7 +127,7 @@ export default async function handler(request) {
       ok: true,
       service: 'mmr-eu-edge-proxy',
       region: 'fra1',
-      relay: 'hedged-fra-iad-v4',
+      relay: 'cloudflare-fra-stream-v3',
     });
   }
 
@@ -234,120 +160,61 @@ export default async function handler(request) {
     target.hostname.toLowerCase() === 'mmr-proxy.tobytoman24.workers.dev';
   const isManhuaguiFamily = isManhuaguiOrHamreusHost(target.hostname);
   const isImage = isLikelyImageTarget(target);
-  const hostLower = target.hostname.toLowerCase();
-
-  const makeInit = () => {
-    const h = new Headers({
-      Accept:
-        reqUrl.searchParams.get('accept') ||
-        (isImage
-          ? 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8'
-          : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'),
-    });
-    if (postContentType) h.set('Content-Type', postContentType);
-    return {
-      method: request.method,
-      headers: h,
-      body: postBody,
-      redirect: 'follow',
-    };
-  };
-
-  const cfFraUrl = (params) => {
-    const u = new URL(CLOUDFLARE_WORKER_ORIGIN);
-    u.search = `?${params.toString()}`;
-    return u.toString();
-  };
-
-  const usIadUrl = (params) => {
-    const u = new URL('/api/us-proxy.mjs', reqUrl.origin);
-    u.search = `?${params.toString()}`;
-    return u.toString();
-  };
 
   let upstream = null;
   let via = 'fra1-cf';
   let lastError = null;
 
   if (!isAlreadyWorker) {
-    const candidates = [];
+    const altParams = buildMirrorSearchParams(reqUrl.searchParams, target);
+    const attempts = isImage
+      ? [
+          // Large manga images (300KB-1.5MB) need generous header time and
+          // must not be aborted prematurely at 3.8s while downloading.
+          { params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-1' },
+          ...(altParams
+            ? [{ params: altParams, timeoutMs: 10000, tag: 'fra1-cf-img-mirror' }]
+            : [{ params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-2' }]),
+        ]
+      : [
+          { params: reqUrl.searchParams, timeoutMs: 3800, tag: 'fra1-cf-1' },
+          ...(altParams
+            ? [{ params: altParams, timeoutMs: 3800, tag: 'fra1-cf-mirror' }]
+            : [{ params: reqUrl.searchParams, timeoutMs: 4000, tag: 'fra1-cf-2' }]),
+          { params: reqUrl.searchParams, timeoutMs: 4500, tag: 'fra1-cf-3' },
+        ];
 
-    if (isImage) {
-      const usMirrorParams =
-        hostLower === 'i.hamreus.com'
-          ? rewriteHostParams(reqUrl.searchParams, target, 'us.hamreus.com')
-          : reqUrl.searchParams;
-      const euMirrorParams =
-        hostLower === 'i.hamreus.com' || hostLower === 'us.hamreus.com'
-          ? rewriteHostParams(reqUrl.searchParams, target, 'eu.hamreus.com')
-          : reqUrl.searchParams;
-
-      // Images on i.hamreus.com live in OVH Canada (~15ms from US East iad1).
-      // Start US East iad1 -> Cloudflare IAD immediately, hedge with Frankfurt
-      // FRA + us.hamreus.com at 1.6s, and eu.hamreus.com at 3.2s!
-      candidates.push({
-        url: usIadUrl(reqUrl.searchParams),
-        init: makeInit(),
-        delayMs: 0,
-        tag: 'iad1-cf-img',
-      });
-      candidates.push({
-        url: cfFraUrl(usMirrorParams),
-        init: makeInit(),
-        delayMs: 1600,
-        tag: 'fra1-cf-img-hedge',
-      });
-      candidates.push({
-        url: usIadUrl(usMirrorParams),
-        init: makeInit(),
-        delayMs: 3200,
-        tag: 'iad1-cf-img-us',
-      });
-      candidates.push({
-        url: cfFraUrl(euMirrorParams),
-        init: makeInit(),
-        delayMs: 4800,
-        tag: 'fra1-cf-img-eu',
-      });
-    } else {
-      const mirrorHost =
-        hostLower === 'www.manhuagui.com'
-          ? 'tw.manhuagui.com'
-          : hostLower === 'tw.manhuagui.com'
-          ? 'www.manhuagui.com'
-          : null;
-      const mirrorParams = mirrorHost
-        ? rewriteHostParams(reqUrl.searchParams, target, mirrorHost)
-        : reqUrl.searchParams;
-
-      // HTML: start Frankfurt FRA immediately (close to Luxembourg origin),
-      // hedge with US East IAD + mirror at 1.5s, and Frankfurt mirror at 3.0s!
-      candidates.push({
-        url: cfFraUrl(reqUrl.searchParams),
-        init: makeInit(),
-        delayMs: 0,
-        tag: 'fra1-cf-html',
-      });
-      candidates.push({
-        url: usIadUrl(mirrorParams),
-        init: makeInit(),
-        delayMs: 1500,
-        tag: 'iad1-cf-html-hedge',
-      });
-      candidates.push({
-        url: cfFraUrl(mirrorParams),
-        init: makeInit(),
-        delayMs: 3000,
-        tag: 'fra1-cf-html-mirror',
-      });
-    }
-
-    try {
-      const won = await raceHedged(candidates, 11500);
-      upstream = won.response;
-      via = won.tag;
-    } catch (err) {
-      lastError = err;
+    for (const attempt of attempts) {
+      try {
+        const workerUrl = new URL(CLOUDFLARE_WORKER_ORIGIN);
+        workerUrl.search = `?${attempt.params.toString()}`;
+        const relayHeaders = new Headers({
+          Accept:
+            reqUrl.searchParams.get('accept') ||
+            (isImage
+              ? 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8'
+              : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'),
+        });
+        if (postContentType) relayHeaders.set('Content-Type', postContentType);
+        const relayResp = await fetchWithHeaderTimeout(
+          workerUrl.toString(),
+          {
+            method: request.method,
+            headers: relayHeaders,
+            body: postBody,
+            redirect: 'follow',
+          },
+          attempt.timeoutMs
+        );
+        if (relayResp.status < 500) {
+          upstream = relayResp;
+          via = attempt.tag;
+          break;
+        }
+        lastError = new Error(`Cloudflare FRA relay returned HTTP ${relayResp.status}`);
+      } catch (err) {
+        lastError = err;
+      }
     }
   }
 
@@ -372,16 +239,16 @@ export default async function handler(request) {
     }
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      upstream = await fetch(target.toString(), {
-        method: request.method,
-        headers: upstreamHeaders,
-        body: postBody,
-        redirect: 'follow',
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
+      upstream = await fetchWithHeaderTimeout(
+        target.toString(),
+        {
+          method: request.method,
+          headers: upstreamHeaders,
+          body: postBody,
+          redirect: 'follow',
+        },
+        8000
+      );
     } catch (err) {
       lastError = err;
     }
@@ -416,6 +283,7 @@ export default async function handler(request) {
     respHeaders.set('Cache-Control', 'no-store');
   }
 
+  // Stream `upstream.body` directly with zero extra buffering!
   return new Response(upstream.body, {
     status: upstream.status,
     headers: respHeaders,
