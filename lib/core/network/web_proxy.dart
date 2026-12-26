@@ -59,6 +59,21 @@ class WebProxy {
     return uri != null && shouldUseCloudflareProxy(uri);
   }
 
+  /// Returns true when [url] will be fetched through our Frankfurt EU Edge
+  /// Proxy (`/api/eu-proxy`), which shares Cloudflare's global IPv6 pool and
+  /// benefits from sequential (concurrency = 1) image prefetching + tight
+  /// Webtoon `cacheExtent` to avoid tripping `i.hamreus.com` concurrency drops.
+  static bool isThrottledEdgeProxyRequest(
+    String url, [
+    Map<String, String> headers = const {},
+  ]) {
+    if (url.trim().isEmpty) return false;
+    final resolved = resolveImageRequest(url, headers);
+    return resolved.isProxied &&
+        (resolved.url.startsWith(euProxyEndpoint) ||
+            resolved.url.startsWith(euProxyAbsoluteEndpoint));
+  }
+
   /// Resolves the canonical URL & headers used by BOTH `MangaPageImage` and
   /// `ReaderScreen._precacheMangaPage` so their `imageCache` keys always match.
   static ({String url, Map<String, String>? headers, bool isProxied})

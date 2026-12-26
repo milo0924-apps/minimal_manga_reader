@@ -212,6 +212,45 @@ void main() {
       );
       expect(dex.isProxied, isFalse);
       expect(dex.url, 'https://uploads.mangadex.org/data/abc/1.jpg');
+      expect(WebProxy.isThrottledEdgeProxyRequest(pageUrl, headers), isTrue);
+      expect(
+        WebProxy.isThrottledEdgeProxyRequest(
+          'https://uploads.mangadex.org/data/abc/1.jpg',
+        ),
+        isFalse,
+      );
+    });
+
+    test('setConcurrency(1) with interRequestDelay enforces strict sequential prefetching', () async {
+      var active = 0;
+      var peak = 0;
+      final completed = <String>[];
+      final prefetcher = ReaderPagePrefetcher(
+        loadImage: (page) async {
+          active++;
+          if (active > peak) peak = active;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          active--;
+          completed.add(page.imageUrl);
+        },
+      );
+      prefetcher.setConcurrency(
+        1,
+        interRequestDelay: const Duration(milliseconds: 10),
+      );
+      expect(prefetcher.maxConcurrency, 1);
+
+      prefetcher.setChapter(_fakePages('mhg', 5));
+      prefetcher.prefetchFrom(anchorIndex: 0, aheadCount: 3);
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(peak, 1);
+      expect(completed, [
+        'https://img.example.com/mhg/p1.jpg',
+        'https://img.example.com/mhg/p2.jpg',
+        'https://img.example.com/mhg/p3.jpg',
+      ]);
+      prefetcher.dispose();
     });
   });
 }

@@ -581,6 +581,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return completer.future;
   }
 
+  bool get _isThrottledProxyChapter {
+    if (_isOfflineChapter || _pages.isEmpty) return false;
+    final sample = _pages.first;
+    if (sample.isLocalFile || sample.imageUrl.isEmpty) return false;
+    return WebProxy.isThrottledEdgeProxyRequest(
+      sample.imageUrl,
+      sample.headers,
+    );
+  }
+
   Future<void> _precacheMangaPage(MangaPage page) async {
     if (!mounted || page.isLocalFile || page.imageUrl.isEmpty) return;
     final resolved = WebProxy.resolveImageRequest(page.imageUrl, page.headers);
@@ -588,12 +598,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       await _precacheSingleUrl(resolved.url, headers: resolved.headers);
     } catch (_) {
       if (!mounted || kIsWeb || resolved.isProxied) rethrow;
-      final cfUrl = WebProxy.buildCloudflareFallbackUrl(
+      final edgeUrl = WebProxy.buildNativeEdgeFallbackUrl(
         page.imageUrl,
         headers: page.headers,
       );
-      if (cfUrl == null) rethrow;
-      await _precacheSingleUrl(cfUrl, headers: null);
+      if (edgeUrl == null) rethrow;
+      await _precacheSingleUrl(edgeUrl, headers: null);
       WebProxy.markCloudflarePreferredFor(page.imageUrl);
     }
   }
@@ -603,6 +613,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final settings = context.read<SettingsProvider>().settings;
     final aheadCount = settings.prefetchAheadCount;
     if (aheadCount <= 0) return;
+
+    if (_isThrottledProxyChapter) {
+      // Shared EU Edge Proxy (`i.hamreus.com`): drip 1 page at a time with
+      // gentle spacing so background prefetch never triggers CDN concurrency drops.
+      _prefetcher.setConcurrency(
+        1,
+        interRequestDelay: const Duration(milliseconds: 220),
+      );
+    } else {
+      _prefetcher.setConcurrency(3);
+    }
 
     _prefetcher.prefetchFrom(
       anchorIndex: fromIndex,
@@ -1623,7 +1644,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   physics: (_isWebtoonZoomed || _isWebtoonMultiTouch)
                       ? const NeverScrollableScrollPhysics()
                       : null,
-                  cacheExtent: 2400,
+                  // On throttled shared-proxy chapters (e.g. Manhuagui via EU Edge),
+                  // avoid mounting 10+ offscreen images at once; let the sequential
+                  // prefetcher (concurrency=1) warm upcoming pages gently instead.
+                  cacheExtent: _isThrottledProxyChapter ? 360 : 2400,
                   padding: EdgeInsets.zero,
                   itemCount: _pages.length + 1,
                   itemBuilder: (context, index) {

@@ -169,12 +169,13 @@ export default async function handler(request) {
     const altParams = buildMirrorSearchParams(reqUrl.searchParams, target);
     const attempts = isImage
       ? [
-          // Large manga images (300KB-1.5MB) need generous header time and
-          // must not be aborted prematurely at 3.8s while downloading.
-          { params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-1' },
+          // Header-only timeout (5.5s): healthy headers arrive in ~0.6-1.8s and
+          // cancel the timer before streaming the image body; stalled sockets
+          // fail over to `us.hamreus.com` twice as fast without 4x hedge floods.
+          { params: reqUrl.searchParams, timeoutMs: 5500, tag: 'fra1-cf-img-1' },
           ...(altParams
-            ? [{ params: altParams, timeoutMs: 10000, tag: 'fra1-cf-img-mirror' }]
-            : [{ params: reqUrl.searchParams, timeoutMs: 10000, tag: 'fra1-cf-img-2' }]),
+            ? [{ params: altParams, timeoutMs: 5500, tag: 'fra1-cf-img-mirror' }]
+            : [{ params: reqUrl.searchParams, timeoutMs: 5500, tag: 'fra1-cf-img-2' }]),
         ]
       : [
           { params: reqUrl.searchParams, timeoutMs: 3800, tag: 'fra1-cf-1' },

@@ -20,15 +20,35 @@ import '../../models/manga_page.dart';
 class ReaderPagePrefetcher {
   ReaderPagePrefetcher({
     required this.loadImage,
-    this.maxConcurrency = 3,
+    int maxConcurrency = 3,
     this.maxRetriesPerPage = 1,
-  }) : assert(maxConcurrency > 0);
+    Duration interRequestDelay = Duration.zero,
+  })  : assert(maxConcurrency > 0),
+        _maxConcurrency = maxConcurrency,
+        _interRequestDelay = interRequestDelay;
 
   final Future<void> Function(MangaPage page) loadImage;
-  final int maxConcurrency;
+  int _maxConcurrency;
+  Duration _interRequestDelay;
   final int maxRetriesPerPage;
 
+  int get maxConcurrency => _maxConcurrency;
+  Duration get interRequestDelay => _interRequestDelay;
+
+  /// Dynamically adjusts concurrency & pacing (e.g. drops to 1 + 220ms spacing
+  /// when reading Manhuagui over the shared EU Edge Proxy to prevent CDN
+  /// concurrency throttling, and restores 3 + 0ms on direct/fast sources).
+  void setConcurrency(
+    int maxConcurrency, {
+    Duration interRequestDelay = Duration.zero,
+  }) {
+    assert(maxConcurrency > 0);
+    _maxConcurrency = maxConcurrency;
+    _interRequestDelay = interRequestDelay;
+  }
+
   int _generation = 0;
+  Timer? _paceTimer;
   List<MangaPage> _pages = const [];
   List<MangaPage> _nextChapterPages = const [];
   int _nextChapterPrefetchCount = 0;
@@ -48,6 +68,8 @@ class ReaderPagePrefetcher {
   /// Resets the queue for a newly loaded chapter.
   void setChapter(List<MangaPage> pages) {
     if (_disposed) return;
+    _paceTimer?.cancel();
+    _paceTimer = null;
     _generation++;
     _pages = List<MangaPage>.unmodifiable(pages);
     _nextChapterPages = const [];
@@ -89,6 +111,8 @@ class ReaderPagePrefetcher {
 
   void dispose() {
     _disposed = true;
+    _paceTimer?.cancel();
+    _paceTimer = null;
     _generation++;
     _inFlightUrls.clear();
     _completedUrls.clear();
@@ -136,11 +160,26 @@ class ReaderPagePrefetcher {
   }
 
   void _pump() {
-    while (!_disposed && _inFlightCount < maxConcurrency) {
+    if (_disposed || _paceTimer != null) return;
+    while (!_disposed && _inFlightCount < _maxConcurrency) {
       final next = _pickNextPendingPage();
       if (next == null) break;
       _startLoad(next, _generation);
     }
+  }
+
+  void _scheduleNextPump(int gen) {
+    if (_disposed || gen != _generation) return;
+    if (_interRequestDelay <= Duration.zero) {
+      _pump();
+      return;
+    }
+    if (_paceTimer != null) return;
+    _paceTimer = Timer(_interRequestDelay, () {
+      _paceTimer = null;
+      if (_disposed || gen != _generation) return;
+      _pump();
+    });
   }
 
   void _startLoad(MangaPage page, int gen) {
@@ -163,7 +202,7 @@ class ReaderPagePrefetcher {
         if (_disposed || gen != _generation) return;
         _inFlightUrls.remove(url);
         if (_inFlightCount > 0) _inFlightCount--;
-        _pump();
+        _scheduleNextPump(gen);
       }),
     );
   }

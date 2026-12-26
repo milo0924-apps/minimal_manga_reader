@@ -90,8 +90,17 @@ class _MangaPageImageState extends State<MangaPageImage> {
     return widget.retryDelays[idx];
   }
 
+  int _effectiveMaxRetries(String effectiveUrl) {
+    final isThrottledEu = effectiveUrl.startsWith(WebProxy.euProxyEndpoint) ||
+        effectiveUrl.startsWith(WebProxy.euProxyAbsoluteEndpoint);
+    return isThrottledEu && widget.maxAutoRetries < 4
+        ? 4
+        : widget.maxAutoRetries;
+  }
+
   void _scheduleAutoRetry(String effectiveUrl) {
-    if (_isSchedulingRetry || _autoRetryCount >= widget.maxAutoRetries) return;
+    final maxRetries = _effectiveMaxRetries(effectiveUrl);
+    if (_isSchedulingRetry || _autoRetryCount >= maxRetries) return;
     _isSchedulingRetry = true;
     final delay = _delayForAttempt(_autoRetryCount);
     _retryTimer?.cancel();
@@ -124,7 +133,8 @@ class _MangaPageImageState extends State<MangaPageImage> {
   }
 
   Widget _buildRetryingPlaceholder(BuildContext context, String effectiveUrl) {
-    final nextAttempt = (_autoRetryCount + 1).clamp(1, widget.maxAutoRetries);
+    final maxRetries = _effectiveMaxRetries(effectiveUrl);
+    final nextAttempt = (_autoRetryCount + 1).clamp(1, maxRetries);
     return SizedBox(
       height: widget.height ?? 260,
       width: widget.width,
@@ -142,7 +152,7 @@ class _MangaPageImageState extends State<MangaPageImage> {
             ),
             const SizedBox(height: 10),
             Text(
-              '圖片載入失敗，自動重新載入中 ($nextAttempt/${widget.maxAutoRetries})...',
+              '圖片載入失敗，自動重新載入中 ($nextAttempt/$maxRetries)...',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white60,
@@ -236,7 +246,7 @@ class _MangaPageImageState extends State<MangaPageImage> {
             : null,
         placeholder: widget.placeholder,
         errorWidget: (ctx, url, err) {
-          if (_autoRetryCount < widget.maxAutoRetries) {
+          if (_autoRetryCount < _effectiveMaxRetries(effectiveUrl)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _scheduleAutoRetry(effectiveUrl);
             });
