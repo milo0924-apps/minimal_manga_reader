@@ -150,6 +150,7 @@ class ReaderSettings {
     this.githubRepo = AppConstants.defaultGitHubRepo,
     this.githubToken = '',
     this.autoCheckUpdateOnStartup = true,
+    this.autoRefreshBookshelfOnStartup = true,
     this.ignoredUpdateVersion = '',
   });
 
@@ -271,6 +272,9 @@ class ReaderSettings {
   /// Whether to automatically check GitHub for updates when the app launches.
   final bool autoCheckUpdateOnStartup;
 
+  /// Whether to automatically check favorited bookshelf items for new chapters on app launch.
+  final bool autoRefreshBookshelfOnStartup;
+
   /// Version string dismissed via "略過此版本" in the startup update dialog.
   final String ignoredUpdateVersion;
 
@@ -370,6 +374,7 @@ class ReaderSettings {
     String? githubRepo,
     String? githubToken,
     bool? autoCheckUpdateOnStartup,
+    bool? autoRefreshBookshelfOnStartup,
     String? ignoredUpdateVersion,
   }) {
     return ReaderSettings(
@@ -423,6 +428,8 @@ class ReaderSettings {
       githubToken: githubToken ?? this.githubToken,
       autoCheckUpdateOnStartup:
           autoCheckUpdateOnStartup ?? this.autoCheckUpdateOnStartup,
+      autoRefreshBookshelfOnStartup:
+          autoRefreshBookshelfOnStartup ?? this.autoRefreshBookshelfOnStartup,
       ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
   }
@@ -477,6 +484,7 @@ class ReaderSettings {
         'githubRepoSchemaVersion': 2,
         'githubToken': githubToken,
         'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
+        'autoRefreshBookshelfOnStartup': autoRefreshBookshelfOnStartup,
         'ignoredUpdateVersion': ignoredUpdateVersion,
       };
 
@@ -505,6 +513,7 @@ class ReaderSettings {
       'githubRepo': githubRepo,
       'githubRepoSchemaVersion': 2,
       'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
+      'autoRefreshBookshelfOnStartup': autoRefreshBookshelfOnStartup,
     };
   }
 
@@ -526,6 +535,7 @@ class ReaderSettings {
       preferTraditionalChinese: remote.preferTraditionalChinese,
       githubRepo: remote.githubRepo,
       autoCheckUpdateOnStartup: remote.autoCheckUpdateOnStartup,
+      autoRefreshBookshelfOnStartup: remote.autoRefreshBookshelfOnStartup,
     );
   }
 
@@ -686,6 +696,8 @@ class ReaderSettings {
       githubToken: json['githubToken'] as String? ?? '',
       autoCheckUpdateOnStartup:
           json['autoCheckUpdateOnStartup'] as bool? ?? true,
+      autoRefreshBookshelfOnStartup:
+          json['autoRefreshBookshelfOnStartup'] as bool? ?? true,
       ignoredUpdateVersion: json['ignoredUpdateVersion'] as String? ?? '',
     );
   }

@@ -311,6 +311,11 @@ class SettingsProvider extends ChangeNotifier {
     await _update(_settings.copyWith(autoCheckUpdateOnStartup: value));
   }
 
+  Future<void> setAutoRefreshBookshelfOnStartup(bool value) async {
+    if (_settings.autoRefreshBookshelfOnStartup == value) return;
+    await _update(_settings.copyWith(autoRefreshBookshelfOnStartup: value));
+  }
+
   Future<void> setIgnoredUpdateVersion(String version) async {
     if (_settings.ignoredUpdateVersion == version) return;
     await _update(_settings.copyWith(ignoredUpdateVersion: version));

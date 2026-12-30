@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../core/chapters/chapter_classifier.dart';
+import '../core/text/chinese_converter.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
 import '../models/reader_settings.dart';
 import '../models/reading_progress.dart';
 import '../services/local_storage_service.dart';
+import '../sources/manga_source.dart';
 import '../sources/mock_manga_source.dart';
 import '../sources/source_registry.dart';
 
@@ -26,6 +29,11 @@ class BookshelfProvider extends ChangeNotifier {
   List<ReadingProgress> _allEntries = [];
   final Map<String, DateTime> _deletedAtByKey = {};
   bool _isCheckingUpdates = false;
+  bool _isAutoRefreshing = false;
+  int _checkProgressCount = 0;
+  int _checkTotalCount = 0;
+  int _lastRefreshFailedCount = 0;
+  DateTime? _lastRefreshAt;
   String? _lastRefreshMessage;
 
   Map<String, DateTime> get deletedAtByKey => Map.unmodifiable(_deletedAtByKey);
@@ -137,6 +145,11 @@ class BookshelfProvider extends ChangeNotifier {
   List<ReadingProgress> get recentHistory => readingHistory;
 
   bool get isCheckingUpdates => _isCheckingUpdates;
+  bool get isAutoRefreshing => _isAutoRefreshing;
+  int get checkProgressCount => _checkProgressCount;
+  int get checkTotalCount => _checkTotalCount;
+  int get lastRefreshFailedCount => _lastRefreshFailedCount;
+  DateTime? get lastRefreshAt => _lastRefreshAt;
   String? get lastRefreshMessage => _lastRefreshMessage;
 
   String _keyOf(Manga manga) =>
@@ -366,6 +379,106 @@ class BookshelfProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  static String _normalizeChapterTitle(String? raw) {
+    if (raw == null) return '';
+    final trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (trimmed.isEmpty) return '';
+    return ChineseConverter.toTraditional(trimmed).toLowerCase();
+  }
+
+  /// Accurately detects newly added chapters even when a source appends volume
+  /// (`卷`) or extra (`番外`) groups after the main serialized (`話`) group, or
+  /// when `knownChapterCount` was 0 / unchanged due to removed notice chapters.
+  static List<Chapter> detectNewlyAddedChapters({
+    required ReadingProgress entry,
+    required List<Chapter> chapters,
+    required Chapter primaryLatest,
+    required bool isStaleDate,
+    String? liveChapterDate,
+  }) {
+    if (isStaleDate || chapters.isEmpty) return const [];
+
+    final prevTitleNorm = _normalizeChapterTitle(entry.latestChapterTitle);
+    final latestTitleNorm = _normalizeChapterTitle(primaryLatest.title);
+    final titleChanged = prevTitleNorm.isNotEmpty &&
+        latestTitleNorm.isNotEmpty &&
+        latestTitleNorm != prevTitleNorm;
+    final countIncreased = entry.knownChapterCount > 0 &&
+        chapters.length > entry.knownChapterCount;
+    final prevDate = entry.effectiveLastUpdatedDate;
+    final dateAdvanced = liveChapterDate != null &&
+        prevDate != null &&
+        liveChapterDate.compareTo(prevDate) > 0;
+
+    final primaryCategory = primaryLatest.effectiveCategory;
+    final sameCategory = chapters
+        .where((c) => c.effectiveCategory == primaryCategory)
+        .toList();
+
+    final candidates = <Chapter>[];
+    if (prevTitleNorm.isNotEmpty) {
+      final prevInSame = sameCategory.lastIndexWhere(
+        (c) => _normalizeChapterTitle(c.title) == prevTitleNorm,
+      );
+      if (prevInSame != -1 && prevInSame + 1 < sameCategory.length) {
+        candidates.addAll(sameCategory.sublist(prevInSame + 1));
+      } else if (prevInSame == -1) {
+        final prevInAll = chapters.lastIndexWhere(
+          (c) => _normalizeChapterTitle(c.title) == prevTitleNorm,
+        );
+        if (prevInAll != -1 && prevInAll + 1 < chapters.length) {
+          candidates.addAll(
+            chapters
+                .sublist(prevInAll + 1)
+                .where((c) => c.effectiveCategory == primaryCategory),
+          );
+        }
+      }
+    }
+
+    if (candidates.isEmpty && countIncreased) {
+      final delta = chapters.length - entry.knownChapterCount;
+      if (sameCategory.length < chapters.length && sameCategory.isNotEmpty) {
+        // Mixed groups ([話, 卷, 番外]): avoid grabbing an old trailing 番外/卷
+        // when the new release is actually in the primary category.
+        if (titleChanged || dateAdvanced) {
+          final takeCount = delta.clamp(1, sameCategory.length);
+          candidates.addAll(
+            sameCategory.sublist(sameCategory.length - takeCount),
+          );
+        } else {
+          // Only non-primary groups (e.g. a new volume/extra) grew.
+          candidates.addAll(chapters.sublist(entry.knownChapterCount));
+        }
+      } else {
+        candidates.addAll(chapters.sublist(entry.knownChapterCount));
+      }
+    }
+
+    if (candidates.isEmpty && (titleChanged || dateAdvanced)) {
+      candidates.add(primaryLatest);
+    }
+
+    final seenIds = <String>{};
+    final result = <Chapter>[];
+    for (final ch in candidates) {
+      if (ch.id == entry.readLatestChapterId || ch.id == entry.lastChapterId) {
+        continue;
+      }
+      if (ch.publishedAt != null &&
+          !ChapterClassifier.isWithinDays(
+            ch.publishedAt,
+            days: ReadingProgress.staleNewBadgeDays,
+          )) {
+        continue;
+      }
+      if (seenIds.add(ch.id)) {
+        result.add(ch);
+      }
+    }
+    return result;
+  }
+
   /// Syncs fresh metadata & update dates loaded on the Detail screen back to Hive
   /// for items already saved on the Bookshelf or in History.
   Future<void> syncDetailMetadata({
@@ -396,16 +509,13 @@ class BookshelfProvider extends ChangeNotifier {
         ? <String>[]
         : List<String>.from(existing.newChapterIds);
     var hasNew = isStaleDate ? false : existing.hasNewChapters;
-    if (!isStaleDate &&
-        existing.knownChapterCount > 0 &&
-        chapters.length > existing.knownChapterCount) {
-      final newlyAdded = chapters.sublist(existing.knownChapterCount).where(
-        (c) =>
-            c.publishedAt == null ||
-            ChapterClassifier.isWithinDays(
-              c.publishedAt,
-              days: ReadingProgress.staleNewBadgeDays,
-            ),
+    if (!isStaleDate && primaryLatest != null) {
+      final newlyAdded = detectNewlyAddedChapters(
+        entry: existing,
+        chapters: chapters,
+        primaryLatest: primaryLatest,
+        isStaleDate: isStaleDate,
+        liveChapterDate: freshDate,
       );
       var addedAnyFresh = false;
       for (final ch in newlyAdded) {
@@ -438,126 +548,300 @@ class BookshelfProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pull-to-refresh update checker for favorited items (optionally scoped to [contentMode] / [isNovelMode]).
+  static ({int concurrency, Duration politeDelay}) _sourceRatePolicy(
+    MangaSource source,
+  ) {
+    if (source is MockMangaSource || source.isMockSource) {
+      return (concurrency: 4, politeDelay: Duration.zero);
+    }
+    switch (source.id) {
+      case 'mangacopy':
+      case 'copynovel':
+        // Stay polite to avoid CopyManga's code 210 rate limit.
+        return (concurrency: 1, politeDelay: const Duration(milliseconds: 300));
+      case 'manhuagui':
+      case 'bilinovel':
+        return (concurrency: 1, politeDelay: const Duration(milliseconds: 280));
+      default:
+        return (concurrency: 2, politeDelay: const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<({bool updated, bool succeeded})> _checkSingleFavorite(
+    ReadingProgress entry, {
+    required MangaSource source,
+    required Duration itemTimeout,
+  }) async {
+    List<Chapter> chapters;
+    try {
+      chapters = await source
+          .getChapterList(entry.manga.url)
+          .timeout(itemTimeout);
+    } catch (_) {
+      if (source is MockMangaSource || source.isMockSource) {
+        return (updated: false, succeeded: false);
+      }
+      // Single fast retry for transient network / proxy hiccups.
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      try {
+        final retryTimeout = itemTimeout > const Duration(seconds: 2)
+            ? itemTimeout - const Duration(seconds: 2)
+            : itemTimeout;
+        chapters = await source
+            .getChapterList(entry.manga.url)
+            .timeout(retryTimeout);
+      } catch (_) {
+        return (updated: false, succeeded: false);
+      }
+    }
+
+    if (chapters.isEmpty) {
+      return (updated: false, succeeded: false);
+    }
+
+    final primaryLatest =
+        ChapterClassifier.pickLatestPrimaryChapter(chapters) ?? chapters.last;
+    var chapterDate = ChapterClassifier.extractLatestDate(chapters);
+    final prevTitleNorm = _normalizeChapterTitle(entry.latestChapterTitle);
+    final latestTitleNorm = _normalizeChapterTitle(primaryLatest.title);
+    final titleChanged = prevTitleNorm.isNotEmpty &&
+        latestTitleNorm.isNotEmpty &&
+        latestTitleNorm != prevTitleNorm;
+    final countIncreased =
+        entry.knownChapterCount > 0 && chapters.length > entry.knownChapterCount;
+
+    Manga refreshedManga = entry.manga;
+    if (chapterDate == null &&
+        (entry.effectiveLastUpdatedDate == null ||
+            entry.knownChapterCount == 0 ||
+            countIncreased ||
+            titleChanged)) {
+      // Backfill missing release date from detail page for sources that only
+      // expose release dates on the detail page (e.g. Manhuagui / Guazi).
+      try {
+        final detailTimeout = itemTimeout < const Duration(seconds: 8)
+            ? itemTimeout
+            : const Duration(seconds: 8);
+        final detail = await source
+            .getMangaDetail(entry.manga.url)
+            .timeout(detailTimeout);
+        chapterDate = detail.normalizedUpdatedDate;
+        if (detail.status.isNotEmpty && detail.status != entry.manga.status) {
+          refreshedManga = refreshedManga.copyWith(status: detail.status);
+        }
+      } catch (_) {}
+    }
+
+    // Trust the live release date fetched from the source so any previously
+    // polluted cached date is corrected on refresh; only fall back to the
+    // cached date when the source returned no date.
+    final knownDate = chapterDate ?? entry.effectiveLastUpdatedDate;
+    final isStaleDate = knownDate != null &&
+        !ChapterClassifier.isWithinDays(
+          knownDate,
+          days: ReadingProgress.staleNewBadgeDays,
+        );
+
+    final freshAddedChapters = detectNewlyAddedChapters(
+      entry: entry,
+      chapters: chapters,
+      primaryLatest: primaryLatest,
+      isStaleDate: isStaleDate,
+      liveChapterDate: chapterDate,
+    );
+
+    final hasNew = freshAddedChapters.isNotEmpty;
+    final nextNewIds = isStaleDate
+        ? <String>[]
+        : List<String>.from(entry.newChapterIds);
+    if (hasNew) {
+      for (final ch in freshAddedChapters) {
+        if (!nextNewIds.contains(ch.id)) {
+          nextNewIds.add(ch.id);
+        }
+      }
+    }
+
+    final todayStr = ChapterClassifier.normalizeDate(
+      DateTime.now().toIso8601String(),
+    );
+    // Only fall back to today's date when a genuinely new chapter arrived from
+    // a source that exposes no release date at all; never overwrite an actual
+    // website release date with today's date.
+    final resolvedDate = knownDate ?? (hasNew ? todayStr : null);
+    final dateChanged = resolvedDate != entry.effectiveLastUpdatedDate;
+
+    // Re-read the latest persisted state right before saving so we never clobber
+    // reading progress if the user opened a chapter while refresh was running.
+    final latestEntry = getProgress(entry.manga) ?? entry;
+    if (!latestEntry.isFavorite) {
+      return (updated: false, succeeded: true);
+    }
+
+    await _storage.saveProgress(
+      latestEntry.copyWith(
+        manga: resolvedDate != null
+            ? refreshedManga.copyWith(lastUpdatedAt: resolvedDate)
+            : refreshedManga,
+        knownChapterCount: chapters.length,
+        latestChapterTitle: primaryLatest.title,
+        latestChapterDate: resolvedDate,
+        hasNewChapters: isStaleDate
+            ? false
+            : (latestEntry.hasNewChapters || hasNew),
+        newChapterIds: nextNewIds,
+        clearReadLatest: hasNew,
+        updatedAt:
+            (hasNew || dateChanged) ? DateTime.now() : latestEntry.updatedAt,
+      ),
+    );
+    return (updated: hasNew, succeeded: true);
+  }
+
+  /// Pull-to-refresh & startup auto-refresh update checker for favorited items
+  /// (optionally scoped to [contentMode] / [isNovelMode]).
+  ///
+  /// Groups items by source so independent websites refresh in parallel while
+  /// keeping polite per-source rate limits, per-item timeouts, and live
+  /// incremental UI progress updates.
   Future<int> checkForUpdates({
     bool? isNovelMode,
     AppContentMode? contentMode,
+    bool silent = false,
+    Duration? minInterval,
+    Duration itemTimeout = const Duration(seconds: 12),
   }) async {
     if (_isCheckingUpdates) return 0;
+    if (minInterval != null &&
+        _lastRefreshAt != null &&
+        DateTime.now().difference(_lastRefreshAt!) < minInterval) {
+      return 0;
+    }
+
+    final resolvedMode = contentMode ??
+        (isNovelMode == null
+            ? null
+            : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
+    final targets = resolvedMode == null
+        ? favorites
+        : favoritesForMode(contentMode: resolvedMode);
+
+    if (targets.isEmpty) {
+      _lastRefreshFailedCount = 0;
+      _lastRefreshMessage = null;
+      return 0;
+    }
+
     _isCheckingUpdates = true;
+    _isAutoRefreshing = silent;
+    _checkProgressCount = 0;
+    _checkTotalCount = targets.length;
+    _lastRefreshFailedCount = 0;
     _lastRefreshMessage = null;
     notifyListeners();
 
     int updatedCount = 0;
+    int succeededCount = 0;
+    int failedCount = 0;
+    var lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+
     try {
       final activeSource = _sourceRegistry.activeSource;
       if (activeSource is MockMangaSource) {
         activeSource.simulateNewReleaseTick();
       }
 
-      final resolvedMode = contentMode ??
-          (isNovelMode == null
-              ? null
-              : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
-      final targets = resolvedMode == null
-          ? favorites
-          : favoritesForMode(contentMode: resolvedMode);
-
+      // Group targets by sourceId so different websites run concurrently.
+      final grouped = <String, List<ReadingProgress>>{};
       for (final entry in targets) {
-        final source =
-            _sourceRegistry.getById(entry.manga.sourceId) ?? activeSource;
-        try {
-          final chapters = await source.getChapterList(entry.manga.url);
-          if (chapters.isNotEmpty) {
-            final primaryLatest =
-                ChapterClassifier.pickLatestPrimaryChapter(chapters);
-            var chapterDate = ChapterClassifier.extractLatestDate(chapters);
-            final countIncreased = entry.knownChapterCount > 0 &&
-                chapters.length > entry.knownChapterCount;
-            if (chapterDate == null &&
-                (entry.effectiveLastUpdatedDate == null || countIncreased)) {
-              // Backfill missing update date from detail page for sources that only
-              // expose release dates on the detail page.
-              try {
-                final detail = await source.getMangaDetail(entry.manga.url);
-                chapterDate = detail.normalizedUpdatedDate;
-              } catch (_) {}
-            }
-
-            // Trust the live release date fetched from the source so any
-            // previously polluted cached date is corrected on refresh; only
-            // fall back to the cached date when the source returned no date.
-            final knownDate = chapterDate ?? entry.effectiveLastUpdatedDate;
-            final isStaleDate = knownDate != null &&
-                !ChapterClassifier.isWithinDays(
-                  knownDate,
-                  days: ReadingProgress.staleNewBadgeDays,
-                );
-
-            final freshAddedChapters = (!isStaleDate && countIncreased)
-                ? chapters.sublist(entry.knownChapterCount).where(
-                    (ch) =>
-                        ch.publishedAt == null ||
-                        ChapterClassifier.isWithinDays(
-                          ch.publishedAt,
-                          days: ReadingProgress.staleNewBadgeDays,
-                        ),
-                  ).toList()
-                : const <Chapter>[];
-
-            final hasNew = freshAddedChapters.isNotEmpty;
-            if (hasNew) {
-              updatedCount++;
-            }
-
-            final nextNewIds = isStaleDate
-                ? <String>[]
-                : List<String>.from(entry.newChapterIds);
-            if (hasNew) {
-              for (final ch in freshAddedChapters) {
-                if (!nextNewIds.contains(ch.id)) {
-                  nextNewIds.add(ch.id);
-                }
-              }
-            }
-
-            final todayStr = ChapterClassifier.normalizeDate(
-              DateTime.now().toIso8601String(),
-            );
-            // Only fall back to today's date when a genuinely new chapter
-            // arrived from a source that exposes no release date at all;
-            // never overwrite an actual website release date with today's date.
-            final resolvedDate = knownDate ?? (hasNew ? todayStr : null);
-            final dateChanged = resolvedDate != entry.effectiveLastUpdatedDate;
-
-            await _storage.saveProgress(
-              entry.copyWith(
-                manga: resolvedDate != null
-                    ? entry.manga.copyWith(lastUpdatedAt: resolvedDate)
-                    : entry.manga,
-                knownChapterCount: chapters.length,
-                latestChapterTitle: primaryLatest?.title ?? chapters.last.title,
-                latestChapterDate: resolvedDate,
-                hasNewChapters: isStaleDate
-                    ? false
-                    : (entry.hasNewChapters || hasNew),
-                newChapterIds: nextNewIds,
-                clearReadLatest: hasNew,
-                updatedAt:
-                    (hasNew || dateChanged) ? DateTime.now() : entry.updatedAt,
-              ),
-            );
-          }
-        } catch (_) {
-          // Ignore single-item network failure so other favorites still refresh.
-        }
-        // Polite delay between requests to avoid server-side rate limiting.
-        if (source is! MockMangaSource) {
-          await Future<void>.delayed(const Duration(milliseconds: 450));
-        }
+        grouped.putIfAbsent(entry.manga.sourceId, () => []).add(entry);
       }
 
+      // Prioritize ongoing works first within each source so active series
+      // show fresh badges in the first few seconds.
+      for (final list in grouped.values) {
+        list.sort((a, b) {
+          final aDone = a.manga.status.contains('完');
+          final bDone = b.manga.status.contains('完');
+          if (aDone != bDone) return aDone ? 1 : -1;
+          final ra = a.lastReadAt ?? a.updatedAt;
+          final rb = b.lastReadAt ?? b.updatedAt;
+          return rb.compareTo(ra);
+        });
+      }
+
+      void publishProgress({bool force = false}) {
+        final now = DateTime.now();
+        if (!force &&
+            now.difference(lastProgressNotify).inMilliseconds < 150) {
+          return;
+        }
+        lastProgressNotify = now;
+        _reload();
+        notifyListeners();
+      }
+
+      Future<void> runSourceQueue(
+        String sourceId,
+        List<ReadingProgress> items,
+      ) async {
+        final source = _sourceRegistry.getById(sourceId) ?? activeSource;
+        final policy = _sourceRatePolicy(source);
+        var nextIdx = 0;
+
+        Future<void> worker() async {
+          while (true) {
+            if (nextIdx >= items.length) break;
+            final current = items[nextIdx++];
+            final result = await _checkSingleFavorite(
+              current,
+              source: source,
+              itemTimeout: itemTimeout,
+            );
+            _checkProgressCount++;
+            if (result.succeeded) {
+              succeededCount++;
+            } else {
+              failedCount++;
+            }
+            if (result.updated) {
+              updatedCount++;
+            }
+            publishProgress(force: result.updated);
+
+            if (nextIdx < items.length && policy.politeDelay > Duration.zero) {
+              await Future<void>.delayed(policy.politeDelay);
+            }
+          }
+        }
+
+        final workerCount = policy.concurrency.clamp(1, items.length);
+        await Future.wait(
+          List.generate(workerCount, (_) => worker()),
+        );
+      }
+
+      // Run up to 5 independent source queues concurrently.
+      final sourceEntries = grouped.entries.toList();
+      var nextSourceIdx = 0;
+      const maxParallelSources = 5;
+      final parallelCount = sourceEntries.length.clamp(1, maxParallelSources);
+      await Future.wait(
+        List.generate(parallelCount, (_) async {
+          while (true) {
+            if (nextSourceIdx >= sourceEntries.length) break;
+            final pair = sourceEntries[nextSourceIdx++];
+            await runSourceQueue(pair.key, pair.value);
+          }
+        }),
+      );
+
       _reload();
+      _lastRefreshFailedCount = failedCount;
+      if (succeededCount > 0) {
+        _lastRefreshAt = DateTime.now();
+      }
+
       final noun = switch (resolvedMode) {
         AppContentMode.novel => '輕小說',
         AppContentMode.anime => '動畫',
@@ -565,11 +849,21 @@ class BookshelfProvider extends ChangeNotifier {
         _ => '漫畫',
       };
       final unit = resolvedMode == AppContentMode.anime ? '集數' : '章節';
-      _lastRefreshMessage = updatedCount > 0
-          ? '發現 $updatedCount 部$noun有新$unit'
-          : '已是最新，暫無新$unit';
+      if (succeededCount == 0 && failedCount > 0) {
+        _lastRefreshMessage = '無法連線至來源（$failedCount 部失敗），請檢查網路後重試';
+      } else if (updatedCount > 0 && failedCount > 0) {
+        _lastRefreshMessage =
+            '發現 $updatedCount 部$noun有新$unit（$failedCount 部連線失敗）';
+      } else if (updatedCount > 0) {
+        _lastRefreshMessage = '發現 $updatedCount 部$noun有新$unit';
+      } else if (failedCount > 0) {
+        _lastRefreshMessage = '已是最新，暫無新$unit（$failedCount 部連線失敗）';
+      } else {
+        _lastRefreshMessage = '已是最新，暫無新$unit';
+      }
     } finally {
       _isCheckingUpdates = false;
+      _isAutoRefreshing = false;
       notifyListeners();
     }
 

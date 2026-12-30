@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +9,9 @@ import '../../core/constants/app_constants.dart';
 import '../../core/platform/external_url_launcher.dart';
 import '../../core/platform/web_platform_info.dart';
 import '../../models/reader_settings.dart';
+import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/github_update_service.dart';
 import '../widgets/app_download_card.dart';
@@ -34,9 +38,10 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   final List<int> _tabHistory = <int>[];
+  bool _startupBookshelfRefreshStarted = false;
 
   void _selectTab(int index) {
     if (index == _currentIndex) return;
@@ -61,13 +66,81 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (kIsWeb) {
         _maybeShowWebOnboarding();
       } else if (widget.checkUpdatesOnLaunch) {
         _checkUpdatesAtStartup();
       }
+      if (widget.checkUpdatesOnLaunch) {
+        unawaited(_autoRefreshBookshelf(isStartup: true));
+      }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.checkUpdatesOnLaunch) {
+      unawaited(
+        _autoRefreshBookshelf(
+          isStartup: false,
+          minInterval: const Duration(minutes: 30),
+        ),
+      );
+    }
+  }
+
+  Future<void> _autoRefreshBookshelf({
+    required bool isStartup,
+    Duration? minInterval,
+  }) async {
+    if (!mounted) return;
+    if (isStartup && _startupBookshelfRefreshStarted) return;
+    if (isStartup) _startupBookshelfRefreshStarted = true;
+
+    final settingsProvider = context.read<SettingsProvider>();
+    if (!settingsProvider.settings.autoRefreshBookshelfOnStartup) return;
+
+    if (isStartup) {
+      // Allow initial frame + optional startup cloud sync to settle briefly so
+      // we check the merged bookshelf without competing for startup bandwidth.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+      final syncProvider = context.read<SyncProvider>();
+      for (var i = 0; i < 10 && syncProvider.isSyncing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+      }
+    }
+
+    if (!mounted) return;
+    final bookshelf = context.read<BookshelfProvider>();
+    final mode = context.read<SettingsProvider>().contentMode;
+    if (bookshelf.favoritesForMode(contentMode: mode).isEmpty) return;
+
+    final updatedCount = await bookshelf.checkForUpdates(
+      contentMode: mode,
+      silent: true,
+      minInterval: minInterval,
+    );
+    if (!mounted || updatedCount <= 0) return;
+
+    final msg = bookshelf.lastRefreshMessage;
+    if (msg != null && msg.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   Future<void> _maybeShowWebOnboarding() async {

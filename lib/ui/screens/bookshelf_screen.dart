@@ -385,6 +385,53 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
                 ],
               ),
             ),
+          if (bookshelf.isCheckingUpdates && bookshelf.checkTotalCount > 0)
+            Padding(
+              key: const ValueKey('bookshelf_refresh_progress_bar'),
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${bookshelf.isAutoRefreshing ? '自動更新書架中' : '正在檢查最新更新'} '
+                          '(${bookshelf.checkProgressCount}/${bookshelf.checkTotalCount})...',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      minHeight: 3,
+                      value: (bookshelf.checkProgressCount /
+                              bookshelf.checkTotalCount)
+                          .clamp(0.0, 1.0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _handleRefresh(context),

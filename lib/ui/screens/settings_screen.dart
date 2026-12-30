@@ -731,6 +731,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: settingsProvider.setPrefetchNextChapter,
         ),
         SwitchListTile(
+          key: const ValueKey('settings_auto_refresh_bookshelf_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('開啟 App 時自動檢查書架更新'),
+          subtitle: const Text('啟動或返回 App 時於背景平行檢查收藏作品是否有新章節'),
+          value: settings.autoRefreshBookshelfOnStartup,
+          onChanged: settingsProvider.setAutoRefreshBookshelfOnStartup,
+        ),
+        SwitchListTile(
           key: const ValueKey('settings_hide_dark_manga_switch'),
           contentPadding: EdgeInsets.zero,
           title: const Text('隱藏暗黑漫書架'),

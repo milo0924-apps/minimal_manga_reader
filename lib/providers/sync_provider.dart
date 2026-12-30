@@ -86,7 +86,7 @@ class SyncProvider extends ChangeNotifier {
   }
 
   void _onBookshelfChanged() {
-    if (_applyingRemote || !isSignedIn) return;
+    if (_applyingRemote || !isSignedIn || _bookshelf.isCheckingUpdates) return;
     _scheduleDebouncedSync();
   }
 
