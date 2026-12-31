@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/reader_settings.dart';
+import '../services/background_update_service.dart';
 import '../services/local_storage_service.dart';
 import '../sources/manga_source.dart';
 import '../sources/source_registry.dart';
@@ -314,6 +315,36 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setAutoRefreshBookshelfOnStartup(bool value) async {
     if (_settings.autoRefreshBookshelfOnStartup == value) return;
     await _update(_settings.copyWith(autoRefreshBookshelfOnStartup: value));
+  }
+
+  Future<void> setBackgroundUpdateCheckEnabled(bool value) async {
+    if (_settings.backgroundUpdateCheckEnabled == value) return;
+    await _update(_settings.copyWith(backgroundUpdateCheckEnabled: value));
+    await BackgroundUpdateService.syncSchedule(_settings);
+  }
+
+  Future<void> setBackgroundUpdateIntervalHours(int hours) async {
+    final clamped = hours.clamp(1, 24);
+    if (_settings.backgroundUpdateIntervalHours == clamped) return;
+    await _update(_settings.copyWith(backgroundUpdateIntervalHours: clamped));
+    await BackgroundUpdateService.syncSchedule(_settings);
+  }
+
+  Future<void> setBackgroundUpdateWifiOnly(bool value) async {
+    if (_settings.backgroundUpdateWifiOnly == value) return;
+    await _update(_settings.copyWith(backgroundUpdateWifiOnly: value));
+    await BackgroundUpdateService.syncSchedule(_settings);
+  }
+
+  Future<void> toggleBackgroundUpdateMode(AppContentMode mode) async {
+    final next = List<AppContentMode>.from(_settings.backgroundUpdateModes);
+    if (next.contains(mode)) {
+      if (next.length <= 1) return; // Always keep at least one monitored mode.
+      next.remove(mode);
+    } else {
+      next.add(mode);
+    }
+    await _update(_settings.copyWith(backgroundUpdateModes: next));
   }
 
   Future<void> setIgnoredUpdateVersion(String version) async {

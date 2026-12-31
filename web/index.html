@@ -96,6 +96,43 @@
         return false;
       }
     };
+    window.__mmrHasNotificationPermission = function () {
+      try {
+        return 'Notification' in window && window.Notification.permission === 'granted';
+      } catch (_) {
+        return false;
+      }
+    };
+    window.__mmrRequestNotificationPermission = async function () {
+      try {
+        if (!('Notification' in window)) return false;
+        if (window.Notification.permission === 'granted') return true;
+        if (window.Notification.permission === 'denied') return false;
+        var res = await window.Notification.requestPermission();
+        return res === 'granted';
+      } catch (_) {
+        return false;
+      }
+    };
+    window.__mmrShowWebNotification = function (title, body) {
+      try {
+        if (!('Notification' in window) || window.Notification.permission !== 'granted') {
+          return false;
+        }
+        var n = new window.Notification(title || '極簡漫畫', {
+          body: body || '',
+          icon: 'icons/Icon-192.png',
+          tag: 'mmr-bookshelf-update',
+        });
+        n.onclick = function () {
+          try { window.focus(); } catch (_) {}
+          n.close();
+        };
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
     window.addEventListener('flutter-first-frame', function () {
       var el = document.getElementById('loading-splash');
       if (el) el.remove();

@@ -151,8 +151,19 @@ class ReaderSettings {
     this.githubToken = '',
     this.autoCheckUpdateOnStartup = true,
     this.autoRefreshBookshelfOnStartup = true,
+    this.backgroundUpdateCheckEnabled = false,
+    this.backgroundUpdateIntervalHours = 6,
+    this.backgroundUpdateWifiOnly = false,
+    this.backgroundUpdateModes = defaultBackgroundUpdateModes,
     this.ignoredUpdateVersion = '',
   });
+
+  static const List<int> supportedBackgroundUpdateIntervals = [1, 3, 6, 12, 24];
+  static const List<AppContentMode> defaultBackgroundUpdateModes = [
+    AppContentMode.manga,
+    AppContentMode.novel,
+    AppContentMode.anime,
+  ];
 
   /// Current global content mode: Manga vs Light Novel.
   final AppContentMode contentMode;
@@ -275,6 +286,28 @@ class ReaderSettings {
   /// Whether to automatically check favorited bookshelf items for new chapters on app launch.
   final bool autoRefreshBookshelfOnStartup;
 
+  /// Whether periodic background bookshelf update checks & system notifications are enabled.
+  final bool backgroundUpdateCheckEnabled;
+
+  /// Interval in hours between automatic background bookshelf checks (1, 3, 6, 12, 24).
+  final int backgroundUpdateIntervalHours;
+
+  /// When true on Android, WorkManager waits for an unmetered (Wi-Fi) network.
+  final bool backgroundUpdateWifiOnly;
+
+  /// Content modes included in periodic background bookshelf update checks.
+  /// Defaults to Manga + Light Novel + Anime (Dark Manga excluded by default for privacy).
+  final List<AppContentMode> backgroundUpdateModes;
+
+  /// Effective monitored modes respecting [hideDarkManga].
+  List<AppContentMode> get effectiveBackgroundUpdateModes {
+    final filtered = backgroundUpdateModes
+        .where((m) => !(hideDarkManga && m == AppContentMode.darkManga))
+        .toList(growable: false);
+    if (filtered.isNotEmpty) return filtered;
+    return const [AppContentMode.manga];
+  }
+
   /// Version string dismissed via "略過此版本" in the startup update dialog.
   final String ignoredUpdateVersion;
 
@@ -375,6 +408,10 @@ class ReaderSettings {
     String? githubToken,
     bool? autoCheckUpdateOnStartup,
     bool? autoRefreshBookshelfOnStartup,
+    bool? backgroundUpdateCheckEnabled,
+    int? backgroundUpdateIntervalHours,
+    bool? backgroundUpdateWifiOnly,
+    List<AppContentMode>? backgroundUpdateModes,
     String? ignoredUpdateVersion,
   }) {
     return ReaderSettings(
@@ -430,6 +467,14 @@ class ReaderSettings {
           autoCheckUpdateOnStartup ?? this.autoCheckUpdateOnStartup,
       autoRefreshBookshelfOnStartup:
           autoRefreshBookshelfOnStartup ?? this.autoRefreshBookshelfOnStartup,
+      backgroundUpdateCheckEnabled:
+          backgroundUpdateCheckEnabled ?? this.backgroundUpdateCheckEnabled,
+      backgroundUpdateIntervalHours:
+          backgroundUpdateIntervalHours ?? this.backgroundUpdateIntervalHours,
+      backgroundUpdateWifiOnly:
+          backgroundUpdateWifiOnly ?? this.backgroundUpdateWifiOnly,
+      backgroundUpdateModes:
+          backgroundUpdateModes ?? this.backgroundUpdateModes,
       ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
   }
@@ -485,6 +530,11 @@ class ReaderSettings {
         'githubToken': githubToken,
         'autoCheckUpdateOnStartup': autoCheckUpdateOnStartup,
         'autoRefreshBookshelfOnStartup': autoRefreshBookshelfOnStartup,
+        'backgroundUpdateCheckEnabled': backgroundUpdateCheckEnabled,
+        'backgroundUpdateIntervalHours': backgroundUpdateIntervalHours,
+        'backgroundUpdateWifiOnly': backgroundUpdateWifiOnly,
+        'backgroundUpdateModes':
+            backgroundUpdateModes.map((m) => m.name).toList(growable: false),
         'ignoredUpdateVersion': ignoredUpdateVersion,
       };
 
@@ -698,6 +748,30 @@ class ReaderSettings {
           json['autoCheckUpdateOnStartup'] as bool? ?? true,
       autoRefreshBookshelfOnStartup:
           json['autoRefreshBookshelfOnStartup'] as bool? ?? true,
+      backgroundUpdateCheckEnabled:
+          json['backgroundUpdateCheckEnabled'] as bool? ?? false,
+      backgroundUpdateIntervalHours:
+          ((json['backgroundUpdateIntervalHours'] as num?)?.toInt() ?? 6)
+              .clamp(1, 24),
+      backgroundUpdateWifiOnly:
+          json['backgroundUpdateWifiOnly'] as bool? ?? false,
+      backgroundUpdateModes: () {
+        final rawModes = json['backgroundUpdateModes'];
+        if (rawModes is List) {
+          final parsed = <AppContentMode>[];
+          for (final item in rawModes) {
+            final name = item.toString();
+            for (final mode in AppContentMode.values) {
+              if (mode.name == name && !parsed.contains(mode)) {
+                parsed.add(mode);
+                break;
+              }
+            }
+          }
+          if (parsed.isNotEmpty) return parsed;
+        }
+        return defaultBackgroundUpdateModes;
+      }(),
       ignoredUpdateVersion: json['ignoredUpdateVersion'] as String? ?? '',
     );
   }

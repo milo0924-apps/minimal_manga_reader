@@ -3,10 +3,18 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_options.dart';
+import 'services/background_update_service.dart';
 import 'services/desktop_cloud_sync_service.dart';
 import 'services/download_service.dart';
 import 'services/local_storage_service.dart';
 import 'sources/source_registry.dart';
+
+/// Headless Dart entrypoint invoked by Android WorkManager (`BookshelfUpdateWorker`)
+/// to periodically check favorited bookshelf items even when the app is closed.
+@pragma('vm:entry-point')
+Future<void> backgroundBookshelfUpdateEntrypoint() async {
+  await BackgroundUpdateService.runHeadlessBackgroundCheck();
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

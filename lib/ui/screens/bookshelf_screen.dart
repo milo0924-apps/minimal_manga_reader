@@ -6,6 +6,7 @@ import '../../models/reader_settings.dart';
 import '../../models/reading_progress.dart';
 import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../widgets/background_update_settings_card.dart';
 import '../widgets/desktop_content_frame.dart';
 import '../widgets/manga_cover_image.dart';
 import '../widgets/pill_chip.dart';
@@ -29,6 +30,33 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _openBackgroundUpdateSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return const SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '書架自動檢測與更新通知',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                SizedBox(height: 10),
+                BackgroundUpdateSettingsCard(compact: true),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _handleRefresh(BuildContext context) async {
@@ -245,6 +273,21 @@ class _BookshelfScreenState extends State<BookshelfScreen> {
               );
             },
             icon: const Icon(Icons.language_rounded),
+          ),
+          IconButton(
+            key: const ValueKey('bookshelf_bg_notify_button'),
+            tooltip: settings.backgroundUpdateCheckEnabled
+                ? '背景更新通知已開啟（每 ${settings.backgroundUpdateIntervalHours} 小時）'
+                : '設定定期背景檢查與更新通知',
+            onPressed: () => _openBackgroundUpdateSheet(context),
+            icon: Icon(
+              settings.backgroundUpdateCheckEnabled
+                  ? Icons.notifications_active_rounded
+                  : Icons.notifications_none_rounded,
+              color: settings.backgroundUpdateCheckEnabled
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+            ),
           ),
           IconButton(
             tooltip: '檢查更新',

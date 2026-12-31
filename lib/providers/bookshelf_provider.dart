@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../core/chapters/chapter_classifier.dart';
+import '../core/notifications/bookshelf_update_notification_formatter.dart';
 import '../core/text/chinese_converter.dart';
 import '../models/chapter.dart';
 import '../models/manga.dart';
@@ -35,6 +36,7 @@ class BookshelfProvider extends ChangeNotifier {
   int _lastRefreshFailedCount = 0;
   DateTime? _lastRefreshAt;
   String? _lastRefreshMessage;
+  List<BookshelfUpdateHit> _lastUpdatedHits = const [];
 
   Map<String, DateTime> get deletedAtByKey => Map.unmodifiable(_deletedAtByKey);
 
@@ -151,6 +153,8 @@ class BookshelfProvider extends ChangeNotifier {
   int get lastRefreshFailedCount => _lastRefreshFailedCount;
   DateTime? get lastRefreshAt => _lastRefreshAt;
   String? get lastRefreshMessage => _lastRefreshMessage;
+  List<BookshelfUpdateHit> get lastUpdatedHits =>
+      List.unmodifiable(_lastUpdatedHits);
 
   String _keyOf(Manga manga) =>
       HiveLocalStorageService.storageKey(manga.sourceId, manga.id);
@@ -567,7 +571,8 @@ class BookshelfProvider extends ChangeNotifier {
     }
   }
 
-  Future<({bool updated, bool succeeded})> _checkSingleFavorite(
+  Future<({bool updated, bool succeeded, BookshelfUpdateHit? hit})>
+      _checkSingleFavorite(
     ReadingProgress entry, {
     required MangaSource source,
     required Duration itemTimeout,
@@ -579,7 +584,7 @@ class BookshelfProvider extends ChangeNotifier {
           .timeout(itemTimeout);
     } catch (_) {
       if (source is MockMangaSource || source.isMockSource) {
-        return (updated: false, succeeded: false);
+        return (updated: false, succeeded: false, hit: null);
       }
       // Single fast retry for transient network / proxy hiccups.
       await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -591,12 +596,12 @@ class BookshelfProvider extends ChangeNotifier {
             .getChapterList(entry.manga.url)
             .timeout(retryTimeout);
       } catch (_) {
-        return (updated: false, succeeded: false);
+        return (updated: false, succeeded: false, hit: null);
       }
     }
 
     if (chapters.isEmpty) {
-      return (updated: false, succeeded: false);
+      return (updated: false, succeeded: false, hit: null);
     }
 
     final primaryLatest =
@@ -675,7 +680,7 @@ class BookshelfProvider extends ChangeNotifier {
     // reading progress if the user opened a chapter while refresh was running.
     final latestEntry = getProgress(entry.manga) ?? entry;
     if (!latestEntry.isFavorite) {
-      return (updated: false, succeeded: true);
+      return (updated: false, succeeded: true, hit: null);
     }
 
     await _storage.saveProgress(
@@ -695,11 +700,21 @@ class BookshelfProvider extends ChangeNotifier {
             (hasNew || dateChanged) ? DateTime.now() : latestEntry.updatedAt,
       ),
     );
-    return (updated: hasNew, succeeded: true);
+    final hit = hasNew
+        ? BookshelfUpdateHit(
+            mangaId: latestEntry.manga.id,
+            mangaTitle: latestEntry.manga.title,
+            sourceId: latestEntry.manga.sourceId,
+            contentMode: latestEntry.manga.contentMode,
+            latestChapterTitle: primaryLatest.title,
+            newChapterCount: freshAddedChapters.length,
+          )
+        : null;
+    return (updated: hasNew, succeeded: true, hit: hit);
   }
 
   /// Pull-to-refresh & startup auto-refresh update checker for favorited items
-  /// (optionally scoped to [contentMode] / [isNovelMode]).
+  /// (optionally scoped to [contentMode] / [isNovelMode] or a set of [modes]).
   ///
   /// Groups items by source so independent websites refresh in parallel while
   /// keeping polite per-source rate limits, per-item timeouts, and live
@@ -707,6 +722,7 @@ class BookshelfProvider extends ChangeNotifier {
   Future<int> checkForUpdates({
     bool? isNovelMode,
     AppContentMode? contentMode,
+    List<AppContentMode>? modes,
     bool silent = false,
     Duration? minInterval,
     Duration itemTimeout = const Duration(seconds: 12),
@@ -722,13 +738,19 @@ class BookshelfProvider extends ChangeNotifier {
         (isNovelMode == null
             ? null
             : (isNovelMode ? AppContentMode.novel : AppContentMode.manga));
-    final targets = resolvedMode == null
+    final modeFilter = modes != null && modes.isNotEmpty
+        ? modes.toSet()
+        : (resolvedMode != null ? {resolvedMode} : null);
+    final targets = modeFilter == null
         ? favorites
-        : favoritesForMode(contentMode: resolvedMode);
+        : favorites
+            .where((e) => modeFilter.contains(e.manga.contentMode))
+            .toList(growable: false);
 
     if (targets.isEmpty) {
       _lastRefreshFailedCount = 0;
       _lastRefreshMessage = null;
+      _lastUpdatedHits = const [];
       return 0;
     }
 
@@ -738,11 +760,13 @@ class BookshelfProvider extends ChangeNotifier {
     _checkTotalCount = targets.length;
     _lastRefreshFailedCount = 0;
     _lastRefreshMessage = null;
+    _lastUpdatedHits = const [];
     notifyListeners();
 
     int updatedCount = 0;
     int succeededCount = 0;
     int failedCount = 0;
+    final foundHits = <BookshelfUpdateHit>[];
     var lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
     try {
@@ -806,6 +830,9 @@ class BookshelfProvider extends ChangeNotifier {
             }
             if (result.updated) {
               updatedCount++;
+              if (result.hit != null) {
+                foundHits.add(result.hit!);
+              }
             }
             publishProgress(force: result.updated);
 
@@ -838,17 +865,22 @@ class BookshelfProvider extends ChangeNotifier {
 
       _reload();
       _lastRefreshFailedCount = failedCount;
+      _lastUpdatedHits = List<BookshelfUpdateHit>.unmodifiable(foundHits);
       if (succeededCount > 0) {
         _lastRefreshAt = DateTime.now();
       }
 
-      final noun = switch (resolvedMode) {
+      final singleMode = modeFilter != null && modeFilter.length == 1
+          ? modeFilter.first
+          : null;
+      final noun = switch (singleMode) {
         AppContentMode.novel => '輕小說',
         AppContentMode.anime => '動畫',
         AppContentMode.darkManga => '暗黑漫',
-        _ => '漫畫',
+        AppContentMode.manga => '漫畫',
+        null => '作品',
       };
-      final unit = resolvedMode == AppContentMode.anime ? '集數' : '章節';
+      final unit = singleMode == AppContentMode.anime ? '集數' : '章節';
       if (succeededCount == 0 && failedCount > 0) {
         _lastRefreshMessage = '無法連線至來源（$failedCount 部失敗），請檢查網路後重試';
       } else if (updatedCount > 0 && failedCount > 0) {
@@ -868,6 +900,23 @@ class BookshelfProvider extends ChangeNotifier {
     }
 
     return updatedCount;
+  }
+
+  /// Checks updates across multiple content modes (e.g. Manga + Light Novel +
+  /// Anime) in a single parallel pass and returns every newly updated work.
+  Future<List<BookshelfUpdateHit>> checkForUpdatesAcrossModes({
+    required List<AppContentMode> modes,
+    bool silent = true,
+    Duration? minInterval,
+    Duration itemTimeout = const Duration(seconds: 12),
+  }) async {
+    await checkForUpdates(
+      modes: modes,
+      silent: silent,
+      minInterval: minInterval,
+      itemTimeout: itemTimeout,
+    );
+    return lastUpdatedHits;
   }
 
   /// Applies a merged cloud-sync snapshot into local Hive storage, removing

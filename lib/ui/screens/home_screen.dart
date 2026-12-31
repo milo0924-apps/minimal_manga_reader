@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/notifications/bookshelf_update_notification_formatter.dart';
 import '../../core/platform/external_url_launcher.dart';
 import '../../core/platform/web_platform_info.dart';
 import '../../models/reader_settings.dart';
@@ -13,6 +14,7 @@ import '../../providers/bookshelf_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
+import '../../services/background_update_service.dart';
 import '../../services/github_update_service.dart';
 import '../widgets/app_download_card.dart';
 import '../widgets/update_dialog.dart';
@@ -42,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   final List<int> _tabHistory = <int>[];
   bool _startupBookshelfRefreshStarted = false;
+  Timer? _periodicUpdateTimer;
+  bool _scheduledBgEnabled = false;
+  int _scheduledBgHours = 0;
+  SettingsProvider? _settingsProviderRef;
 
   void _selectTab(int index) {
     if (index == _currentIndex) return;
@@ -68,6 +74,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _settingsProviderRef = context.read<SettingsProvider>();
+      _settingsProviderRef?.addListener(_syncForegroundPeriodicTimer);
+      final initialSettings = _settingsProviderRef!.settings;
+      unawaited(BackgroundUpdateService.syncSchedule(initialSettings));
+      _syncForegroundPeriodicTimer();
+
       if (kIsWeb) {
         _maybeShowWebOnboarding();
       } else if (widget.checkUpdatesOnLaunch) {
@@ -81,8 +94,70 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _periodicUpdateTimer?.cancel();
+    _settingsProviderRef?.removeListener(_syncForegroundPeriodicTimer);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _syncForegroundPeriodicTimer() {
+    if (!mounted) return;
+    final settings = context.read<SettingsProvider>().settings;
+    final enabled =
+        widget.checkUpdatesOnLaunch && settings.backgroundUpdateCheckEnabled;
+    final hours = settings.backgroundUpdateIntervalHours.clamp(1, 24);
+    if (enabled == _scheduledBgEnabled && hours == _scheduledBgHours) {
+      return;
+    }
+    _scheduledBgEnabled = enabled;
+    _scheduledBgHours = hours;
+    _periodicUpdateTimer?.cancel();
+    _periodicUpdateTimer = null;
+    if (!enabled) return;
+
+    _periodicUpdateTimer = Timer.periodic(
+      Duration(hours: hours),
+      (_) => unawaited(_runPeriodicBookshelfNotificationCheck()),
+    );
+  }
+
+  Future<void> _runPeriodicBookshelfNotificationCheck() async {
+    if (!mounted) return;
+    final settings = context.read<SettingsProvider>().settings;
+    if (!settings.backgroundUpdateCheckEnabled) return;
+    final bookshelf = context.read<BookshelfProvider>();
+    final modes = settings.effectiveBackgroundUpdateModes;
+    final hits = await bookshelf.checkForUpdatesAcrossModes(
+      modes: modes,
+      silent: true,
+      minInterval: Duration(
+        minutes: (settings.backgroundUpdateIntervalHours * 60 - 5).clamp(15, 1440),
+      ),
+    );
+    if (!mounted || hits.isEmpty) return;
+
+    await BackgroundUpdateService.notifyHits(
+      hits,
+      preferTraditionalChinese: settings.preferTraditionalChinese,
+    );
+    final payload = BookshelfUpdateNotificationFormatter.format(
+      hits,
+      preferTraditionalChinese: settings.preferTraditionalChinese,
+    );
+    if (!mounted || payload == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('${payload.title}：${payload.body}'),
+        duration: const Duration(seconds: 5),
+        action: _currentIndex != 0
+            ? SnackBarAction(
+                label: '查看書架',
+                onPressed: () => _selectTab(0),
+              )
+            : null,
+      ),
+    );
   }
 
   @override
@@ -132,10 +207,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (!mounted || updatedCount <= 0) return;
 
+    final currentSettings = context.read<SettingsProvider>().settings;
+    if (currentSettings.backgroundUpdateCheckEnabled &&
+        bookshelf.lastUpdatedHits.isNotEmpty) {
+      unawaited(
+        BackgroundUpdateService.notifyHits(
+          bookshelf.lastUpdatedHits,
+          preferTraditionalChinese: currentSettings.preferTraditionalChinese,
+        ),
+      );
+    }
+
     final msg = bookshelf.lastRefreshMessage;
     if (msg != null && msg.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          behavior: SnackBarBehavior.floating,
           content: Text(msg),
           duration: const Duration(seconds: 3),
         ),

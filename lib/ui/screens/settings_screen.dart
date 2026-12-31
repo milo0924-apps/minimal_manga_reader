@@ -13,6 +13,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import '../widgets/app_download_card.dart';
+import '../widgets/background_update_settings_card.dart';
 import '../widgets/pill_chip.dart';
 import '../widgets/scroll_to_top_fab.dart';
 import '../widgets/web_share_qr_card.dart';
@@ -738,6 +739,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           value: settings.autoRefreshBookshelfOnStartup,
           onChanged: settingsProvider.setAutoRefreshBookshelfOnStartup,
         ),
+        const SizedBox(height: 6),
+        const BackgroundUpdateSettingsCard(),
+        const SizedBox(height: 6),
         SwitchListTile(
           key: const ValueKey('settings_hide_dark_manga_switch'),
           contentPadding: EdgeInsets.zero,

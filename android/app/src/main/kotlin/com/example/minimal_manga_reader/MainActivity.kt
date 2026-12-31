@@ -1,10 +1,13 @@
 package com.example.minimal_manga_reader
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,9 +16,95 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val channelName = "minimal_manga_reader/external_url"
+    private val notifPermissionRequestCode = 44010
+    private var pendingNotifPermissionResult: MethodChannel.Result? = null
+
+    override fun onResume() {
+        super.onResume()
+        BackgroundUpdateHelper.isAppInForeground.set(true)
+    }
+
+    override fun onPause() {
+        BackgroundUpdateHelper.isAppInForeground.set(false)
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == notifPermissionRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingNotifPermissionResult?.success(granted)
+            pendingNotifPermissionResult = null
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        BackgroundUpdateHelper.ensureNotificationChannel(this)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BackgroundUpdateHelper.METHOD_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasNotificationPermission" -> {
+                    result.success(BackgroundUpdateHelper.hasNotificationPermission(this))
+                }
+
+                "requestNotificationPermission" -> {
+                    if (BackgroundUpdateHelper.hasNotificationPermission(this)) {
+                        result.success(true)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pendingNotifPermissionResult?.success(false)
+                        pendingNotifPermissionResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            notifPermissionRequestCode
+                        )
+                    } else {
+                        result.success(true)
+                    }
+                }
+
+                "schedulePeriodicCheck" -> {
+                    val intervalMinutes = call.argument<Int>("intervalMinutes") ?: 360
+                    val wifiOnly = call.argument<Boolean>("wifiOnly") ?: false
+                    result.success(
+                        BackgroundUpdateHelper.schedulePeriodicCheck(
+                            this,
+                            intervalMinutes,
+                            wifiOnly
+                        )
+                    )
+                }
+
+                "cancelPeriodicCheck" -> {
+                    result.success(BackgroundUpdateHelper.cancelPeriodicCheck(this))
+                }
+
+                "showUpdateNotification" -> {
+                    val title = call.argument<String>("title") ?: "書架有新章節更新"
+                    val body = call.argument<String>("body") ?: ""
+                    val count = call.argument<Int>("count") ?: 1
+                    result.success(
+                        BackgroundUpdateHelper.showUpdateNotification(
+                            this,
+                            title,
+                            body,
+                            count
+                        )
+                    )
+                }
+
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
