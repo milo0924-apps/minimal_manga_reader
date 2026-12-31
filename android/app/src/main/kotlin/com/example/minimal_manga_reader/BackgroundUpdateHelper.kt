@@ -99,9 +99,7 @@ object BackgroundUpdateHelper {
         return try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
             true
-        } catch (_: SecurityException) {
-            false
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -130,7 +128,7 @@ object BackgroundUpdateHelper {
                 request
             )
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -139,7 +137,7 @@ object BackgroundUpdateHelper {
         return try {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
