@@ -1,3 +1,5 @@
+import 'dart:ui' show DartPluginRegistrant;
+
 import 'package:flutter/widgets.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -175,11 +177,16 @@ class BackgroundUpdateService {
   /// background FlutterEngine when the app was closed/swiped away.
   static Future<int> runHeadlessBackgroundCheck() async {
     WidgetsFlutterBinding.ensureInitialized();
+    try {
+      DartPluginRegistrant.ensureInitialized();
+    } catch (_) {}
+
     var updatedCount = 0;
     try {
       final isTest = await impl.isBackgroundTestRun();
+      final hiveDir = await impl.getHeadlessHiveDirectory();
       final storage = HiveLocalStorageService();
-      await storage.init();
+      await storage.init(overrideDirectoryPath: hiveDir);
       try {
         final settings = storage.loadSettings();
         if (!settings.backgroundUpdateCheckEnabled && !isTest) {

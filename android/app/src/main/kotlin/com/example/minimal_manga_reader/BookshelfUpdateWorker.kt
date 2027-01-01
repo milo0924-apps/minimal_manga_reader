@@ -140,6 +140,14 @@ class BookshelfUpdateWorker(
                             result.success(isTest)
                         }
 
+                        "getHeadlessHiveDirectory" -> {
+                            val dir = applicationContext.getDir(
+                                "flutter",
+                                Context.MODE_PRIVATE
+                            ).absolutePath
+                            result.success(dir)
+                        }
+
                         "recordBackgroundRunResult" -> {
                             val status = call.argument<String>("status") ?: "ok"
                             val summary = call.argument<String>("summary") ?: ""
@@ -165,6 +173,7 @@ class BookshelfUpdateWorker(
 
                 val entrypoint = DartExecutor.DartEntrypoint(
                     bundlePath,
+                    "package:minimal_manga_reader/main.dart",
                     "backgroundBookshelfUpdateEntrypoint"
                 )
                 headlessEngine.dartExecutor.executeDartEntrypoint(entrypoint)

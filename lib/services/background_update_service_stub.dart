@@ -27,6 +27,8 @@ void registerInProcessHandler(
 
 Future<bool> isBackgroundTestRun() async => false;
 
+Future<String?> getHeadlessHiveDirectory() async => null;
+
 Future<bool> showUpdateNotification({
   required String title,
   required String body,

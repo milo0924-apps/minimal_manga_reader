@@ -44,9 +44,14 @@ class HiveLocalStorageService implements LocalStorageService {
   static const String _bookmarksKey = 'bookmarks_list';
 
   @override
-  Future<void> init() async {
+  Future<void> init({String? overrideDirectoryPath}) async {
     if (_initialized) return;
-    await Hive.initFlutter();
+    final customDir = overrideDirectoryPath?.trim();
+    if (customDir != null && customDir.isNotEmpty) {
+      Hive.init(customDir);
+    } else {
+      await Hive.initFlutter();
+    }
     _bookshelfBox = await Hive.openBox<String>(AppConstants.bookshelfBoxName);
     _settingsBox = await Hive.openBox<String>(AppConstants.settingsBoxName);
     _searchHistoryBox =

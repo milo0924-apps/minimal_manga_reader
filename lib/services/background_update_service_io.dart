@@ -137,6 +137,17 @@ Future<bool> isBackgroundTestRun() async {
   }
 }
 
+Future<String?> getHeadlessHiveDirectory() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    final dir =
+        await _bgChannel.invokeMethod<String>('getHeadlessHiveDirectory');
+    return (dir != null && dir.trim().isNotEmpty) ? dir.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 String _escapeXml(String input) => input
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
