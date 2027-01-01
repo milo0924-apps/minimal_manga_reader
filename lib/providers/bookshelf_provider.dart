@@ -578,6 +578,7 @@ class BookshelfProvider extends ChangeNotifier {
     ReadingProgress entry, {
     required MangaSource source,
     required Duration itemTimeout,
+    bool allowRetry = true,
   }) async {
     List<Chapter> chapters;
     try {
@@ -585,7 +586,7 @@ class BookshelfProvider extends ChangeNotifier {
           .getChapterList(entry.manga.url)
           .timeout(itemTimeout);
     } catch (_) {
-      if (source is MockMangaSource || source.isMockSource) {
+      if (!allowRetry || source is MockMangaSource || source.isMockSource) {
         return (updated: false, succeeded: false, hit: null);
       }
       // Single fast retry for transient network / proxy hiccups.
@@ -726,6 +727,9 @@ class BookshelfProvider extends ChangeNotifier {
     AppContentMode? contentMode,
     List<AppContentMode>? modes,
     bool silent = false,
+    bool skipCompleted = false,
+    int? maxItems,
+    Duration? maxWallTime,
     Duration? minInterval,
     Duration itemTimeout = const Duration(seconds: 12),
   }) async {
@@ -743,11 +747,36 @@ class BookshelfProvider extends ChangeNotifier {
     final modeFilter = modes != null && modes.isNotEmpty
         ? modes.toSet()
         : (resolvedMode != null ? {resolvedMode} : null);
-    final targets = modeFilter == null
-        ? favorites
+    var targets = modeFilter == null
+        ? List<ReadingProgress>.from(favorites)
         : favorites
             .where((e) => modeFilter.contains(e.manga.contentMode))
-            .toList(growable: false);
+            .toList();
+
+    if (skipCompleted && targets.isNotEmpty) {
+      final ongoing =
+          targets.where((e) => !e.manga.status.contains('完')).toList();
+      // If the user has ongoing works, focus background checks exclusively on
+      // them so large bookshelves (90+ works) finish well inside Android's
+      // WorkManager execution window.
+      if (ongoing.isNotEmpty) {
+        targets = ongoing;
+      }
+    }
+
+    // Prioritize ongoing & most recently read works first.
+    targets.sort((a, b) {
+      final aDone = a.manga.status.contains('完');
+      final bDone = b.manga.status.contains('完');
+      if (aDone != bDone) return aDone ? 1 : -1;
+      final ra = a.lastReadAt ?? a.updatedAt;
+      final rb = b.lastReadAt ?? b.updatedAt;
+      return rb.compareTo(ra);
+    });
+
+    if (maxItems != null && maxItems > 0 && targets.length > maxItems) {
+      targets = targets.take(maxItems).toList();
+    }
 
     if (targets.isEmpty) {
       _lastRefreshCheckedCount = 0;
@@ -771,7 +800,12 @@ class BookshelfProvider extends ChangeNotifier {
     int succeededCount = 0;
     int failedCount = 0;
     final foundHits = <BookshelfUpdateHit>[];
+    final stopwatch = Stopwatch()..start();
+    final allowRetry = itemTimeout > const Duration(seconds: 8);
     var lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+
+    bool isOverBudget() =>
+        maxWallTime != null && stopwatch.elapsed >= maxWallTime;
 
     try {
       final activeSource = _sourceRegistry.activeSource;
@@ -819,12 +853,13 @@ class BookshelfProvider extends ChangeNotifier {
 
         Future<void> worker() async {
           while (true) {
-            if (nextIdx >= items.length) break;
+            if (nextIdx >= items.length || isOverBudget()) break;
             final current = items[nextIdx++];
             final result = await _checkSingleFavorite(
               current,
               source: source,
               itemTimeout: itemTimeout,
+              allowRetry: allowRetry,
             );
             _checkProgressCount++;
             if (result.succeeded) {
@@ -840,7 +875,9 @@ class BookshelfProvider extends ChangeNotifier {
             }
             publishProgress(force: result.updated);
 
-            if (nextIdx < items.length && policy.politeDelay > Duration.zero) {
+            if (nextIdx < items.length &&
+                !isOverBudget() &&
+                policy.politeDelay > Duration.zero) {
               await Future<void>.delayed(policy.politeDelay);
             }
           }
@@ -868,7 +905,7 @@ class BookshelfProvider extends ChangeNotifier {
       );
 
       _reload();
-      _lastRefreshCheckedCount = targets.length;
+      _lastRefreshCheckedCount = _checkProgressCount;
       _lastRefreshFailedCount = failedCount;
       _lastUpdatedHits = List<BookshelfUpdateHit>.unmodifiable(foundHits);
       if (succeededCount > 0) {
@@ -912,12 +949,18 @@ class BookshelfProvider extends ChangeNotifier {
   Future<List<BookshelfUpdateHit>> checkForUpdatesAcrossModes({
     required List<AppContentMode> modes,
     bool silent = true,
+    bool skipCompleted = false,
+    int? maxItems,
+    Duration? maxWallTime,
     Duration? minInterval,
     Duration itemTimeout = const Duration(seconds: 12),
   }) async {
     await checkForUpdates(
       modes: modes,
       silent: silent,
+      skipCompleted: skipCompleted,
+      maxItems: maxItems,
+      maxWallTime: maxWallTime,
       minInterval: minInterval,
       itemTimeout: itemTimeout,
     );

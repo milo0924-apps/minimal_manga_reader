@@ -127,6 +127,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hits = await bookshelf.checkForUpdatesAcrossModes(
       modes: settings.effectiveBackgroundUpdateModes,
       silent: true,
+      skipCompleted: true,
+      maxItems: isTest ? 10 : null,
+      maxWallTime: Duration(seconds: isTest ? 18 : 40),
+      itemTimeout: Duration(seconds: isTest ? 6 : 7),
     );
     final summary = BackgroundUpdateService.formatRunSummary(
       checkedCount: bookshelf.lastRefreshCheckedCount,

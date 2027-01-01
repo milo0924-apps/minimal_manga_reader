@@ -324,6 +324,97 @@ void main() {
       );
     });
 
+    test('checkForUpdatesAcrossModes skips completed works and honors maxItems for fast background budget', () async {
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final storage = MemoryLocalStorageService();
+      await storage.init();
+
+      final src = _FakeModeSource(
+        id: 'fake_budget',
+        contentMode: AppContentMode.manga,
+        chaptersByUrl: {
+          'https://fake.example.com/ongoing1': [
+            Chapter(id: 'o1', title: '第1話', url: 'u1', index: 0, publishedAt: today),
+            Chapter(id: 'o2', title: '第2話', url: 'u2', index: 1, publishedAt: today),
+          ],
+          'https://fake.example.com/ongoing2': [
+            Chapter(id: 'p1', title: '第1話', url: 'v1', index: 0, publishedAt: today),
+            Chapter(id: 'p2', title: '第2話', url: 'v2', index: 1, publishedAt: today),
+          ],
+          'https://fake.example.com/completed1': [
+            Chapter(id: 'c1', title: '第1話', url: 'w1', index: 0, publishedAt: today),
+            Chapter(id: 'c2', title: '第2話', url: 'w2', index: 1, publishedAt: today),
+          ],
+        },
+      );
+      final registry = SourceRegistry()..register(src);
+
+      await storage.saveProgress(
+        ReadingProgress(
+          manga: const Manga(
+            id: 'o1',
+            sourceId: 'fake_budget',
+            title: '連載中A',
+            url: 'https://fake.example.com/ongoing1',
+            coverUrl: '',
+            status: '連載中',
+          ),
+          isFavorite: true,
+          knownChapterCount: 1,
+          latestChapterTitle: '第1話',
+          updatedAt: DateTime.now(),
+        ),
+      );
+      await storage.saveProgress(
+        ReadingProgress(
+          manga: const Manga(
+            id: 'o2',
+            sourceId: 'fake_budget',
+            title: '連載中B',
+            url: 'https://fake.example.com/ongoing2',
+            coverUrl: '',
+            status: '連載中',
+          ),
+          isFavorite: true,
+          knownChapterCount: 1,
+          latestChapterTitle: '第1話',
+          updatedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      );
+      await storage.saveProgress(
+        ReadingProgress(
+          manga: const Manga(
+            id: 'c1',
+            sourceId: 'fake_budget',
+            title: '已完結舊作',
+            url: 'https://fake.example.com/completed1',
+            coverUrl: '',
+            status: '已完結',
+          ),
+          isFavorite: true,
+          knownChapterCount: 1,
+          latestChapterTitle: '第1話',
+          updatedAt: DateTime.now(),
+        ),
+      );
+
+      final bookshelf = BookshelfProvider(
+        storage: storage,
+        sourceRegistry: registry,
+      );
+
+      final hits = await bookshelf.checkForUpdatesAcrossModes(
+        modes: const [AppContentMode.manga],
+        skipCompleted: true,
+        maxItems: 1,
+        maxWallTime: const Duration(seconds: 10),
+        itemTimeout: const Duration(seconds: 6),
+      );
+      expect(bookshelf.lastRefreshCheckedCount, 1);
+      expect(hits.length, 1);
+      expect(hits.first.mangaTitle, '連載中A');
+    });
+
     testWidgets('Bookshelf bell icon opens background update settings sheet and toggles interval', (tester) async {
       final storage = MemoryLocalStorageService();
       await storage.init();

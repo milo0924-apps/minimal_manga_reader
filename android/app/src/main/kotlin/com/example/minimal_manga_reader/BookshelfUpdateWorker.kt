@@ -7,8 +7,10 @@ import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -80,16 +82,18 @@ class BookshelfUpdateWorker(
                     }
                 )
             }
-            val result = withTimeoutOrNull(180_000L) { deferred.await() }
+            val result = withTimeoutOrNull(70_000L) { deferred.await() }
             if (result == null) {
                 BackgroundUpdateHelper.recordRunResult(
                     applicationContext,
                     "timeout",
-                    "背景檢測超過 3 分鐘逾時（部分來源回應緩慢）"
+                    "背景檢測超過 70 秒逾時"
                 )
                 return true
             }
             return result
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             return false
         }
@@ -179,28 +183,47 @@ class BookshelfUpdateWorker(
                 headlessEngine.dartExecutor.executeDartEntrypoint(entrypoint)
             }
 
-            // Cap background execution to 3 minutes so large bookshelves finish cleanly.
-            val finished = withTimeoutOrNull(180_000L) {
+            // Cap headless execution to 65s (Dart soft budget finishes by 40s,
+            // or 18s on 10s test runs) so Android JobScheduler never kills us mid-run.
+            val finished = withTimeoutOrNull(65_000L) {
                 completed.await()
             }
             if (finished == null && !recordedByDart) {
                 BackgroundUpdateHelper.recordRunResult(
                     applicationContext,
                     "timeout",
-                    "背景檢測超過 3 分鐘逾時（離線引擎）"
+                    "背景檢測超過 65 秒逾時（離線引擎）"
                 )
             }
+        } catch (ce: CancellationException) {
+            if (!recordedByDart) {
+                val reason = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    "code=$stopReason"
+                } else {
+                    "cancelled"
+                }
+                BackgroundUpdateHelper.recordRunResult(
+                    applicationContext,
+                    "cancelled",
+                    "系統暫停本次背景任務（$reason），將於下個週期自動續檢"
+                )
+            }
+            // Do NOT return Result.retry() on cancellation to avoid retry loops;
+            // rethrow so WorkManager handles lifecycle cleanly.
+            throw ce
         } catch (t: Throwable) {
             BackgroundUpdateHelper.recordRunResult(
                 applicationContext,
                 "error",
                 "背景檢測啟動失敗：${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
             )
-            return Result.retry()
+            return Result.success()
         } finally {
             val toDestroy = engine
             if (toDestroy != null) {
-                withContext(Dispatchers.Main) {
+                // NonCancellable ensures engine teardown succeeds even if the
+                // CoroutineWorker job was cancelled by Android JobScheduler.
+                withContext(NonCancellable + Dispatchers.Main) {
                     try {
                         toDestroy.destroy()
                     } catch (_: Throwable) {}

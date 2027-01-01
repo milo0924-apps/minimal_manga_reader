@@ -211,7 +211,10 @@ class BackgroundUpdateService {
         final hits = await bookshelf.checkForUpdatesAcrossModes(
           modes: settings.effectiveBackgroundUpdateModes,
           silent: true,
-          itemTimeout: const Duration(seconds: 12),
+          skipCompleted: true,
+          maxItems: isTest ? 10 : null,
+          maxWallTime: Duration(seconds: isTest ? 18 : 40),
+          itemTimeout: Duration(seconds: isTest ? 6 : 7),
         );
         updatedCount = hits.length;
         final checkedCount = bookshelf.lastRefreshCheckedCount;
