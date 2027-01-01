@@ -13,10 +13,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Periodic Android WorkManager worker that boots a lightweight headless
- * FlutterEngine to execute `backgroundBookshelfUpdateEntrypoint()` in Dart,
- * reusing all existing MangaSource adapters & Hive storage even when the app
- * is completely closed.
+ * Periodic & one-shot test Android WorkManager worker for bookshelf update checks.
+ *
+ * Dual-mode architecture (zero Hive dual-isolate conflicts):
+ * 1. If MainActivity's FlutterEngine is currently alive in RAM (e.g. app was
+ *    paused/backgrounded without swiping away), delegates straight to the live
+ *    engine's `runInProcessBackgroundCheck` handler so open Hive boxes stay
+ *    100% consistent and UI updates immediately.
+ * 2. If the app process was cold-started by WorkManager (app closed / swiped
+ *    away / phone rebooted), boots a lightweight headless FlutterEngine, runs
+ *    `backgroundBookshelfUpdateEntrypoint()`, persists NEW badges & status,
+ *    posts a heads-up system notification, and tears down cleanly.
  */
 class BookshelfUpdateWorker(
     appContext: Context,
@@ -24,14 +31,74 @@ class BookshelfUpdateWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        // If MainActivity is already open in the foreground, let the foreground
-        // scheduler handle periodic refreshes to avoid concurrent Hive box access.
-        if (BackgroundUpdateHelper.isAppInForeground.get()) {
-            return Result.success()
+        val isTest = inputData.getBoolean("is_test", false)
+
+        // Path 1: Main FlutterEngine is alive in this process.
+        val liveChannel = BackgroundUpdateHelper.activeMainChannelRef?.get()
+        if (liveChannel != null) {
+            val handledInProcess = runViaLiveMainEngine(liveChannel, isTest)
+            if (handledInProcess) {
+                return Result.success()
+            }
         }
 
+        // Path 2: App is closed/killed -> boot headless FlutterEngine cleanly.
+        return runViaHeadlessEngine(isTest)
+    }
+
+    private suspend fun runViaLiveMainEngine(
+        channel: MethodChannel,
+        isTest: Boolean
+    ): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        try {
+            withContext(Dispatchers.Main) {
+                channel.invokeMethod(
+                    "runInProcessBackgroundCheck",
+                    mapOf("isTest" to isTest),
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (!deferred.isCompleted) deferred.complete(true)
+                        }
+
+                        override fun error(
+                            errorCode: String,
+                            errorMessage: String?,
+                            errorDetails: Any?
+                        ) {
+                            BackgroundUpdateHelper.recordRunResult(
+                                applicationContext,
+                                "error",
+                                "前景引擎背景檢測失敗：$errorCode ${errorMessage ?: ""}".trim()
+                            )
+                            if (!deferred.isCompleted) deferred.complete(false)
+                        }
+
+                        override fun notImplemented() {
+                            if (!deferred.isCompleted) deferred.complete(false)
+                        }
+                    }
+                )
+            }
+            val result = withTimeoutOrNull(180_000L) { deferred.await() }
+            if (result == null) {
+                BackgroundUpdateHelper.recordRunResult(
+                    applicationContext,
+                    "timeout",
+                    "背景檢測超過 3 分鐘逾時（部分來源回應緩慢）"
+                )
+                return true
+            }
+            return result
+        } catch (_: Throwable) {
+            return false
+        }
+    }
+
+    private suspend fun runViaHeadlessEngine(isTest: Boolean): Result {
         val completed = CompletableDeferred<Boolean>()
         var engine: FlutterEngine? = null
+        var recordedByDart = false
 
         try {
             withContext(Dispatchers.Main) {
@@ -52,11 +119,13 @@ class BookshelfUpdateWorker(
                             val title = call.argument<String>("title") ?: "書架有新章節更新"
                             val body = call.argument<String>("body") ?: ""
                             val count = call.argument<Int>("count") ?: 1
+                            val notifIsTest = call.argument<Boolean>("isTest") ?: isTest
                             val shown = BackgroundUpdateHelper.showUpdateNotification(
                                 applicationContext,
                                 title,
                                 body,
-                                count
+                                count,
+                                isTest = notifIsTest
                             )
                             result.success(shown)
                         }
@@ -65,6 +134,22 @@ class BookshelfUpdateWorker(
                             result.success(
                                 BackgroundUpdateHelper.hasNotificationPermission(applicationContext)
                             )
+                        }
+
+                        "isBackgroundTestRun" -> {
+                            result.success(isTest)
+                        }
+
+                        "recordBackgroundRunResult" -> {
+                            val status = call.argument<String>("status") ?: "ok"
+                            val summary = call.argument<String>("summary") ?: ""
+                            BackgroundUpdateHelper.recordRunResult(
+                                applicationContext,
+                                status,
+                                summary
+                            )
+                            recordedByDart = true
+                            result.success(true)
                         }
 
                         "completeBackgroundCheck" -> {
@@ -85,11 +170,23 @@ class BookshelfUpdateWorker(
                 headlessEngine.dartExecutor.executeDartEntrypoint(entrypoint)
             }
 
-            // Cap background execution to 2 minutes so WorkManager always stays battery-friendly.
-            withTimeoutOrNull(120_000L) {
+            // Cap background execution to 3 minutes so large bookshelves finish cleanly.
+            val finished = withTimeoutOrNull(180_000L) {
                 completed.await()
             }
-        } catch (_: Exception) {
+            if (finished == null && !recordedByDart) {
+                BackgroundUpdateHelper.recordRunResult(
+                    applicationContext,
+                    "timeout",
+                    "背景檢測超過 3 分鐘逾時（離線引擎）"
+                )
+            }
+        } catch (t: Throwable) {
+            BackgroundUpdateHelper.recordRunResult(
+                applicationContext,
+                "error",
+                "背景檢測啟動失敗：${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
+            )
             return Result.retry()
         } finally {
             val toDestroy = engine
@@ -97,7 +194,7 @@ class BookshelfUpdateWorker(
                 withContext(Dispatchers.Main) {
                     try {
                         toDestroy.destroy()
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
             }
         }

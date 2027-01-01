@@ -320,20 +320,20 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setBackgroundUpdateCheckEnabled(bool value) async {
     if (_settings.backgroundUpdateCheckEnabled == value) return;
     await _update(_settings.copyWith(backgroundUpdateCheckEnabled: value));
-    await BackgroundUpdateService.syncSchedule(_settings);
+    await BackgroundUpdateService.syncSchedule(_settings, forceUpdate: true);
   }
 
   Future<void> setBackgroundUpdateIntervalHours(int hours) async {
     final clamped = hours.clamp(1, 24);
     if (_settings.backgroundUpdateIntervalHours == clamped) return;
     await _update(_settings.copyWith(backgroundUpdateIntervalHours: clamped));
-    await BackgroundUpdateService.syncSchedule(_settings);
+    await BackgroundUpdateService.syncSchedule(_settings, forceUpdate: true);
   }
 
   Future<void> setBackgroundUpdateWifiOnly(bool value) async {
     if (_settings.backgroundUpdateWifiOnly == value) return;
     await _update(_settings.copyWith(backgroundUpdateWifiOnly: value));
-    await BackgroundUpdateService.syncSchedule(_settings);
+    await BackgroundUpdateService.syncSchedule(_settings, forceUpdate: true);
   }
 
   Future<void> toggleBackgroundUpdateMode(AppContentMode mode) async {

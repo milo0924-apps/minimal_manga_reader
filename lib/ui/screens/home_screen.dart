@@ -78,7 +78,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _settingsProviderRef = context.read<SettingsProvider>();
       _settingsProviderRef?.addListener(_syncForegroundPeriodicTimer);
       final initialSettings = _settingsProviderRef!.settings;
-      unawaited(BackgroundUpdateService.syncSchedule(initialSettings));
+      BackgroundUpdateService.registerInProcessHandler(
+        _handleInProcessWorkManagerCheck,
+      );
+      unawaited(
+        BackgroundUpdateService.syncSchedule(
+          initialSettings,
+          forceUpdate: false,
+        ),
+      );
       _syncForegroundPeriodicTimer();
 
       if (kIsWeb) {
@@ -94,10 +102,63 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    BackgroundUpdateService.registerInProcessHandler(null);
     _periodicUpdateTimer?.cancel();
     _settingsProviderRef?.removeListener(_syncForegroundPeriodicTimer);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Invoked directly by Android `BookshelfUpdateWorker` when the app process
+  /// is still alive in RAM (e.g. backgrounded/screen-off), preventing any Hive
+  /// dual-isolate lock conflict while immediately updating the live UI.
+  Future<void> _handleInProcessWorkManagerCheck({required bool isTest}) async {
+    if (!mounted) return;
+    final settings = context.read<SettingsProvider>().settings;
+    if (!settings.backgroundUpdateCheckEnabled && !isTest) {
+      await BackgroundUpdateService.recordRunResult(
+        status: 'skipped_disabled',
+        summary: '背景更新開關已關閉，略過本次排程',
+      );
+      return;
+    }
+
+    final bookshelf = context.read<BookshelfProvider>();
+    final hits = await bookshelf.checkForUpdatesAcrossModes(
+      modes: settings.effectiveBackgroundUpdateModes,
+      silent: true,
+    );
+    final summary = BackgroundUpdateService.formatRunSummary(
+      checkedCount: bookshelf.lastRefreshCheckedCount,
+      updatedCount: hits.length,
+      failedCount: bookshelf.lastRefreshFailedCount,
+      isTest: isTest,
+    );
+
+    var notified = false;
+    if (hits.isNotEmpty) {
+      notified = await BackgroundUpdateService.notifyHits(
+        hits,
+        preferTraditionalChinese: settings.preferTraditionalChinese,
+      );
+    } else if (isTest) {
+      notified = await BackgroundUpdateService.showUpdateNotification(
+        title: '極簡漫畫 · 背景排程實測成功',
+        body: summary,
+        count: 1,
+        isTest: true,
+      );
+    }
+
+    final status = hits.isNotEmpty
+        ? (notified ? 'ok_notified' : 'ok_no_permission')
+        : (isTest ? 'test_ok' : 'ok_no_update');
+    await BackgroundUpdateService.recordRunResult(
+      status: status,
+      summary: (hits.isNotEmpty && !notified)
+          ? '$summary（但系統通知權限未開啟）'
+          : summary,
+    );
   }
 
   void _syncForegroundPeriodicTimer() {

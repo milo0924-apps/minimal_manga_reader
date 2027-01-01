@@ -33,6 +33,7 @@ class BookshelfProvider extends ChangeNotifier {
   bool _isAutoRefreshing = false;
   int _checkProgressCount = 0;
   int _checkTotalCount = 0;
+  int _lastRefreshCheckedCount = 0;
   int _lastRefreshFailedCount = 0;
   DateTime? _lastRefreshAt;
   String? _lastRefreshMessage;
@@ -150,6 +151,7 @@ class BookshelfProvider extends ChangeNotifier {
   bool get isAutoRefreshing => _isAutoRefreshing;
   int get checkProgressCount => _checkProgressCount;
   int get checkTotalCount => _checkTotalCount;
+  int get lastRefreshCheckedCount => _lastRefreshCheckedCount;
   int get lastRefreshFailedCount => _lastRefreshFailedCount;
   DateTime? get lastRefreshAt => _lastRefreshAt;
   String? get lastRefreshMessage => _lastRefreshMessage;
@@ -748,6 +750,7 @@ class BookshelfProvider extends ChangeNotifier {
             .toList(growable: false);
 
     if (targets.isEmpty) {
+      _lastRefreshCheckedCount = 0;
       _lastRefreshFailedCount = 0;
       _lastRefreshMessage = null;
       _lastUpdatedHits = const [];
@@ -758,6 +761,7 @@ class BookshelfProvider extends ChangeNotifier {
     _isAutoRefreshing = silent;
     _checkProgressCount = 0;
     _checkTotalCount = targets.length;
+    _lastRefreshCheckedCount = 0;
     _lastRefreshFailedCount = 0;
     _lastRefreshMessage = null;
     _lastUpdatedHits = const [];
@@ -864,6 +868,7 @@ class BookshelfProvider extends ChangeNotifier {
       );
 
       _reload();
+      _lastRefreshCheckedCount = targets.length;
       _lastRefreshFailedCount = failedCount;
       _lastUpdatedHits = List<BookshelfUpdateHit>.unmodifiable(foundHits);
       if (succeededCount > 0) {

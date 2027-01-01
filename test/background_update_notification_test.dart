@@ -9,6 +9,7 @@ import 'package:minimal_manga_reader/models/reading_progress.dart';
 import 'package:minimal_manga_reader/models/source_browse.dart';
 import 'package:minimal_manga_reader/providers/bookshelf_provider.dart';
 import 'package:minimal_manga_reader/providers/settings_provider.dart';
+import 'package:minimal_manga_reader/services/background_update_service.dart';
 import 'package:minimal_manga_reader/services/local_storage_service.dart';
 import 'package:minimal_manga_reader/sources/manga_source.dart';
 import 'package:minimal_manga_reader/sources/source_registry.dart';
@@ -283,6 +284,44 @@ void main() {
       expect(hits.map((h) => h.mangaTitle), containsAll(['測試漫畫', '測試輕小說']));
       expect(hits.any((h) => h.contentMode == AppContentMode.darkManga), isFalse);
       expect(bookshelf.lastUpdatedHits.length, 2);
+      expect(bookshelf.lastRefreshCheckedCount, 2);
+    });
+
+    test('BackgroundUpdateStatus.fromMap & formatRunSummary format diagnostics accurately', () {
+      final status = BackgroundUpdateStatus.fromMap({
+        'workState': 'ENQUEUED',
+        'nextRunAtMs': 1800000000000,
+        'lastRunAtMs': 1799990000000,
+        'lastStatus': 'ok_notified',
+        'lastSummary': '已檢查 25 部，發現 2 部更新',
+        'runCount': 4,
+        'hasNotificationPermission': true,
+        'isBatteryOptimizationIgnored': true,
+      });
+      expect(status.workState, 'ENQUEUED');
+      expect(status.nextRunAt, isNotNull);
+      expect(status.lastRunAt, isNotNull);
+      expect(status.runCount, 4);
+      expect(status.hasNotificationPermission, isTrue);
+      expect(status.isBatteryOptimizationIgnored, isTrue);
+
+      expect(
+        BackgroundUpdateService.formatRunSummary(
+          checkedCount: 25,
+          updatedCount: 2,
+          failedCount: 0,
+        ),
+        '已檢查 25 部，發現 2 部更新',
+      );
+      expect(
+        BackgroundUpdateService.formatRunSummary(
+          checkedCount: 12,
+          updatedCount: 0,
+          failedCount: 1,
+          isTest: true,
+        ),
+        '[實測] 已檢查 12 部，皆為最新（1 部連線失敗）',
+      );
     });
 
     testWidgets('Bookshelf bell icon opens background update settings sheet and toggles interval', (tester) async {

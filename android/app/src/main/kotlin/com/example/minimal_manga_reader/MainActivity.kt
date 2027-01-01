@@ -13,11 +13,13 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.lang.ref.WeakReference
 
 class MainActivity : FlutterActivity() {
     private val channelName = "minimal_manga_reader/external_url"
     private val notifPermissionRequestCode = 44010
     private var pendingNotifPermissionResult: MethodChannel.Result? = null
+    private var bgMethodChannel: MethodChannel? = null
 
     override fun onResume() {
         super.onResume()
@@ -27,6 +29,14 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         BackgroundUpdateHelper.isAppInForeground.set(false)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (BackgroundUpdateHelper.activeMainChannelRef?.get() === bgMethodChannel) {
+            BackgroundUpdateHelper.activeMainChannelRef = null
+        }
+        bgMethodChannel = null
+        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(
@@ -47,10 +57,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         BackgroundUpdateHelper.ensureNotificationChannel(this)
-        MethodChannel(
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             BackgroundUpdateHelper.METHOD_CHANNEL
-        ).setMethodCallHandler { call, result ->
+        )
+        bgMethodChannel = channel
+        BackgroundUpdateHelper.activeMainChannelRef = WeakReference(channel)
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasNotificationPermission" -> {
                     result.success(BackgroundUpdateHelper.hasNotificationPermission(this))
@@ -75,11 +88,13 @@ class MainActivity : FlutterActivity() {
                 "schedulePeriodicCheck" -> {
                     val intervalMinutes = call.argument<Int>("intervalMinutes") ?: 360
                     val wifiOnly = call.argument<Boolean>("wifiOnly") ?: false
+                    val forceUpdate = call.argument<Boolean>("forceUpdate") ?: false
                     result.success(
                         BackgroundUpdateHelper.schedulePeriodicCheck(
                             this,
                             intervalMinutes,
-                            wifiOnly
+                            wifiOnly,
+                            forceUpdate = forceUpdate
                         )
                     )
                 }
@@ -88,16 +103,36 @@ class MainActivity : FlutterActivity() {
                     result.success(BackgroundUpdateHelper.cancelPeriodicCheck(this))
                 }
 
+                "enqueueBackgroundTest" -> {
+                    val delaySeconds = call.argument<Int>("delaySeconds") ?: 10
+                    result.success(
+                        BackgroundUpdateHelper.enqueueBackgroundTest(this, delaySeconds)
+                    )
+                }
+
+                "getBackgroundStatus" -> {
+                    result.success(BackgroundUpdateHelper.getBackgroundStatus(this))
+                }
+
+                "recordBackgroundRunResult" -> {
+                    val status = call.argument<String>("status") ?: "ok"
+                    val summary = call.argument<String>("summary") ?: ""
+                    BackgroundUpdateHelper.recordRunResult(this, status, summary)
+                    result.success(true)
+                }
+
                 "showUpdateNotification" -> {
                     val title = call.argument<String>("title") ?: "書架有新章節更新"
                     val body = call.argument<String>("body") ?: ""
                     val count = call.argument<Int>("count") ?: 1
+                    val isTest = call.argument<Boolean>("isTest") ?: false
                     result.success(
                         BackgroundUpdateHelper.showUpdateNotification(
                             this,
                             title,
                             body,
-                            count
+                            count,
+                            isTest = isTest
                         )
                     )
                 }
